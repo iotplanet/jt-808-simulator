@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "name": "connection-smoke",
+  "steps": [
+    { "id": "connect", "type": "connect" },
+    { "id": "pause", "type": "delay", "duration": "100ms" },
+    { "id": "disconnect", "type": "disconnect" }
+  ]
+}

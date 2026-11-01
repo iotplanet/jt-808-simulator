@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "runId": "format-example-only",
+  "startedAt": "2026-11-01T12:00:00+08:00",
+  "endedAt": "2026-11-01T12:00:00+08:00",
+  "outcome": "cancelled",
+  "effectiveConfig": {
+    "formatVersion": 1,
+    "server": { "transport": "tcp", "host": "127.0.0.1", "port": 3927 },
+    "scenario": "scenarios/connection-smoke.json",
+    "duration": "10s",
+    "groups": [
+      { "name": "example", "version": "2013", "range": { "start": "13900000001", "end": "13900000001" }, "count": 1 }
+    ]
+  },
+  "groupPlan": [],
+  "environment": { "purpose": "Format example only; no network execution was performed" },
+  "metrics": {},
+  "terminals": [],
+  "failures": [],
+  "droppedEvents": 0,
+  "droppedFailureSamples": 0,
+  "lastSavedAt": "2026-11-01T12:00:00+08:00",
+  "historyGap": false
+}

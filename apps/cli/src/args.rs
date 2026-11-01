@@ -1,0 +1,136 @@
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use jt808_protocol::{PhoneNumber, ProtocolVersion};
+use jt808_scenario::{DurationValue, GroupConfig, parse_group};
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(name = "jt808", version, about = "通用 JT/T 808 客户端模拟器")]
+pub struct Cli {
+    /// Save the JSON result using an atomic file replacement.
+    #[arg(long, global = true)]
+    pub output: Option<PathBuf>,
+    /// Native reference settings JSON. Default: disabled, no reference network access.
+    #[arg(long, global = true)]
+    pub reference_config: Option<PathBuf>,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    Codec {
+        #[command(subcommand)]
+        command: CodecCommand,
+    },
+    Verify {
+        #[command(subcommand)]
+        command: VerifyCommand,
+    },
+    Terminal {
+        #[command(subcommand)]
+        command: TerminalCommand,
+    },
+    Scenario {
+        #[command(subcommand)]
+        command: ScenarioCommand,
+    },
+    Compare(CompareArgs),
+    Load(LoadArgs),
+    /// Show compiled/enabled integration state, without probing reference services.
+    Capabilities,
+}
+#[derive(Subcommand)]
+pub enum CodecCommand {
+    Encode {
+        /// CodecMessage JSON file; use - for standard input.
+        #[arg(long)]
+        input: PathBuf,
+    },
+    Decode {
+        #[arg(long, required_unless_present = "input", conflicts_with = "input")]
+        hex: Option<String>,
+        /// Plain hexadecimal text file; use - for standard input.
+        #[arg(long)]
+        input: Option<PathBuf>,
+        /// Legacy headers cannot distinguish 2011 and 2013 without this hint.
+        #[arg(long)]
+        version: Option<ProtocolVersion>,
+    },
+}
+#[derive(Subcommand)]
+pub enum VerifyCommand {
+    Fixtures { path: PathBuf },
+}
+#[derive(Subcommand)]
+pub enum TerminalCommand {
+    Run(TargetArgs),
+}
+#[derive(Subcommand)]
+pub enum ScenarioCommand {
+    Run {
+        /// Versioned scenario JSON file or builtin:name.
+        scenario: String,
+        #[command(flatten)]
+        target: TargetArgs,
+    },
+}
+#[derive(Args)]
+pub struct TargetArgs {
+    #[arg(long, value_parser = parse_phone)]
+    pub phone: PhoneNumber,
+    #[arg(long)]
+    pub version: ProtocolVersion,
+    #[arg(long, value_parser = ["tcp", "udp"])]
+    pub transport: Option<String>,
+    #[arg(long)]
+    pub host: Option<String>,
+    #[arg(long)]
+    pub port: Option<u16>,
+    #[arg(long)]
+    pub duration: Option<DurationValue>,
+}
+fn parse_phone(value: &str) -> jt808_protocol::Result<PhoneNumber> {
+    PhoneNumber::new(value)
+}
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum ReferenceKind {
+    None,
+    Fixed,
+    Xtream,
+}
+#[derive(Args)]
+pub struct CompareArgs {
+    /// Versioned ComparisonRequest JSON; use - for standard input.
+    #[arg(long, required_unless_present = "fixture", conflicts_with = "fixture")]
+    pub input: Option<PathBuf>,
+    /// Select an encode fixture by name.
+    #[arg(long, requires = "fixtures")]
+    pub fixture: Option<String>,
+    #[arg(long)]
+    pub fixtures: Option<PathBuf>,
+    #[arg(long, value_enum, default_value = "none")]
+    pub reference: ReferenceKind,
+}
+#[derive(Args)]
+pub struct LoadArgs {
+    #[arg(long)]
+    pub profile: Option<PathBuf>,
+    #[arg(long, value_parser = parse_group)]
+    pub group: Vec<GroupConfig>,
+    #[arg(long, value_parser = ["tcp", "udp"])]
+    pub transport: Option<String>,
+    #[arg(long)]
+    pub host: Option<String>,
+    #[arg(long)]
+    pub port: Option<u16>,
+    #[arg(long)]
+    pub duration: Option<DurationValue>,
+    #[arg(long)]
+    pub ramp_up: Option<DurationValue>,
+    #[arg(long)]
+    pub scenario: Option<String>,
+    #[arg(long)]
+    pub dry_run: bool,
+    #[arg(long, default_value_t = 100_000)]
+    pub max_terminals: u64,
+}

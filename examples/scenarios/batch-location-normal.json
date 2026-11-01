@@ -1,0 +1,62 @@
+{
+  "formatVersion": 1,
+  "name": "batch-location-normal",
+  "steps": [
+    { "id": "connect", "type": "connect" },
+    {
+      "id": "register", "type": "send",
+      "message": {
+        "type": "registration",
+        "data": {
+          "provinceId": 0, "cityId": 0, "manufacturer": "53494D554C",
+          "terminalModel": "53494D383038", "terminalId": "30303030303031",
+          "plateColor": 0, "vehicleIdentification": ""
+        }
+      },
+      "bindings": { "/data": "terminal.registration" }
+    },
+    { "id": "registration-response", "type": "wait", "request": "register", "timeout": "5s" },
+    {
+      "id": "authentication-code", "type": "extract", "request": "register",
+      "path": "/body/data/authenticationCode", "variable": "authCode"
+    },
+    {
+      "id": "authenticate", "type": "send",
+      "message": { "type": "authentication", "data": { "authenticationCode": "", "imei": null, "softwareVersion": null } },
+      "bindings": {
+        "/data/authenticationCode": "authCode",
+        "/data/imei": "terminal.imei",
+        "/data/softwareVersion": "terminal.softwareVersion"
+      }
+    },
+    { "id": "authentication-response", "type": "wait", "request": "authenticate", "timeout": "5s" },
+    {
+      "id": "batches", "type": "periodic", "interval": "1s",
+      "onFailure": "recordAndContinue", "resumeAfterReconnect": true,
+      "steps": [
+        {
+          "id": "generate-batch", "type": "generateLocation", "variable": "batch",
+          "config": {
+            "batchKind": "normal", "count": 20,
+            "base": {
+              "alarm": 0, "status": 3, "latitude": 31230400, "longitude": 121473700,
+              "altitude": 10, "speed": 485, "direction": 90,
+              "time": { "year": 2026, "month": 1, "day": 1, "hour": 0, "minute": 0, "second": 0 }, "extras": []
+            },
+            "latitudeStep": 10, "longitudeStep": 20, "secondsStep": 1,
+            "extraSets": [
+              [{ "id": 1, "value": "00000064" }, { "id": 49, "value": "0C" }],
+              [{ "id": 225, "value": "7E7D" }]
+            ]
+          }
+        },
+        {
+          "id": "batch", "type": "send",
+          "message": { "type": "batchLocation", "data": { "kind": "normal", "records": [] } },
+          "bindings": { "/data": "batch" }
+        },
+        { "id": "batch-response", "type": "wait", "request": "batch", "timeout": "5s" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+# Rust build output and rustfmt backups
+/target/
+*.rs.bk
+
+# JavaScript dependencies, frontend builds and caches
+node_modules/
+dist/
+.vite/
+.pnpm-store/
+*.tsbuildinfo
+
+# Tauri-generated schemas (keep source capabilities and configuration)
+/apps/desktop/src-tauri/gen/schemas/
+
+# Local runtime data, passwords and generated acceptance evidence
+/.local/
+/artifacts/
+*.log
+
+# Browser test output and coverage
+/playwright-report/
+/test-results/
+/playwright/.cache/
+coverage/
+
+# Local environment overrides (keep shareable example files)
+.env
+.env.*
+!.env.example
+!.env.*.example
+mise.local.toml
+.mise.local.toml
+
+# Local private keys and certificate containers
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Python script caches and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+
+# Editor and OS files
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Keep Cargo.lock and pnpm-lock.yaml: this repository ships applications.
+

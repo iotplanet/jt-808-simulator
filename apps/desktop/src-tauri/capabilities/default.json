@@ -1,0 +1,7 @@
+{
+  "$schema":"../gen/schemas/desktop-schema.json",
+  "identifier":"main-capability",
+  "description":"本机工作台通信与用户选择的 JSON 文件访问",
+  "windows":["main"],
+  "permissions":["core:default","dialog:allow-open","dialog:allow-save","fs:allow-read-text-file","fs:allow-write-text-file"]
+}

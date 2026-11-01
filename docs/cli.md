@@ -1,0 +1,54 @@
+# CLI 使用
+
+在仓库根目录运行 `cargo run -p jt808-cli -- --help`，或用 `cargo build -p jt808-cli --release` 构建 `target/release/jt808`。通用构建不需要 Java、Desktop、Web 服务或参考服务。下文使用开发构建命令，安装后的 `jt808` 参数相同。
+
+所有结果写为 JSON 到 stdout；运行摘要和错误写入 stderr。全局 `--output PATH` 同时保存与 stdout 相同的 JSON，通过同目录临时文件、同步写入和原子重命名替换已有文件。运行报告包含 `formatVersion: 1`，保存时填写 `lastSavedAt`。配置校验失败不覆盖之前的结果。
+
+## 离线编解码与样本
+
+```sh
+cargo run -p jt808-cli -- codec encode --input examples/codec/heartbeat.json
+cargo run -p jt808-cli -- codec decode --hex 7E000200000000000000010007047E --version 2013
+cargo run -p jt808-cli -- verify fixtures examples/fixtures --output /tmp/jt808-fixtures.json
+cargo run -p jt808-cli -- compare --fixtures examples/fixtures --fixture matrix-2019-0704-encode --reference fixed
+```
+
+`codec encode` 接收 `{header, body, maxBodyBytesPerFrame?}`，返回每帧 Hex 和拼接的 `wire`；输入示例见 [heartbeat.json](../examples/codec/heartbeat.json)。`codec decode` 接收 `--hex` 或 `--input HEX_TEXT_FILE`，保留帧/逻辑消息、字段坐标及不支持或非法消息体的解释结果。省略 `--version` 时不会把旧版帧头猜成 2011 或 2013，版本无关的消息体仍可解析。分包输入必须包含完整的逻辑消息。
+
+`--input -` 从 stdin 读取，文本输入上限 16 MiB。比较的 `--input` 使用带 `formatVersion` 的 `ComparisonRequest`，详见 [comparison.md](comparison.md)。`fixed` 只回放样本中保存的独立期望；默认 `none` 不探测任何参考网络。当前默认构建选择 `xtream` 会说明缺少的 feature，实际 HTTP 适配仍待后续阶段实现。
+
+## 单终端与场景
+
+先运行目标平台服务，再指定其 TCP/UDP 监听地址：
+
+```sh
+cargo run -p jt808-cli -- terminal run --version 2019 --phone 15800000001 --host 127.0.0.1 --port 7611 --duration 10s --output /tmp/jt808-terminal.json
+cargo run -p jt808-cli -- scenario run examples/scenarios/register-location.json --version 2013 --phone 13900000001 --transport tcp --port 7611 --duration 10s
+cargo run -p jt808-cli -- scenario run builtin:batch-location-normal --version 2019 --phone 15800000001 --transport udp --port 7611 --duration 10s
+```
+
+省略目标参数时使用 TCP、`127.0.0.1:7611`、60 秒。`terminal run` 选择内置注册位置场景；`scenario run` 可选择实际 JSON 文件或 `builtin:` 名称。执行和断言规则与 [scenarios.md](scenarios.md) 相同。内置周期会自动执行；CLI 逐步交互界面尚未提供，核心的逐步控制接口供后续工作台装配。
+
+网络连接由运行 CLI 的电脑发起。注册和鉴权成功才计为在线；本地打开 UDP 端点不代表平台在线。首版采用有限重连策略，服务端拒绝、超时、断言失败会在最终报告中保留可定位的失败样本。
+
+## 批量运行与配置来源
+
+```sh
+cargo run -p jt808-cli -- load --profile examples/load/mixed-register-location.json --dry-run
+cargo run -p jt808-cli -- load --profile examples/load/mixed-register-location.json --duration 10s --output /tmp/jt808-load.json
+```
+
+CLI 显式参数覆盖文件值；重复 `--group` 会整体替换文件分组。报告的 `effectiveConfig` 和 `origins` 保存生效值及 default/file/commandLine 来源，`allocation` 保存实际号码分配，`scenarios` 保存本次冻结的场景，`resolvedGeneration` 保存各终端实际采用的时间和种子。文件内场景相对 profile 所在目录解析，命令行场景相对当前目录解析。
+
+号码、20 位号码上界和种子均使用字符串。跨版本左补零后的同一逻辑号码会报冲突，错误发生在联网前。`--dry-run` 完成全量预检后输出计划，既不解析目标 DNS，也不打开端点。完整参数与统计说明见 [load-testing.md](load-testing.md)。
+
+## 退出状态
+
+| 退出码 | 意义 |
+| --- | --- |
+| 0 | 适用的交互、断言或样本校验通过；未启用参考时比较明确标为 skipped |
+| 1 | 目标连接、协议交互、业务应答、断言或样本比较失败 |
+| 2 | 参数、配置、文件或输入格式错误，或选择构建中没有的能力 |
+| 130 | 用户 SIGINT 中断；保存取消的部分运行报告 |
+
+Ctrl-C 停止新增终端，并在 `limits.shutdownGrace` 内收尾已有终端。正常到期也停止新增周期，已有请求只在有限收尾期限内等待。任一终端失败不取消其他终端。报告中 `outcome` 区分 passed/failed/cancelled/interrupted，进程恢复接口预留 interrupted，CLI 不会自动续跑旧连接。

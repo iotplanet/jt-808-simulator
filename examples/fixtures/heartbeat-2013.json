@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "name": "legacy-heartbeat-manual",
+  "version": "2013",
+  "source": {
+    "description": "JT/T 808 legacy heartbeat with a zero-byte body",
+    "references": ["JT/T 808-2011: frame/header layout and message 0x0002"],
+    "verification": "Header: 0002 0000 013800000001 0001. The only nonzero XOR inputs are 02, 01, 38, 01, 01; their XOR is 3B. Add 7E boundaries; no escaping is needed."
+  },
+  "input": {
+    "operation": "encode",
+    "message": {
+      "header": { "messageId": 2, "version": "2013", "phoneNumber": "13800000001", "serialNumber": 1, "encryption": 0, "packet": null, "reserved": false },
+      "body": { "type": "heartbeat" },
+      "maxBodyBytesPerFrame": 1023
+    }
+  },
+  "expected": { "kind": "wire", "hex": "7E0002000001380000000100013B7E" }
+}

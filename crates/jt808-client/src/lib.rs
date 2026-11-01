@@ -1,0 +1,21 @@
+//! Independent TCP/UDP terminals and request/response lifecycles.
+
+mod metrics;
+mod requests;
+mod state;
+mod terminal;
+mod transport;
+
+pub use metrics::{
+    ClientMetrics, LatencyHistogram, LifecycleCounts, MessageMetrics, TrafficCounts,
+};
+pub use state::TerminalData;
+pub use terminal::{
+    ClientLimits, OperationObserver, RawRequestIdentity, ReceivedResponse, ReconnectAuthentication,
+    RequestOutcome, ResponseClassification, SentRequest, StructuredOperation, Terminal,
+    TerminalConfig, TerminalControl, TerminalEvent, TerminalMode, TerminalSnapshot, TerminalState,
+};
+pub use transport::{
+    Endpoint, EndpointSender, EndpointStatus, IoCounters, SendReceipt, TransportConfig,
+    TransportEvent, TransportProtocol,
+};

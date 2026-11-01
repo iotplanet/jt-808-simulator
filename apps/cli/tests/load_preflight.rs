@@ -1,0 +1,156 @@
+use serde_json::Value;
+use std::{
+    net::TcpListener,
+    path::PathBuf,
+    process::{Command, Output},
+    time::Duration,
+};
+
+fn cli(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_jt808"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+fn json(output: &Output) -> Value {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+fn profile() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/mixed-profile.json")
+}
+
+#[test]
+fn repeated_groups_dry_run_outputs_all_versions_encoded_intervals_and_sources() {
+    let output = cli(&[
+        "load",
+        "--dry-run",
+        "--host",
+        "unresolvable.test.invalid",
+        "--group",
+        "version=2011,range=13800000001-13800000999,count=30",
+        "--group",
+        "version=2013,range=13900000001-13900000999,count=30",
+        "--group",
+        "version=2019,range=15800000001-15800000999,count=40",
+    ]);
+    let output = json(&output);
+    assert_eq!(output["plan"]["totalTerminals"], 100);
+    assert_eq!(output["plan"]["groups"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        output["plan"]["groups"][2]["allocated"]["end"],
+        "15800000040"
+    );
+    assert_eq!(
+        output["plan"]["groups"][2]["encodedFirst"],
+        "00000000015800000001"
+    );
+    assert_eq!(output["origins"]["server.host"]["source"], "commandLine");
+    assert_eq!(output["origins"]["server.port"]["source"], "default");
+    assert_eq!(output["networkOpened"], false);
+}
+#[test]
+fn command_line_groups_replace_profile_and_missing_values_keep_file_provenance() {
+    let output = json(&cli(&[
+        "load",
+        "--dry-run",
+        "--profile",
+        profile().to_str().unwrap(),
+        "--host",
+        "localhost",
+        "--group",
+        "name=upper,version=2019,range=99999999999999999990-99999999999999999999,count=10",
+    ]));
+    assert_eq!(output["plan"]["totalTerminals"], 10);
+    assert_eq!(
+        output["plan"]["groups"][0]["encodedLast"],
+        "99999999999999999999"
+    );
+    assert_eq!(output["effectiveConfig"]["server"]["port"], 3927);
+    assert_eq!(output["origins"]["groups"]["source"], "commandLine");
+    assert_eq!(output["origins"]["server.port"]["source"], "file");
+    assert_eq!(
+        output["plan"]["groups"][0]["scenario"],
+        "scenarios/connection-smoke.json"
+    );
+}
+#[test]
+fn invalid_capacity_cross_version_overlap_and_incompatible_scene_exit_two() {
+    for args in [
+        vec![
+            "load",
+            "--dry-run",
+            "--group",
+            "version=2013,range=1-10,count=11",
+        ],
+        vec![
+            "load",
+            "--dry-run",
+            "--group",
+            "version=2011,range=000000000001-000000000010,count=2",
+            "--group",
+            "version=2019,range=00000000000000000002-00000000000000000002,count=1",
+        ],
+        vec![
+            "load",
+            "--dry-run",
+            "--group",
+            "version=2013,range=100-200,count=1",
+            "--group",
+            "version=2011,range=300-400,count=1,scenario=builtin:batch-location-normal",
+        ],
+        vec![
+            "load",
+            "--dry-run",
+            "--scenario",
+            "missing-file.json",
+            "--group",
+            "version=2013,range=1-10,count=1",
+        ],
+    ] {
+        let output = cli(&args);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
+    }
+}
+#[test]
+fn neither_valid_nor_invalid_previews_open_target_endpoints() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let output = cli(&[
+        "load",
+        "--dry-run",
+        "--port",
+        &port,
+        "--group",
+        "version=2013,range=1-10,count=1",
+    ]);
+    json(&output);
+    let output = cli(&[
+        "load",
+        "--dry-run",
+        "--port",
+        &port,
+        "--group",
+        "version=2013,range=1-10,count=1",
+        "--group",
+        "version=2011,range=100-200,count=1,scenario=builtin:batch-location-blind",
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    std::thread::sleep(Duration::from_millis(10));
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}

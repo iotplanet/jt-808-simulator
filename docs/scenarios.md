@@ -1,0 +1,75 @@
+# 场景执行
+
+`jt808-scenario` 在 Rust 中执行同一份 JSON，CLI、Desktop、Web 宿主不另写业务调度器。当前已交付库和下述可运行 Rust 示例，三个应用入口仍在实现中；本页命令使用库示例。
+
+## 运行
+
+先启动要验证的 808 TCP/UDP 服务，再从仓库根目录执行：
+
+```sh
+cargo run -p jt808-scenario --example run_scenario -- \
+  examples/scenarios/register-location.json tcp 127.0.0.1:7611 2013 000000000001 10s
+```
+
+同一文件适用于 2011、2013、2019；2019 的 IMEI 和软件版本绑定到终端配置。将 transport 改为 `udp` 使用独立 UDP 端点。这个示例要求数字 IP 和端口；完整 CLI 的命令及配置加载另行交付。stdout 只输出最终 JSON，错误写 stderr；成功为 0、交互失败为 1、配置错误为 2、Ctrl-C 为 130。
+
+内置场景可直接替换文件路径：
+
+```sh
+cargo run -p jt808-scenario --example run_scenario -- \
+  builtin:batch-location-blind udp 127.0.0.1:7611 2019 00000000000000000001 10s
+```
+
+支持 `builtin:register-location`、`builtin:batch-location-normal`、`builtin:batch-location-blind`。默认心跳 30 秒、位置/批次 1 秒、每批 10 点；通过 `BuiltinScenarioOptions` 修改间隔、等待超时、批量大小和位置参数。2011 不支持 `0x0704`，构造或预检时失败。
+
+固定输入可通过示例环境变量重放：
+
+```sh
+JT808_FIXED_TIME=2026-01-01T00:00:00Z JT808_SEED=42 \
+  cargo run -p jt808-scenario --example run_scenario -- \
+  examples/scenarios/batch-location-normal.json tcp 127.0.0.1:7611 2013 000000000001 10s
+```
+
+文件中的 `batchKind` 改为 `blindArea` 即为盲区补报。`count` 是逻辑消息中的位置记录数，与协议子包数无关；超过每帧 1023 字节时由协议层分包。
+
+## 预检与变量
+
+先 `read_document::<Scenario>`，再 `terminal_variables`、`prepare_scenario`，最后 `ScenarioExecution::start`。准备阶段没有网络副作用；执行阶段也只有显式 `connect` 才打开端点。场景持有首次注册和鉴权，自动终端不会再插入一套首次握手；重连仍按终端配置恢复鉴权。预置鉴权码时，内置场景省略注册。
+
+稳定 `id` 在整份文档中唯一；报告另带 `stepPath`，例如 `steps[3]#2.steps[0]` 表示循环/周期的第三个实例。等待、提取和断言引用同作用域内先前发送的 ID，按客户端的请求关联结果取值；提取和断言自身也会在 `step_timeout` 内等待应答，不要求额外写 wait。响应使用 RFC 6901 Pointer，例如 `/body/data/authenticationCode`、`/body/data/result`。
+
+变量来自场景初值、执行输入、响应提取和 `generateLocation`。每端独立，每个循环实例继承父级快照，子级修改不回写父级；每个周期实例同样从自身块的快照开始，位置生成器的序列在该周期块中持续推进。不同周期块不共享提取值。`send.bindings` 指定消息 `/data` 内的目标字段及变量名，保留模板的完整结构；已知值绑定后检查版本和编码，响应提取值在实际发送前检查。
+
+Rust 提供 `terminal.phoneNumber`、`terminal.version`、`terminal.registration`、`terminal.imei`、`terminal.softwareVersion`、`terminal.position`、`terminal.parameters`、`terminal.properties` 和 `generation.*`。手机号保留字符串，旧版 IMEI/软件版本为 JSON null。发送前刷新当前终端的位置、参数和属性变量；位置上报也更新终端内存中的当前位置。场景初值、提取和生成不能覆盖内置命名空间。
+
+结构化发送后只有匹配的成功应答才计入成功请求。`send` 步骤表示提交；其 `actual.submitted` 不表示服务端接受，即使没有 wait，后台关联到的拒绝或超时仍使最终结果失败。通用应答等无需再应答的消息只记录提交。
+
+`rawSend` 保留 Hex 原字节。有效单帧自动读取消息 ID、流水号并登记请求；任意损坏字节可提供 `response: {"messageId": 2, "serialNumber": 71}` 显式关联。若不能推断身份且未指定 response，仍可原样发送，但其他步骤不能引用它等待；预检会明确报错。关联字段只用于等待，不修复字节。已占用流水号会拒绝，不能覆盖另一请求。
+
+## 调度、背压与收尾
+
+周期块独立运行，第一轮立即开始，之后按单调时间安排。每块同一时刻只执行一轮；上一轮过慢时跳过已过的周期，不追赶补发。达到每端未应答上限也跳过，`skippedTicks` 可见。`plannedAtMicros`、`actualAtMicros`、`sentAtMicros` 分别记录计划时间、步骤开始时间和实际 socket 写入时间相对执行起点的偏移；请求结果单列 `elapsedMicros`，不把业务日历时间当调度时钟。
+
+`onFailure: recordAndContinue` 默认保留错误后继续周期，最终结果仍失败；`stopTerminal` 停止该端场景。达到容量属于跳过，不制造业务失败；非周期的容量冲突明确失败。默认最多 32 个活动周期块，嵌套或循环创建的周期也受同一限制；周期块可以显式连接和断开，所有块仍共享本终端的连接。
+
+每次执行必须有正数运行时长，以单调时钟截止。取消/截止后停止新步骤，已提交请求在 `shutdown_grace` 内收尾，随后关闭终端并取消未完成请求。有限场景提前完成时同样收尾。默认保留最近 1000 条步骤和 1000 条请求结果，累计计数继续增长，`droppedSteps` / `droppedRequests` 标识裁剪。等待、活动周期数、客户端队列、应答及报文缓存均有边界。
+
+断线中的请求保留失败结果；`resumeAfterReconnect: true` 允许周期在重新鉴权后继续生成下一轮。默认 false 的周期停止恢复。已经提交的根步骤、历史循环和提取不重放。网络配置和下发参数的边界见 [terminal.md](terminal.md)。
+
+## 逐步模式、快照与报告
+
+`ExecutionMode::Step` 在每个步骤等待显式推进，包括循环/周期内步骤。使用 `control.snapshot()` / `snapshots()` 获取变量、活动作用域、终端生命周期、当前等待路径、近期结果及累计数，再调用 `advance(expected_path)`。旧路径或重复推进返回冲突；不会留下可推进下一步的多余许可。
+
+执行器持有工作任务，控制句柄和 watch 订阅只是观察者。丢弃、重新创建订阅或丢弃 `ScenarioExecution` 不取消任务、不重新注册、不改变等待点；宿主必须保留任务注册表并显式调用 `cancel()` 才停止。watch 只保留最新快照，不承诺完整历史。慢观察者不会阻塞终端或周期。
+
+`ScenarioReport` 是带 `formatVersion: 1` 的单端场景报告，包含固定场景、终端/版本/分组、UTC 起止时间、实际位置时间源、步骤及请求关联、断言期望/实际值和有界保留信息。宿主的整次运行报告另使用 `RunReport` 保存完整生效 profile 与组计划。失败路径包含具体实例和字段 Pointer，缺失字段以缺失 actual 与实际 JSON null 区分。
+
+用户停止为 `cancelled`；执行宿主退出可调用 `interrupt()`，得到 `interrupted` 的部分报告。`lastSavedAt` 与 `historyGap` 可描述恢复到最后落盘记录后的缺口。重新附着只适用于仍存活的执行器；进程重启不恢复内存变量、执行栈或 socket，不自动续跑。
+
+## 验证入口
+
+```sh
+cargo test -p jt808-scenario --locked --offline
+```
+
+`documented_scenarios.rs` 从实际 JSON 文件加载，在本项目临时 TCP/UDP 端点完成注册、鉴权及位置上报；`builtin_scenarios.rs` 覆盖三版及正常/盲区批量；`position_generation.rs` 使用固定坐标、日历和 SplitMix64 常量核对生成结果。`scenario_execution.rs`、`scenario_periodic.rs`、`scenario_control.rs` 分别验证作用域、关联与断言，慢服务端和失败策略，以及取消、逐步重新附着、失败隔离及重连边界。均不依赖参考 API。

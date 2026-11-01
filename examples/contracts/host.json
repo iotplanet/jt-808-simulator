@@ -1,0 +1,5 @@
+{
+  "request": {"operation":"codecEncode","input":{"message":{"header":{"version":"2019","messageId":2,"phoneNumber":"00000000000000000001","serialNumber":0,"encryption":0,"reserved":false},"body":{"type":"heartbeat"}}}},
+  "error": {"category":"invalidChecksum","message":"checksum mismatch","path":"frame.checksum","rawHex":"7E00017E"},
+  "event": {"cursor":"generation-1:4","type":"resync","reason":"historyGap"}
+}

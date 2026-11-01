@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "server": { "transport": "tcp", "host": "127.0.0.1", "port": 7611 },
+  "scenario": "builtin:register-location",
+  "duration": "60s",
+  "rampUp": "0s",
+  "groups": [
+    { "name": "single-2013", "version": "2013", "range": { "start": "13900000001", "end": "13900000999" }, "count": 1 }
+  ]
+}

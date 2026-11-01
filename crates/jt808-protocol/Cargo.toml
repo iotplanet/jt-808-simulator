@@ -1,0 +1,15 @@
+[package]
+name = "jt808-protocol"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+encoding_rs.workspace = true
+
+[lints]
+workspace = true
+

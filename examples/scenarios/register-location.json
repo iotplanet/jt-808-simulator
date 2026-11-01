@@ -1,0 +1,72 @@
+{
+  "formatVersion": 1,
+  "name": "register-location",
+  "steps": [
+    { "id": "connect", "type": "connect" },
+    {
+      "id": "register", "type": "send",
+      "message": {
+        "type": "registration",
+        "data": {
+          "provinceId": 0, "cityId": 0, "manufacturer": "53494D554C",
+          "terminalModel": "53494D383038", "terminalId": "30303030303031",
+          "plateColor": 0, "vehicleIdentification": ""
+        }
+      },
+      "bindings": { "/data": "terminal.registration" }
+    },
+    { "id": "registration-response", "type": "wait", "request": "register", "timeout": "5s" },
+    {
+      "id": "authentication-code", "type": "extract", "request": "register",
+      "path": "/body/data/authenticationCode", "variable": "authCode"
+    },
+    {
+      "id": "authenticate", "type": "send",
+      "message": { "type": "authentication", "data": { "authenticationCode": "", "imei": null, "softwareVersion": null } },
+      "bindings": {
+        "/data/authenticationCode": "authCode",
+        "/data/imei": "terminal.imei",
+        "/data/softwareVersion": "terminal.softwareVersion"
+      }
+    },
+    { "id": "authentication-response", "type": "wait", "request": "authenticate", "timeout": "5s" },
+    {
+      "id": "heartbeats", "type": "periodic", "interval": "30s",
+      "onFailure": "recordAndContinue", "resumeAfterReconnect": true,
+      "steps": [
+        { "id": "heartbeat", "type": "send", "message": { "type": "heartbeat" } },
+        { "id": "heartbeat-response", "type": "wait", "request": "heartbeat", "timeout": "5s" }
+      ]
+    },
+    {
+      "id": "locations", "type": "periodic", "interval": "1s",
+      "onFailure": "recordAndContinue", "resumeAfterReconnect": true,
+      "steps": [
+        {
+          "id": "generate-position", "type": "generateLocation", "variable": "position",
+          "config": {
+            "base": {
+              "alarm": 0, "status": 3, "latitude": 31230400, "longitude": 121473700,
+              "altitude": 10, "speed": 485, "direction": 90,
+              "time": { "year": 2026, "month": 1, "day": 1, "hour": 0, "minute": 0, "second": 0 },
+              "extras": [{ "id": 49, "value": "0C" }]
+            },
+            "latitudeStep": 10, "longitudeStep": 20, "secondsStep": 1, "jitter": 0
+          }
+        },
+        {
+          "id": "position", "type": "send",
+          "message": {
+            "type": "position", "data": {
+              "alarm": 0, "status": 0, "latitude": 0, "longitude": 0,
+              "altitude": 0, "speed": 0, "direction": 0,
+              "time": { "year": 2026, "month": 1, "day": 1, "hour": 0, "minute": 0, "second": 0 }, "extras": []
+            }
+          },
+          "bindings": { "/data": "position" }
+        },
+        { "id": "position-response", "type": "wait", "request": "position", "timeout": "5s" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "header": {
+    "messageId": 2,
+    "version": "2013",
+    "phoneNumber": "000000000001",
+    "serialNumber": 7,
+    "encryption": 0,
+    "reserved": false
+  },
+  "body": { "type": "heartbeat" }
+}
