@@ -173,6 +173,7 @@ pub(crate) fn validate_shape(profile: &Profile) -> Result<()> {
     if profile.server.port == 0 {
         return Err(invalid("server.port", "server port must be in 1..65535"));
     }
+    profile.server.normalized()?;
     if profile.duration.as_duration().is_zero() {
         return Err(invalid("duration", "run duration must be positive"));
     }
@@ -191,6 +192,10 @@ pub(crate) fn validate_shape(profile: &Profile) -> Result<()> {
         return Err(invalid("groups", "at least one group is required"));
     }
     for (index, group) in profile.groups.iter().enumerate() {
+        group
+            .server(&profile.server)
+            .normalized()
+            .map_err(|error| error.at(format!("groups[{index}].server")))?;
         if group.count == 0 {
             return Err(invalid(
                 &format!("groups[{index}].count"),

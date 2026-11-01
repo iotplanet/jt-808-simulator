@@ -19,6 +19,67 @@ pub struct ServerAddress {
     pub port: u16,
 }
 
+impl ServerAddress {
+    pub fn normalized(&self) -> jt808_protocol::Result<Self> {
+        let host = self
+            .host
+            .trim()
+            .trim_end_matches('.')
+            .trim_start_matches('[')
+            .trim_end_matches(']');
+        if host.is_empty()
+            || host.contains(['/', '\\', '@', '?', '#'])
+            || host.chars().any(char::is_whitespace)
+            || self.port == 0
+        {
+            return Err(SimulatorError::new(
+                jt808_protocol::ErrorCategory::Configuration,
+                "target requires a valid host and port in 1..65535",
+            )
+            .at("server"));
+        }
+        Ok(Self {
+            host: host
+                .parse::<std::net::IpAddr>()
+                .map(|ip| ip.to_string())
+                .unwrap_or_else(|_| host.to_ascii_lowercase()),
+            ..self.clone()
+        })
+    }
+    pub fn target(&self) -> String {
+        let transport = match self.transport {
+            Transport::Tcp => "tcp",
+            Transport::Udp => "udp",
+        };
+        let host = if self.host.contains(':') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
+        format!("{transport}://{host}:{}", self.port)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct ServerOverrides {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport: Option<Transport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+}
+impl ServerOverrides {
+    pub fn resolve(&self, default: &ServerAddress) -> ServerAddress {
+        ServerAddress {
+            transport: self.transport.unwrap_or(default.transport),
+            host: self.host.clone().unwrap_or_else(|| default.host.clone()),
+            port: self.port.unwrap_or(default.port),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NumberRange {
@@ -36,6 +97,17 @@ pub struct GroupConfig {
     pub count: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scenario: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<ServerOverrides>,
+}
+
+impl GroupConfig {
+    pub fn server(&self, default: &ServerAddress) -> ServerAddress {
+        self.server
+            .as_ref()
+            .map(|server| server.resolve(default))
+            .unwrap_or_else(|| default.clone())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,6 +340,8 @@ pub struct PlannedGroup {
     pub first_phone: PhoneNumber,
     pub last_phone: PhoneNumber,
     pub scenario: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<ServerAddress>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

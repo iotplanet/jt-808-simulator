@@ -4,7 +4,7 @@
 
 已实现注册鉴权、通用应答、心跳、注销、位置/查询/批量位置 0x0704、参数设置查询、属性查询、文本下发、未知数据保留和分包重组。2011/2013 的相同头部不强行自动区分。范围见 [消息矩阵](docs/messages.md)。
 
-CLI 支持离线编解码、独立 fixture、双向对照、场景和多版本号段压测。Desktop/Web 共用 React + HeroUI v3 工作台，具备霓虹深色、浅色和系统主题、字段/Hex 联动、时间线、逐步断言、百终端指标和报告。
+CLI 支持离线编解码、独立 fixture、双向对照、场景和多版本号段压测，同一任务可混合 TCP/UDP 并为各组指定目标。Desktop/Web 共用 React + HeroUI v3 工作台，具备霓虹深色、浅色和系统主题、字段/Hex 联动、时间线、逐步断言、百终端指标和报告。
 
 ## 快速开始
 
@@ -14,6 +14,7 @@ CLI 支持离线编解码、独立 fixture、双向对照、场景和多版本�
 # CLI 独立使用，无需构建 GUI 或 Web
 cargo run -p jt808-cli -- verify fixtures examples/fixtures
 cargo run -p jt808-cli -- load --profile examples/load/mixed-register-location.json --dry-run
+cargo run -p jt808-cli -- load --profile examples/load/mixed-tcp-udp.json --dry-run
 
 # 共享前端和 Desktop
 pnpm install --frozen-lockfile

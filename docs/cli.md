@@ -36,9 +36,12 @@ cargo run -p jt808-cli -- scenario run builtin:batch-location-normal --version 2
 ```sh
 cargo run -p jt808-cli -- load --profile examples/load/mixed-register-location.json --dry-run
 cargo run -p jt808-cli -- load --profile examples/load/mixed-register-location.json --duration 10s --output /tmp/jt808-load.json
+cargo run -p jt808-cli -- load --profile examples/load/mixed-tcp-udp.json --output /tmp/jt808-mixed-transport.json
 ```
 
 CLI 显式参数覆盖文件值；重复 `--group` 会整体替换文件分组。报告的 `effectiveConfig` 和 `origins` 保存生效值及 default/file/commandLine 来源，`allocation` 保存实际号码分配，`scenarios` 保存本次冻结的场景，`resolvedGeneration` 保存各终端实际采用的时间和种子。文件内场景相对 profile 所在目录解析，命令行场景相对当前目录解析。
+
+`--group` 还可指定 `transport=tcp|udp,host=地址,port=端口`，与 profile 中的可选组 `server` 一致，逐字段覆盖公共目标。全局目标参数只修改公共默认值；组中显式的目标字段优先。一次运行支持混合 TCP/UDP、多目标，并输出 `statistics.byTransport`。完整示例见[混合压测](load-testing.md#同一任务混合-tcp--udp)。
 
 号码、20 位号码上界和种子均使用字符串。跨版本左补零后的同一逻辑号码会报冲突，错误发生在联网前。`--dry-run` 完成全量预检后输出计划，既不解析目标 DNS，也不打开端点。完整参数与统计说明见 [load-testing.md](load-testing.md)。
 

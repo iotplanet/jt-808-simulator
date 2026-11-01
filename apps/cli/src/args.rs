@@ -115,12 +115,16 @@ pub struct CompareArgs {
 pub struct LoadArgs {
     #[arg(long)]
     pub profile: Option<PathBuf>,
+    /// Repeat version=2011|2013|2019,range=start-end,count=N[,name=...][,scenario=...][,transport=tcp|udp][,host=...][,port=...].
     #[arg(long, value_parser = parse_group)]
     pub group: Vec<GroupConfig>,
+    /// Default transport for groups without an explicit transport override.
     #[arg(long, value_parser = ["tcp", "udp"])]
     pub transport: Option<String>,
+    /// Default host for groups without an explicit host override.
     #[arg(long)]
     pub host: Option<String>,
+    /// Default port for groups without an explicit port override.
     #[arg(long)]
     pub port: Option<u16>,
     #[arg(long)]

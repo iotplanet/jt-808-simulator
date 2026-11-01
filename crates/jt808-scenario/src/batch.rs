@@ -29,6 +29,7 @@ pub struct RunStatistics {
     pub overall: jt808_client::ClientMetrics,
     pub by_group: BTreeMap<String, jt808_client::ClientMetrics>,
     pub by_version: BTreeMap<String, jt808_client::ClientMetrics>,
+    pub by_transport: BTreeMap<String, jt808_client::ClientMetrics>,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -199,6 +200,8 @@ struct Job {
     group: String,
     scenario: Arc<Scenario>,
     planned: Duration,
+    server: ServerAddress,
+    resolved: Arc<tokio::sync::OnceCell<Result<std::net::SocketAddr>>>,
 }
 struct Completed {
     launch: TerminalLaunch,
@@ -245,6 +248,7 @@ async fn run(
                 first_phone: g.allocated.start.clone(),
                 last_phone: g.allocated.end.clone(),
                 scenario: g.scenario.clone(),
+                server: g.server.clone(),
             })
             .collect(),
         environment: BTreeMap::from([
@@ -282,9 +286,15 @@ async fn run(
         integrations: BTreeMap::new(),
     };
     let mut jobs = Vec::new();
+    let mut resolutions = BTreeMap::new();
     let ramp = profile.ramp_up.as_duration();
     for group in prepared.groups {
         let scene = Arc::new(group.scenario);
+        let server = group
+            .allocation
+            .server
+            .as_ref()
+            .expect("prepared group has a target");
         for phone in group.allocation.phones() {
             let offset = if prepared.plan.total_terminals <= 1 {
                 Duration::ZERO
@@ -301,19 +311,18 @@ async fn run(
                 group: group.allocation.name.clone(),
                 scenario: scene.clone(),
                 planned: offset,
+                server: server.clone(),
+                resolved: resolutions
+                    .entry((server.host.clone(), server.port))
+                    .or_insert_with(|| Arc::new(tokio::sync::OnceCell::new()))
+                    .clone(),
             });
         }
     }
-    // Resolve only after full preflight, under the same monotonic run deadline.
-    let address = tokio::select! {
-        biased;
-        _ = async { let _ = stop.wait_for(|s| *s != Stop::Running).await; } => None,
-        result = tokio::time::timeout_at(deadline.min(started + profile.limits.connect_timeout.as_duration()),tokio::net::lookup_host((profile.server.host.as_str(),profile.server.port))) => result.ok().and_then(|r| r.ok()).and_then(|mut a| a.next()),
-    };
     let mut active = JoinSet::new();
     let mut pending = jobs.into_iter().peekable();
     loop {
-        if *stop.borrow() != Stop::Running || Instant::now() >= deadline || address.is_none() {
+        if *stop.borrow() != Stop::Running || Instant::now() >= deadline {
             for job in pending.by_ref() {
                 let outcome = match *stop.borrow() {
                     Stop::Cancelled => RunOutcome::Cancelled,
@@ -323,7 +332,7 @@ async fn run(
                 let error = (outcome == RunOutcome::Failed).then(|| {
                     SimulatorError::new(
                         ErrorCategory::Network,
-                        "target resolution failed or run deadline elapsed before launch",
+                        "run deadline elapsed before launch",
                     )
                 });
                 record(&mut report, not_started(job, outcome, error), &profile);
@@ -350,7 +359,7 @@ async fn run(
                 if *stop.borrow() == Stop::Running && Instant::now() < deadline {
                     let job = pending.next().expect("pending launch");
                     report.terminal_counts.started += 1;
-                    active.spawn(execute(job,profile.clone(),address.expect("resolved target"),started,deadline,stop.clone(),(event_budget.clone(),failure_budget.clone(),options.clone())));
+                    active.spawn(execute(job,profile.clone(),started,deadline,stop.clone(),(event_budget.clone(),failure_budget.clone(),options.clone())));
                 }
             }
         }
@@ -381,7 +390,6 @@ async fn run(
 async fn execute(
     job: Job,
     profile: Arc<Profile>,
-    address: std::net::SocketAddr,
     started: Instant,
     deadline: Instant,
     mut stop: watch::Receiver<Stop>,
@@ -396,8 +404,49 @@ async fn execute(
         started_at: Some(timestamp()),
         ended_at: String::new(),
     };
+    // Each target resolves independently. Shared cells bound DNS work per run,
+    // while an unreachable target never stalls launches for another group.
+    let resolved = tokio::select! {
+        biased;
+        _ = async { let _ = stop.wait_for(|s| *s != Stop::Running).await; } => None,
+        value = job.resolved.get_or_init(|| async {
+            let timeout = deadline.min(Instant::now() + profile.limits.connect_timeout.as_duration());
+            tokio::time::timeout_at(timeout,tokio::net::lookup_host((job.server.host.as_str(),job.server.port))).await
+                .ok().and_then(|result|result.ok()).and_then(|mut addresses|addresses.next())
+                .ok_or_else(||SimulatorError::new(ErrorCategory::Network,format!("target resolution failed or timed out: {}",job.server.target())))
+        }) => Some(value.clone()),
+    };
+    let Some(resolved) = resolved else {
+        let outcome = if *stop.borrow() == Stop::Interrupted {
+            RunOutcome::Interrupted
+        } else {
+            RunOutcome::Cancelled
+        };
+        return Completed {
+            launch: TerminalLaunch {
+                ended_at: timestamp(),
+                ..launch
+            },
+            terminal: TerminalReport {
+                phone_number: job.phone,
+                version: job.version,
+                group: job.group,
+                outcome,
+                steps: Vec::new(),
+            },
+            report: None,
+            error: None,
+        };
+    };
     let start = || -> Result<ScenarioExecution> {
-        let mut config = terminal_config(&profile, job.version, job.phone.clone(), address)?;
+        let address = resolved?;
+        let mut config = terminal_config(
+            &profile,
+            &job.server,
+            job.version,
+            job.phone.clone(),
+            address,
+        )?;
         if budgets.2.manual {
             config.mode = jt808_client::TerminalMode::Manual;
         }
@@ -543,6 +592,29 @@ fn record(report: &mut RunReport, mut completed: Completed, profile: &Profile) {
             .statistics
             .by_version
             .entry(completed.terminal.version.to_string())
+            .or_default()
+            .merge(metrics);
+        let transport = report
+            .allocation
+            .as_ref()
+            .and_then(|plan| {
+                plan.groups
+                    .iter()
+                    .find(|group| group.name == completed.terminal.group)
+            })
+            .and_then(|group| group.server.as_ref())
+            .map(|server| server.transport)
+            .unwrap_or(profile.server.transport);
+        report
+            .statistics
+            .by_transport
+            .entry(
+                match transport {
+                    Transport::Tcp => "tcp",
+                    Transport::Udp => "udp",
+                }
+                .into(),
+            )
             .or_default()
             .merge(metrics);
         report.terminal_counts.endpoints_ready += u64::from(metrics.lifecycle.endpoints_ready > 0);

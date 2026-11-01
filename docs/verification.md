@@ -39,6 +39,14 @@ openspec validate build-generic-jt808-simulator --strict
 
 四组均 100 注册/鉴权/在线/完成，无重试和解码错误。每组详细事件保留 1000、淘汰 24,600，累计值完整，报告约 640 KiB。另有 [Web 显式取消报告](../artifacts/reports/web-hundred-terminal.json)、CLI SIGINT 及场景取消测试。测试端点使用同一 Rust codec，只作为可控业务应答方，不作为独立协议真值。
 
+## 同一任务混合 TCP / UDP
+
+`examples/load/mixed-tcp-udp.json` 在一次 CLI 任务中运行 50 TCP + 50 UDP，覆盖 2011/2013/2019；实际端口由本项目两个独立临时端点分配。`python3 scripts/verify-mixed-transport.py` 已通过，持续 60.014 秒，100 个终端全部注册、鉴权、上线及通过，6,400 次成功交互、6,000 个确认位置点，失败/超时/重试/解码错误均为 0。`statistics.byTransport` 两侧各 50 次上线、3,200 次成功交互、3,000 个确认位置点，加和与总体一致。环境、每秒 CPU/RSS、配置、报告、端点计数和自动断言汇总在 [artifacts/mixed-transport](../artifacts/mixed-transport)。
+
+本次相关 Rust 回归 86 passed、1 ignored（子进程入口）；覆盖分组部分继承、全局 CLI 默认值与组覆盖优先级、非法目标预检、旧配置和旧 allocation 报告读取，以及真实混合交互、统一取消、单目标解析失败隔离、逐组目标原子号码预留及释放。默认构建和包含可选集成的 Clippy（含 Desktop）通过，`pnpm check/build`、7 项前端单测通过。
+
+真实 Rust Web 的 5 项浏览器用例联合通过，包含新增混合任务：导入三版公共配置、编辑与清空组字段、无损导出、100 个终端上线、统一停止和分传输报告下载。证据为 [浏览器报告](../artifacts/reports/web-mixed-transport.json) 和 [分组目标界面](../artifacts/ui/live-mixed-transport.png)。共享工作台同时为 Desktop 提供组覆盖编辑；本次没有重复原生文件对话框验收。
+
 ## Web、文件与进程恢复
 
 apps/web-server/tests/service.rs 通过真实 HTTP 验证登录、精确 Origin、cookie、会话到期、下载/SSE 保护、两会话共享任务及手动原样发送故障 Hex。视图关闭、退出或会话到期不取消 808 任务。启用 feature 的测试通过固定参考 HTTP/SSE，证明由 Rust 访问参考、来源可见、观测故障不改变终端结果。

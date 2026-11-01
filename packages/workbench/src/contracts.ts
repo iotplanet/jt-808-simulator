@@ -10,10 +10,11 @@ export class HostError extends Error {
 export interface ReferenceAvailability { id: string; compiled: boolean; configured: boolean; enabled: boolean; executionLocation: string; sampling: Json }
 export interface Capabilities { formatVersion: 1; executionLocation: string; reference: ReferenceAvailability; messages: MessageCapability[] }
 export interface MessageCapability { messageId: number; name: string; versions: Edition[] }
-export interface GroupConfig { name?: string; version: Edition; range: { start: string; end: string }; count: number; scenario?: string }
+export interface ServerAddress { transport: "tcp" | "udp"; host: string; port: number }
+export interface GroupConfig { name?: string; version: Edition; range: { start: string; end: string }; count: number; scenario?: string; server?: Partial<ServerAddress> }
 export interface Profile {
   formatVersion: 1;
-  server: { transport: "tcp" | "udp"; host: string; port: number };
+  server: ServerAddress;
   scenario?: string; duration?: string; rampUp?: string; groups: GroupConfig[];
   limits?: { [key: string]: Json }; generation?: { [key: string]: Json };
 }

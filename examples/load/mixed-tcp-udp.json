@@ -1,0 +1,14 @@
+{
+  "formatVersion": 1,
+  "server": { "transport": "tcp", "host": "127.0.0.1", "port": 3927 },
+  "scenario": "builtin:register-location",
+  "duration": "60s",
+  "rampUp": "0s",
+  "groups": [
+    { "name": "tcp-2011", "version": "2011", "range": { "start": "13800000001", "end": "13800000999" }, "count": 25 },
+    { "name": "tcp-2019", "version": "2019", "range": { "start": "15800000001", "end": "15800000999" }, "count": 25 },
+    { "name": "udp-2013", "version": "2013", "server": { "transport": "udp", "port": 3721 }, "range": { "start": "13900000001", "end": "13900000999" }, "count": 25 },
+    { "name": "udp-2019", "version": "2019", "server": { "transport": "udp", "port": 3721 }, "range": { "start": "15900000001", "end": "15900000999" }, "count": 25 }
+  ],
+  "limits": { "eventRetention": 1000, "failureRetention": 100 }
+}

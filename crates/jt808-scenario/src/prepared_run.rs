@@ -1,7 +1,7 @@
 use crate::{
     AllocatedGroup, BuiltinScenarioOptions, EffectiveProfile, PlanLimits, Profile, RunPlan,
-    Scenario, Transport, ValueOrigin, builtin_scenario, plan_profile, prepare_scenario,
-    terminal_variables,
+    Scenario, ServerAddress, Transport, ValueOrigin, builtin_scenario, plan_profile,
+    prepare_scenario, terminal_variables,
 };
 use jt808_client::{TerminalConfig, TransportConfig, TransportProtocol};
 use jt808_protocol::{
@@ -76,9 +76,11 @@ fn prepare_run_resolved(
             let path = error.path.clone().unwrap_or_default();
             error.at(format!("groups[{index}].scenario.{path}"))
         };
-        let address = SocketAddr::from(([127, 0, 0, 1], profile.server.port));
+        let server = allocation.server.as_ref().expect("fresh plan has a target");
+        let address = SocketAddr::from(([127, 0, 0, 1], server.port));
         let first = terminal_config(
             profile,
+            server,
             allocation.version,
             allocation.allocated.start.clone(),
             address,
@@ -128,7 +130,8 @@ fn prepare_run_resolved(
             .map_err(error_path)?
         };
         for phone in allocation.phones() {
-            let mut terminal = terminal_config(profile, allocation.version, phone, address)?;
+            let mut terminal =
+                terminal_config(profile, server, allocation.version, phone, address)?;
             terminal.validate().map_err(error_path)?;
             prepare_scenario(
                 &scenario,
@@ -150,13 +153,14 @@ fn prepare_run_resolved(
 }
 pub fn terminal_config(
     profile: &Profile,
+    server: &ServerAddress,
     version: ProtocolVersion,
     phone: PhoneNumber,
     address: SocketAddr,
 ) -> Result<TerminalConfig> {
     let limits = &profile.limits;
     let mut transport = TransportConfig::new(
-        match profile.server.transport {
+        match server.transport {
             Transport::Tcp => TransportProtocol::Tcp,
             Transport::Udp => TransportProtocol::Udp,
         },

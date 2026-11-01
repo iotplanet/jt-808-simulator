@@ -1,4 +1,4 @@
-use crate::{GroupConfig, NumberRange, Profile};
+use crate::{GroupConfig, NumberRange, Profile, ServerAddress, ServerOverrides, Transport};
 use jt808_protocol::{
     ErrorCategory, FormatVersion, PhoneNumber, ProtocolVersion, Result, SimulatorError,
 };
@@ -12,7 +12,10 @@ pub fn parse_group(input: &str) -> Result<GroupConfig> {
             .split_once('=')
             .ok_or_else(|| invalid("group fields require key=value", "group"))?;
         let (key, value) = (key.trim(), value.trim());
-        if !matches!(key, "name" | "version" | "range" | "count" | "scenario") {
+        if !matches!(
+            key,
+            "name" | "version" | "range" | "count" | "scenario" | "transport" | "host" | "port"
+        ) {
             return Err(invalid(format!("unknown group field {key}"), "group"));
         }
         if value.is_empty() || values.insert(key, value).is_some() {
@@ -38,6 +41,31 @@ pub fn parse_group(input: &str) -> Result<GroupConfig> {
     if count == 0 {
         return Err(invalid("count must be positive", "group.count"));
     }
+    let transport = values
+        .get("transport")
+        .map(|value| match *value {
+            "tcp" => Ok(Transport::Tcp),
+            "udp" => Ok(Transport::Udp),
+            _ => Err(invalid("transport must be tcp or udp", "group.transport")),
+        })
+        .transpose()?;
+    let port = values
+        .get("port")
+        .map(|value| {
+            value
+                .parse::<u16>()
+                .ok()
+                .filter(|port| *port > 0)
+                .ok_or_else(|| invalid("port must be in 1..65535", "group.port"))
+        })
+        .transpose()?;
+    let host = values.get("host").map(|value| (*value).into());
+    let server =
+        (transport.is_some() || port.is_some() || host.is_some()).then_some(ServerOverrides {
+            transport,
+            host,
+            port,
+        });
     Ok(GroupConfig {
         name: values.get("name").map(|value| (*value).into()),
         version: required("version")?.parse()?,
@@ -47,6 +75,7 @@ pub fn parse_group(input: &str) -> Result<GroupConfig> {
         },
         count,
         scenario: values.get("scenario").map(|value| (*value).into()),
+        server,
     })
 }
 #[derive(Debug, Clone, Copy)]
@@ -71,6 +100,9 @@ pub struct AllocatedGroup {
     pub encoded_first: String,
     pub encoded_last: String,
     pub scenario: String,
+    /// Old saved reports may omit this field. Newly generated plans always set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<ServerAddress>,
 }
 impl AllocatedGroup {
     pub fn phones(&self) -> AllocatedPhones {
@@ -194,6 +226,7 @@ pub fn plan_profile(profile: &Profile, limits: PlanLimits) -> Result<RunPlan> {
             ));
         }
         groups.push(AllocatedGroup {
+            server: Some(group.server(&profile.server).normalized()?),
             name,
             version: group.version,
             range: group.range.clone(),

@@ -117,3 +117,22 @@ fn cli_common_scene_changes_base_but_not_group_specific_scene() {
     assert_eq!(result.scenarios[0].path, Path::new("/fixture/private.json"));
     assert_eq!(result.scenarios[1].path, Path::new("/cwd/common.json"));
 }
+
+#[test]
+fn old_saved_allocation_without_targets_still_deserializes_without_inventing_a_target() {
+    let effective = resolve_profile(
+        INPUT,
+        Path::new("/fixture/profile.json"),
+        Path::new("/cwd"),
+        ProfileOverrides::default(),
+    )
+    .unwrap();
+    let plan = jt808_scenario::plan_profile(&effective.profile, Default::default()).unwrap();
+    let mut saved = serde_json::to_value(&plan).unwrap();
+    for group in saved["groups"].as_array_mut().unwrap() {
+        group.as_object_mut().unwrap().remove("server");
+    }
+    let restored: jt808_scenario::RunPlan = serde_json::from_value(saved).unwrap();
+    assert!(restored.groups.iter().all(|group| group.server.is_none()));
+    assert!(plan.groups.iter().all(|group| group.server.is_some()));
+}

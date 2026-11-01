@@ -152,7 +152,7 @@ struct Task {
     run: Option<HostedBatchExecution>,
     observation: Option<Arc<TaskObservation>>,
     stop_requested: bool,
-    reservations: Vec<String>,
+    reservations: Vec<(String, String)>,
     #[cfg(feature = "xtream")]
     references: BTreeMap<String, TaskReferenceObservation>,
 }
@@ -558,15 +558,15 @@ impl HostRegistry {
         let mut profile = request.profile.clone();
         // Use exactly the spelling on which host reservations are based for DNS
         // and endpoint creation too; brackets, whitespace and DNS case normalize.
-        normalized_target(&profile.server)?;
-        profile.server.host = profile
-            .server
-            .host
-            .trim()
-            .trim_end_matches('.')
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .to_ascii_lowercase();
+        profile.server = profile.server.normalized()?;
+        for group in &mut profile.groups {
+            let resolved = group.server(&profile.server).normalized()?;
+            if let Some(overrides) = &mut group.server
+                && overrides.host.is_some()
+            {
+                overrides.host = Some(resolved.host);
+            }
+        }
         let mut resources = BTreeMap::new();
         if request.kind == TaskKind::Terminal {
             profile.scenario = "host:manual".into();
@@ -674,7 +674,19 @@ impl HostRegistry {
             ));
         }
         let prepared = self.prepare(&request)?;
-        let target = normalized_target(&prepared.effective.profile.server)?;
+        let targets: std::collections::BTreeSet<_> = prepared
+            .plan
+            .groups
+            .iter()
+            .map(|group| {
+                group
+                    .server
+                    .as_ref()
+                    .expect("prepared group has a target")
+                    .target()
+            })
+            .collect();
+        let target = targets.into_iter().collect::<Vec<_>>().join(" · ");
         let active: Vec<_> = state
             .tasks
             .values()
@@ -699,11 +711,25 @@ impl HostRegistry {
             .plan
             .groups
             .iter()
-            .flat_map(|g| g.phones())
-            .map(|p| canonical_phone(&p))
+            .flat_map(|g| {
+                g.phones()
+                    .map(|phone| {
+                        (
+                            g.server
+                                .as_ref()
+                                .expect("prepared group has a target")
+                                .target(),
+                            canonical_phone(&phone),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
             .collect();
-        for task in active.iter().filter(|t| t.saved.summary.target == target) {
-            if let Some(phone) = reservations.iter().find(|p| task.reservations.contains(p)) {
+        for task in &active {
+            if let Some((target, phone)) = reservations
+                .iter()
+                .find(|reservation| task.reservations.contains(reservation))
+            {
                 return Err(SimulatorError::new(
                     ErrorCategory::Conflict,
                     format!(
@@ -1268,28 +1294,7 @@ fn task_id(value: &Value) -> Result<String> {
     Ok(string_field(value, "taskId")?.into())
 }
 pub fn normalized_target(server: &ServerAddress) -> Result<String> {
-    let host = server.host.trim().trim_end_matches('.');
-    if host.is_empty() || host.contains(['/', '\\', '@', '?', '#']) {
-        return Err(invalid("invalid target host", "server.host"));
-    }
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    let normalized = host
-        .parse::<std::net::IpAddr>()
-        .map(|ip| ip.to_string())
-        .unwrap_or_else(|_| host.to_ascii_lowercase());
-    Ok(format!(
-        "{}://{}:{}",
-        match server.transport {
-            Transport::Tcp => "tcp",
-            Transport::Udp => "udp",
-        },
-        if normalized.contains(':') {
-            format!("[{normalized}]")
-        } else {
-            normalized
-        },
-        server.port
-    ))
+    Ok(server.normalized()?.target())
 }
 fn canonical_phone(phone: &PhoneNumber) -> String {
     let phone = phone.as_str().trim_start_matches('0');

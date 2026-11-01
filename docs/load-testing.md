@@ -9,25 +9,44 @@ cargo run -p jt808-cli -- load --dry-run \
   --group 'name=new,version=2019,range=15800000001-15800000999,count=40'
 ```
 
-组语法为 `version=版本,range=起点-终点,count=数量[,name=名称][,scenario=场景]`。支持同一版本多个组。容量检查采用 u128，不会把 20 位号码转换成浮点数，也不会展开整段号码池。重号检查基于实际分配区间，范围重叠但实际号码不重叠时可用。默认最多准备 100000 个终端，可用 `--max-terminals` 设置本次预检上限。
+组语法为 `version=版本,range=起点-终点,count=数量[,name=名称][,scenario=场景][,transport=tcp|udp][,host=地址][,port=端口]`。支持同一版本多个组。容量检查采用 u128，不会把 20 位号码转换成浮点数，也不会展开整段号码池。重号检查基于实际分配区间，范围重叠但实际号码不重叠时可用。即使分组连接不同目标，同一运行中的实际逻辑号码仍须跨组唯一。默认最多准备 100000 个终端，可用 `--max-terminals` 设置本次预检上限。
 
 可直接运行的配置：
 
 - [single-2013.json](../examples/load/single-2013.json)：单版、单终端。
 - [mixed-register-location.json](../examples/load/mixed-register-location.json)：30/30/40 同时接入，三版均用单条位置。
 - [mixed-batch-location.json](../examples/load/mixed-batch-location.json)：十秒渐进接入；2011 单条位置，2013 正常批量，2019 盲区补报；128 字节子包上限可观察分包。
+- [mixed-tcp-udp.json](../examples/load/mixed-tcp-udp.json)：一次运行 50 TCP + 50 UDP，三版各有独立号段；默认 TCP 3927、UDP 3721，持续 60 秒。
 
 ```sh
 cargo run -p jt808-cli -- load --profile examples/load/single-2013.json --duration 10s
 cargo run -p jt808-cli -- load --profile examples/load/mixed-register-location.json --duration 10s --ramp-up 0s --output /tmp/jt808-mixed.json
 cargo run -p jt808-cli -- load --profile examples/load/mixed-batch-location.json --transport udp --output /tmp/jt808-batch.json
+cargo run -p jt808-cli -- load --profile examples/load/mixed-tcp-udp.json --output /tmp/jt808-mixed-transport.json
 ```
+
+## 同一任务混合 TCP / UDP
+
+例如下面两个分组在同一个进程、同一个任务中运行，共用接入节奏、运行期限、停止信号和最终报告。每个终端独立完成注册、鉴权、心跳与位置上报：
+
+```sh
+cargo run -p jt808-cli -- load --host 127.0.0.1 --duration 60s --ramp-up 0s \
+  --group 'name=tcp,version=2011,range=13800000001-13800000050,count=50,transport=tcp,port=3927' \
+  --group 'name=udp,version=2019,range=15800000001-15800000050,count=50,transport=udp,port=3721' \
+  --output /tmp/jt808-mixed-transport.json
+```
+
+公共 `server` 是默认目标；分组可用 `server: {"transport":"udp","port":3721}` 逐字段覆盖，未指定的 host 继承公共值。全局 CLI `--transport/--host/--port` 先覆盖公共默认值，分组显式字段再覆盖默认值；例如 `--port 9000` 不会覆盖示例 UDP 组的显式 3721。要统一修改它们，应编辑组配置或用 `--group` 替换分组。旧 profile 不含组目标时行为保持原样。
+
+预检在联网前校验所有组，计划 `plan.groups[].server` 展示各组最终目标。运行后每个地址独立解析，某组解析或连接失败只影响该组，其他目标继续执行；整体报告仍判为 failed。`groupPlan[].server` 和 `allocation.groups[].server` 保存各组使用的目标。
 
 内置场景的心跳周期为 30 秒，位置/批量周期为 1 秒，默认每批 10 个位置点。需要不同频率或批量大小时，使用 [场景 JSON](scenarios.md) 的 periodic 和 generateLocation 步骤。`duration` 是从本次运行开始计算的总时长，包含接入阶段；`rampUp` 必须小于它。零接入时长使全部终端立即具备连接资格，实际调度仍受操作系统和运行时影响。非零时长按终端序号等间隔安排，报告 `launches` 同时保存单调时钟的计划/实际偏移及 UTC 时间；较晚接入的终端只运行剩余时间。
 
 ## 统计口径
 
-总体快捷计数位于 `metrics`，完整统计位于 `statistics.overall`、`statistics.byGroup`、`statistics.byVersion`。每个完整统计含 `total`、`byMessageId` 和 `lifecycle`。消息 ID 使用 `0x0704` 等字符串；收包帧数按收到的消息 ID，匹配应答和操作结果按原请求消息 ID 归属。
+总体快捷计数位于 `metrics`，完整统计位于 `statistics.overall`、`statistics.byGroup`、`statistics.byVersion`、`statistics.byTransport`。传输维度使用 `tcp` / `udp` 键，只列出实际有统计的协议。每个完整统计含 `total`、`byMessageId` 和 `lifecycle`。消息 ID 使用 `0x0704` 等字符串；收包帧数按收到的消息 ID，匹配应答和操作结果按原请求消息 ID 归属。
+
+例如 TCP 成功交互数为 `statistics.byTransport.tcp.total.traffic.successfulOperations`，延迟在同级 `total.responseLatency`，鉴权与上线次数分别在 `lifecycle.authentications`、`lifecycle.online`。
 
 | 字段 | 口径 |
 | --- | --- |
@@ -69,3 +88,5 @@ cargo run -p jt808-scenario --example mock_platform -- tcp 127.0.0.1:7611 30s
 ```
 
 第二个终端运行上面的 10 秒 CLI 命令。测试平台启动时输出其实际监听地址，也支持端口 0 由操作系统分配端口。真实外部平台可直接作为目标地址，不需要依赖 xtream-codec 的 HTTP API。独立固定字节与 Java 交叉验证分别属于 [样本/对照能力](comparison.md)。
+
+自动复现 50 TCP + 50 UDP 的 60 秒混合任务：先 `cargo build -p jt808-cli --locked` 及 `cargo build -p jt808-scenario --example mock_platform --locked`，再运行 `python3 scripts/verify-mixed-transport.py`。脚本只管理自己创建的两个临时测试端点，配置、报告、各端点计数及每秒 CPU/RSS 保存在 `artifacts/mixed-transport/`。

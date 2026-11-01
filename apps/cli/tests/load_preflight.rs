@@ -154,3 +154,76 @@ fn neither_valid_nor_invalid_previews_open_target_endpoints() {
         std::io::ErrorKind::WouldBlock
     );
 }
+
+#[test]
+fn mixed_targets_inherit_each_field_after_global_overrides_without_networking() {
+    let output = json(&cli(&[
+        "load",
+        "--dry-run",
+        "--transport",
+        "tcp",
+        "--host",
+        "LOCALHOST.",
+        "--port",
+        "3927",
+        "--group",
+        "version=2011,range=1-9,count=1",
+        "--group",
+        "version=2013,range=10-19,count=1,transport=udp,port=3721",
+        "--group",
+        "version=2019,range=20-29,count=1,host=192.0.2.1,port=9999",
+    ]));
+    assert_eq!(
+        output["plan"]["groups"][0]["server"],
+        serde_json::json!({"transport":"tcp","host":"localhost","port":3927})
+    );
+    assert_eq!(
+        output["plan"]["groups"][1]["server"],
+        serde_json::json!({"transport":"udp","host":"localhost","port":3721})
+    );
+    assert_eq!(
+        output["plan"]["groups"][2]["server"],
+        serde_json::json!({"transport":"tcp","host":"192.0.2.1","port":9999})
+    );
+    assert_eq!(output["networkOpened"], false);
+    for field in [
+        "transport=sctp",
+        "port=0",
+        "port=65536",
+        "host=http://bad",
+        "host=bad/path",
+    ] {
+        let group = format!("version=2013,range=1-9,count=1,{field}");
+        let output = cli(&["load", "--dry-run", "--group", &group]);
+        assert_eq!(output.status.code(), Some(2), "{field}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn file_group_targets_override_cli_defaults_and_roundtrip_without_expanding_inheritance() {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/load/mixed-tcp-udp.json");
+    let original: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let output = json(&cli(&[
+        "load",
+        "--dry-run",
+        "--profile",
+        path.to_str().unwrap(),
+        "--transport",
+        "tcp",
+        "--host",
+        "localhost",
+        "--port",
+        "9000",
+    ]));
+    assert_eq!(output["effectiveConfig"]["groups"], original["groups"]);
+    assert_eq!(output["plan"]["groups"][0]["server"]["port"], 9000);
+    assert_eq!(
+        output["plan"]["groups"][2]["server"],
+        serde_json::json!({
+            "transport": "udp", "host": "localhost", "port": 3721,
+        })
+    );
+    assert_eq!(output["networkOpened"], false);
+}

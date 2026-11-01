@@ -13,6 +13,7 @@ pub fn single(target: TargetArgs, scenario: Option<String>) -> Result<PreparedRu
         },
         count: 1,
         scenario: None,
+        server: None,
     };
     prepare(LoadArgs {
         profile: None,

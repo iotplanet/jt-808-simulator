@@ -208,6 +208,57 @@ async fn concurrent_reservations_canonicalize_phones_and_release_after_cleanup()
 }
 
 #[tokio::test]
+async fn mixed_tasks_reserve_each_group_target_atomically_and_release_all_targets() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let registry = host(&directory(), HostLimits::default());
+    let mut input = request("mixed-reservations", port);
+    input.kind = TaskKind::Terminal;
+    input.profile.duration = "10s".parse().unwrap();
+    let mut udp_group = input.profile.groups[0].clone();
+    udp_group.range.start = PhoneNumber::new("2").unwrap();
+    udp_group.range.end = PhoneNumber::new("9").unwrap();
+    udp_group.server = Some(ServerOverrides {
+        transport: Some(Transport::Udp),
+        host: Some(" LOCALHOST. ".into()),
+        ..Default::default()
+    });
+    input.profile.groups.push(udp_group);
+    let mixed = registry.start(input).await.unwrap();
+    assert!(mixed.target.contains("tcp://127.0.0.1:"));
+    assert!(mixed.target.contains("udp://localhost:"));
+    let _socket = listener.accept().await.unwrap();
+    let mut collision = request("udp-collision", port);
+    collision.kind = TaskKind::Terminal;
+    collision.profile.server.transport = Transport::Udp;
+    collision.profile.server.host = "localhost".into();
+    collision.profile.groups[0].range.start = PhoneNumber::new("000000000002").unwrap();
+    assert_eq!(
+        registry
+            .start(collision.clone())
+            .await
+            .unwrap_err()
+            .category,
+        ErrorCategory::Conflict
+    );
+    let mut tcp_collision = request("tcp-collision", port);
+    tcp_collision.kind = TaskKind::Terminal;
+    assert_eq!(
+        registry.start(tcp_collision).await.unwrap_err().category,
+        ErrorCategory::Conflict
+    );
+    let mut different_transport = collision.clone();
+    different_transport.request_id = "different-transport".into();
+    different_transport.profile.server.transport = Transport::Tcp;
+    let allowed = registry.start(different_transport).await.unwrap();
+    registry.stop(&mixed.id).await.unwrap();
+    wait_finished(&registry, &mixed.id).await;
+    assert!(registry.start(collision).await.is_ok());
+    registry.stop(&allowed.id).await.unwrap();
+    registry.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn bounded_replay_slow_subscribers_and_step_reattachment_preserve_execution() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let path = directory();

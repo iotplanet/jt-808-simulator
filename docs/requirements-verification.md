@@ -47,6 +47,7 @@
 | 按版本分组的号段与数量 | crates/jt808-scenario/tests/number_allocation.rs；apps/cli/tests/load_preflight.rs | 已验证 |
 | 联网前的号码与场景校验 | apps/cli/tests/load_preflight.rs；crates/jt808-scenario/tests/scenario_preflight.rs | 已验证 |
 | 批量独立交互与接入调度 | crates/jt808-scenario/tests/batch_execution.rs；artifacts/load/summary.json | 已验证 |
+| 同任务 TCP/UDP 及分组目标覆盖 | apps/cli/tests/load_preflight.rs；crates/jt808-scenario/tests/batch_execution.rs；tests/live/workbench.spec.ts；artifacts/mixed-transport/summary.json | 已验证：50 TCP + 50 UDP 三版持续 60 秒，含取消和单目标故障隔离 |
 | 吞吐与位置数据统计口径 | crates/jt808-client/tests/metrics.rs；artifacts/load/summary.json | 已验证 |
 | 交互结果与延迟分布 | crates/jt808-client/tests/metrics.rs；terminal_lifecycle.rs；crates/jt808-scenario/tests/batch_execution.rs | 已验证 |
 | 有界观测与参考对照采样 | crates/jt808-testkit/tests/comparison_dispatch.rs；artifacts/load/summary.json | 已验证 |
@@ -86,7 +87,7 @@
 | 共享密码与工作区 | apps/web-server/tests/service.rs；artifacts/https/summary.json | 已验证 |
 | 由服务器持有的任务生命周期 | apps/web-server/tests/service.rs；tests/live/workbench.spec.ts | 已验证 |
 | 幂等任务控制 | crates/jt808-host/tests/registry.rs；packages/workbench/tests/task-intent.test.mjs；tests/live/workbench.spec.ts；artifacts/web-http/summary.json | 已验证，含局域网 HTTP 无 randomUUID 的启动/重试 |
-| 活动任务之间的号码冲突检查 | crates/jt808-host/tests/registry.rs | 已验证 |
+| 活动任务之间的号码冲突检查 | crates/jt808-host/tests/registry.rs | 已验证，含混合任务逐组目标预留、冲突整体拒绝及释放 |
 | 状态快照与 SSE 重连 | crates/jt808-host/tests/registry.rs；packages/workbench/tests/event-cursor.test.mjs | 已验证 |
 | 服务器文件存储与可移植导入导出 | crates/jt808-host/tests/registry.rs；tests/live/workbench.spec.ts | 已验证 |
 | 服务进程重启后的可解释恢复 | apps/web-server/tests/process.rs；crates/jt808-host/tests/registry.rs | 已验证 |
