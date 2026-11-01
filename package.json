@@ -7,12 +7,14 @@
   },
   "scripts": {
     "build": "pnpm -r build",
-    "check": "pnpm -r check",
+    "check": "tsc -p tsconfig.json && pnpm -r check",
     "dev:web": "pnpm --filter @jt808/web dev",
     "dev:desktop": "pnpm --filter @jt808/desktop tauri dev"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",
-    "@tailwindcss/vite": "^4.3.3"
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^26.0.0",
+    "typescript": "^5.9.0"
   }
 }
