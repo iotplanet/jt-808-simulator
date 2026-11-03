@@ -73,10 +73,12 @@
 | 四个共享能力的工作区 | tests/live/workbench.spec.ts；artifacts/cross-entry/summary.json；artifacts/ui/native-light-terminals.png | 已验证 |
 | 报文编辑与字段字节联动 | crates/jt808-host/tests/contract.rs；tests/live/workbench.spec.ts；artifacts/ui/live-dark-codec-fragmented.png | 已验证 |
 | 可追踪的时间线与场景执行 | tests/live/workbench.spec.ts；apps/web-server/tests/service.rs | 已验证 |
-| 多彩霓虹深色与完整浅色主题 | tests/ui/theme.spec.ts；artifacts/ui | 已验证 |
+| 中性黑灰与彩色强调的完整主题 | tests/ui/theme.spec.ts；artifacts/ui/redesign-dark-config.png；redesign-light-config.png；redesign-mobile-config.png | 已验证，2026-11-03 连续工作面、分层工具窗口、组内覆盖与窄屏导航 |
 | 主题偏好与可读性 | packages/workbench/tests/theme.test.mjs；tests/ui/theme.spec.ts | 已验证 |
-| 高频运行展示与有界历史 | artifacts/reports/desktop-hundred-terminal.json；artifacts/desktop/minimized-run.json；tests/live/workbench.spec.ts | 已验证 |
+| 高频运行展示与有界历史 | artifacts/reports/desktop-hundred-terminal.json；artifacts/desktop/minimized-run.json；tests/live/workbench.spec.ts；tests/performance/workbench.spec.ts；crates/jt808-host/tests/registry.rs；docs/performance.md | 已验证，含万条步骤有界 DOM、按需查询、百终端 60 秒及增量/游标恢复 |
+| 统一 IDE 工作台布局 | packages/workbench/src/workbench.tsx；workspace-connections.tsx；ide.css；tests/ui/theme.spec.ts；tests/performance/workbench.spec.ts；artifacts/ui/app-plan-dark.png；app-plan-light.png；ide-large-history-dark.png | 已验证，Web/Desktop 共用固定连接工具栏、分组编辑表与底部工具窗口，含独立滚动、预检失效、资源草稿保留、键盘导航及矮窗口适配 |
 | 共享界面与执行位置反馈 | packages/workbench/tests/contracts.test.mjs；apps/desktop/src-tauri/src/main.rs；artifacts/cross-entry/summary.json | 已验证 |
+| 终端状态与实时收发一体监控 | packages/workbench/src/workspace-terminal-monitor.tsx；packages/workbench/tests/terminal-traffic.test.mjs；tests/ui/theme.spec.ts；tests/live/workbench.spec.ts；tests/performance/workbench.spec.ts；artifacts/ui/terminal-monitor-dark.png；terminal-monitor-light.png；artifacts/performance/terminal-monitor.json | 已验证，任务/终端隔离、状态分页、收发原文与解析、暂停/跟随、迟到请求与淘汰、2,000 条报文有界渲染 |
 | 宿主适配的文件操作 | artifacts/desktop/exported-profile.json；crates/jt808-host/tests/registry.rs；tests/live/workbench.spec.ts | 已验证 |
 
 ## web-service

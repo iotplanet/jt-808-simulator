@@ -4,7 +4,9 @@
 
 已实现注册鉴权、通用应答、心跳、注销、位置/查询/批量位置 0x0704、参数设置查询、属性查询、文本下发、未知数据保留和分包重组。2011/2013 的相同头部不强行自动区分。范围见 [消息矩阵](docs/messages.md)。
 
-CLI 支持离线编解码、独立 fixture、双向对照、场景和多版本号段压测，同一任务可混合 TCP/UDP 并为各组指定目标。Desktop/Web 共用 React + HeroUI v3 工作台，具备霓虹深色、浅色和系统主题、字段/Hex 联动、时间线、逐步断言、百终端指标和报告。
+CLI 支持离线编解码、独立 fixture、双向对照、场景和多版本号段压测，同一任务可混合 TCP/UDP 并为各组指定目标。Desktop/Web 共用同一套 React + HeroUI v3 IDE 工作台：连接工具栏、分组编辑表、配置与任务侧栏、底部工具窗口和状态栏，支持中性黑灰深色、浅色和系统主题；终端分组直接编辑单元格，预检与外部资源在底部展开，运行设置集中在右侧，字段/Hex 联动、交互记录和逐步断言均可在工作区内完成。实时状态使用轻量摘要，步骤按终端分页读取，切换工作区保留编辑草稿。
+
+启动模拟后直接进入“终端监控”：左侧表格查看终端号码、版本、状态、待应答及错误，点击终端就在右侧查看其实时发送/接收；点击报文就地显示原始 Hex、消息体和消息头。支持筛选、分页、跟随最新、固定历史报文和暂停显示，停止与报告下载在顶部；无需切换到交互时间线。Web/Desktop 使用相同布局。
 
 ## 快速开始
 
@@ -58,6 +60,7 @@ Desktop 直接使用本机 IPC，不要求 Web 服务；见 [Desktop 文档](doc
 - [协议](docs/protocol.md)、[终端](docs/terminal.md)、[场景](docs/scenarios.md)
 - [独立比较](docs/comparison.md)、[可选 xtream-codec](docs/integrations/xtream-codec.md)
 - [实际验证记录](docs/verification.md)、[需求与证据](docs/requirements-verification.md)
+- [IDE 与百终端性能验证](docs/performance.md)
 
 Rust 依赖为 scenario -> client -> protocol，比较契约在 testkit，三个入口由 jt808-host 共享。共享前端不导入 Tauri API，宿主分别使用 IPC 或 HTTP/SSE。
 

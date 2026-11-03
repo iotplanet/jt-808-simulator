@@ -17,6 +17,6 @@ export class ThemeController {
   private apply() { if (!this.destroyed) this.render(resolveTheme(this.value, this.media.matches), this.value); }
 }
 export const semanticColors = {
-  dark: { background: "#090d18", panel: "#111827", foreground: "#edf2ff", muted: "#a5b1c9", send: "#66e2ed", receive: "#c1a3ff", success: "#68e0ae", warning: "#f5cc73", failure: "#ff95a7" },
-  light: { background: "#f3f5fb", panel: "#ffffff", foreground: "#172139", muted: "#526079", send: "#006579", receive: "#6944af", success: "#127044", warning: "#885500", failure: "#bd2348" },
+  dark: { background: "#1e1f22", panel: "#25262a", foreground: "#dfe1e5", muted: "#a1a3ab", send: "#6bcde4", receive: "#b4a1f5", success: "#67d9a0", warning: "#f0c66e", failure: "#fb91a1" },
+  light: { background: "#ffffff", panel: "#f5f5f5", foreground: "#25262b", muted: "#60626b", send: "#006579", receive: "#6944af", success: "#127044", warning: "#885500", failure: "#bd2348" },
 };

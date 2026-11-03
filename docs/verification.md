@@ -1,6 +1,6 @@
 # 实际验证记录
 
-日期：2026-11-01。以下均为实际执行证据；另一台物理电脑访问尚未执行，用户当前没有其他电脑。相关验收保持待完成，不进入归档。精确状态见 [任务清单](../openspec/changes/build-generic-jt808-simulator/tasks.md)。
+记录始于 2026-11-01，工作台布局与主题更新于 2026-11-02。以下均为实际执行证据；另一台物理电脑访问尚未执行，用户当前没有其他电脑。相关验收保持待完成，不进入归档。精确状态见 [任务清单](../openspec/changes/build-generic-jt808-simulator/tasks.md)。
 
 ## 构建与回归
 
@@ -65,6 +65,14 @@ tests/live/workbench.spec.ts 使用真实 Rust 与两个本机 Chrome 上下文�
 
 ## Desktop 与主题
 
+2026-11-02 完成共享工作台改版：终端页分为“连接配置”和“运行与报告”，公共平台、组内连接/场景覆盖和运行摘要集中展示，高级资源与完整 JSON 按需展开。启动后自动进入运行视图，草稿修改不会影响已有任务。深色采用中性黑灰分层、蓝色主操作与彩色状态，浅色、系统跟随和减弱动效同步适配。
+
+本轮 `pnpm check`、Web/Desktop 前端 `pnpm build` 和前端单测 7 项全部通过；主题浏览器 4 项、真实 Rust HTTP 浏览器 5 项全部通过。主题检查覆盖两主题四工作区、菜单、弹窗、偏好持久化、组内目标继承/恢复、390px 窄窗口无横向溢出和图标导航；常规语义文本对页面/卡片表面仍至少 4.5:1。真实交互覆盖 50 TCP + 50 UDP 全部上线、预检表格、配置无损往返、20 位号码、两浏览器控制/刷新恢复、停止和报告下载、分包 `0x0704` 字段定位、启动响应丢失后的幂等重试，以及逐步断言失败后的请求追踪。
+
+`pnpm --filter @jt808/desktop tauri build --debug --no-bundle` 已重新构建本机程序，产物为 `target/debug/jt808-desktop`；新界面包含在本次产物中。调整步骤表列宽后，重复执行对应真实场景用例通过。OpenSpec 严格校验和 `git diff --check` 通过。
+
+回归发现折叠完整快照后，步骤表原先只显示 `steps[n]`，步骤名称仅存在原始 JSON 中；现已直接展示名称与路径、中文结果和期望/实际值，失败定位用例通过。长请求 ID 在独立列内换行，避免挤压断言证据。截图证据：[深色配置](../artifacts/ui/redesign-dark-config.png)、[浅色配置](../artifacts/ui/redesign-light-config.png)、[窄窗口](../artifacts/ui/redesign-mobile-config.png)、[混合配置](../artifacts/ui/redesign-mixed-config.png)、[百终端混合运行](../artifacts/ui/live-mixed-transport.png)、[失败断言](../artifacts/ui/redesign-failed-step.png)。混合任务报告仍见 [web-mixed-transport.json](../artifacts/reports/web-mixed-transport.json)。本轮共享 UI 验收使用浏览器，没有重复下述原生系统对话框及最小化运行的人工验收。
+
 macOS 原生 debug 构建和 IPC 编码通过，无 Web 前提。用户协助完成系统 Open/Save 对话框；代理确认实际导入 profile/相对场景，读取导出并核对目标、分组及字符串号码，CLI dry-run 通过。导出副本：[exported-profile.json](../artifacts/desktop/exported-profile.json)。本机偏好实际为 theme: light；浏览器偏好独立通过测试。
 
 Desktop 100 终端运行 60 秒，6,400 成功操作、6,000 确认位置点、0 失败/超时，见 [报告](../artifacts/reports/desktop-hundred-terminal.json)。点击最小化期间，磁盘快照成功计数从 1,900 增至 4,100，[前后证据](../artifacts/desktop/minimized-run.json)。首次人工启动时临时端点已到期，报告如实失败；重新启动端点后的有效运行才记通过。
@@ -72,6 +80,40 @@ Desktop 100 终端运行 60 秒，6,400 成功操作、6,000 确认位置点、0
 两主题四工作区、菜单、设置弹窗、百终端及分包截图在 [artifacts/ui](../artifacts/ui)；native-* 为原生程序，其余为浏览器。常规语义文本对 page/panel 表面均 ≥4.5:1，系统跟随及 reduced-motion 通过。
 
 scripts/verify-cross-entry.py 从 Desktop 成功报告提取完整 effectiveConfig，CLI/Web 原样各运行 100 终端 60 秒；[报告与汇总](../artifacts/cross-entry) 三入口均 passed，各 6,400 成功操作、6,000 确认位置点、0 失败/超时，公共格式及输入一致，执行位置分别为 desktop-local、cli-local、web-server。
+
+## 统一 IDE 与高频观测修复
+
+Web 和 Desktop 现使用相同的 IDE 外壳：活动栏、任务侧栏、工作区标签、独立滚动面板与底部状态栏。宿主只适配文件、登录和执行位置；切换工作区保留编辑草稿，隐藏场景页停止步骤轮询。实时快照改为进度摘要及新增事件元数据，步骤按所选终端每页 50 条读取，报文详情和完整 JSON 按需查询，预览上限 64 KiB。完整任务、旧文件及报告继续兼容。
+
+生产前端在合成 100 终端 / 10,000 条步骤历史下渲染 50 行，页面 1,064 个 DOM 节点，首次切入 43.1 ms、后续切换 P95 32.9 ms。真实 100 终端三版 TCP 运行 60 秒，6,400 次成功交互、6,000 个确认位置点、0 失败/超时/重试/解码错误，运行中切换 P95 29.2 ms。Rust Web debug 单进程平均 CPU 为单核心的 28.7%，约第 58 秒 RSS 118.6 MiB；这些数字不包含 Chrome/WebKit，不能与用户原生 Desktop 的 118.3% 瞬时观察直接比较。完整基线约 604 KiB，同次完整快照约 4.90 MiB。方法、原始数据及复现命令见 [performance.md](performance.md)。
+
+本轮通过主题/界面浏览器 5 项、真实 HTTP/TCP/UDP 浏览器 5 项、生产性能浏览器 2 项（其中百终端用例修正测试请求 Origin 后单独重跑通过）、前端单测 8 项；Rust host/scenario、Web 及可选集成回归通过。新增用例覆盖旧格式大历史投影与分页边界、实时事件增量/详情、累积指标与最终报告、游标重复与断序恢复。Web/Desktop 前端和 macOS Tauri debug 已构建；本轮未重复原生文件对话框和最小化人工验收。原生 CPU 尚未以新版重复采样。其他物理电脑的验收状态保持不变。
+
+## 连续工作面与工具窗口调整
+
+2026-11-03 进一步调整共享 UI：侧栏展示当前配置的真实目标、分组、数量和运行任务；标签与导入导出合并在同一工具栏。公共平台和分组共用连续工作面，各组名称、版本、起止号码和数量按列对齐，连接/场景覆盖就地展开。右侧“运行设置”集中提供时长、场景、预检与启动，缩小统计数字并减少重复说明。深浅主题通过工作面、顶部栏、侧栏与工具窗口的明度区分层次，统一控件高度、字号、间距和选中态。
+
+`pnpm check`、前端单测 8 项、主题/界面浏览器 5 项、真实 HTTP/TCP/UDP 浏览器 5 项及生产大历史回归 1 项通过；Web/Desktop 前端生产构建与 macOS Tauri debug 构建通过，原生程序为 `target/debug/jt808-desktop`。真实回归覆盖 50 TCP + 50 UDP 上线、三版分组及 20 位号码配置往返、继承/覆盖/恢复、预检/停止/报告、刷新恢复、分包字段联动与失败步骤追踪。万条合成历史渲染 50 行、1,059 个 DOM 节点，首次切入 46.5 ms、后续 P95 32.8 ms；隐藏页停止轮询，草稿保留，原始快照仅在展开后查询。见 [性能方法与证据](performance.md)。
+
+两主题四工作区、菜单/设置弹窗、窄窗口及真实运行截图已更新：[深色配置](../artifacts/ui/redesign-dark-config.png)、[浅色配置](../artifacts/ui/redesign-light-config.png)、[窄窗口](../artifacts/ui/redesign-mobile-config.png)、[混合运行](../artifacts/ui/live-mixed-transport.png)。本次视觉调整沿用既有协议与宿主行为；百终端 60 秒资源数字仍来自上轮测试，原生 CPU、系统文件对话框和最小化没有重新验收，其他物理电脑的验收仍待执行。
+
+## 配置编辑器与底部工具窗口
+
+2026-11-03 在主配置区进一步使用应用编辑器的空间组织：公共连接收成顶部工具栏，运行方式并入右侧设置，分组表填充剩余空间，单元格在悬停或聚焦时显示输入边界。列表独立滚动且表头保持可见；预检和外部资源移到可收起的底部工具窗口，预检后自动展开，修改配置后标记旧结果失效。工具标签支持左右方向键与 Home/End；收起及切换后资源目录、名称和已选择文件内容保留，完整预检 JSON 按需挂载及卸载。
+
+前端类型检查、单测 8 项、主题/界面浏览器 6 项、真实 HTTP/TCP/UDP 浏览器 5 项和生产大历史回归 1 项通过。新增界面用例验证底部窗口展开后连接工具栏与表头位置不变，15 个分组独立滚动，500px 高窗口仍可操作工具栏与底部窗口，390px 窄窗口无整页横向溢出，资源草稿和上传就绪状态在切换后保留。真实交互仍覆盖 50 TCP + 50 UDP 上线、三版与 20 位号码配置往返、继承/覆盖/恢复、预检/启动/停止/报告、刷新恢复、分包字段定位及失败步骤追踪。
+
+万条合成历史渲染 50 行、1,073 个 DOM 节点，首次切入 46.2 ms、后续切换 P95 32.5 ms；方法和证据见 [performance.md](performance.md)。Web/Desktop 前端及 macOS Tauri debug 已构建，原生程序为 `target/debug/jt808-desktop`。截图：[编辑区](../artifacts/ui/redesign-dark-config.png)、[深色预检](../artifacts/ui/app-plan-dark.png)、[浅色预检](../artifacts/ui/app-plan-light.png)、[资源窗口](../artifacts/ui/app-resources-dark.png)、[真实混合计划](../artifacts/ui/app-plan-mixed.png)。本轮不重复百终端 60 秒 CPU/RSS、原生系统对话框或最小化验收，其他物理电脑验收状态保持不变。
+
+## 终端状态与实时收发监控
+
+2026-11-03 将原“运行与报告”改为“终端监控”，启动后直接显示当前任务：顶部任务选择、停止、报告及累计指标，左侧为真实终端状态表，右侧为所选终端的收发列表和内联详情。终端支持号码/版本/状态筛选与每页 20 行；报文支持方向筛选与每页 30 行。默认跟随最新，点击历史条目固定详情，暂停只冻结显示。报文按任务与真实终端 ID 精确匹配，排除全局状态日志和参考 SSE；原始 Hex 保留分包边界，发送通过指定版本的 Rust codec 解码，接收复用执行端结构化数据。
+
+`pnpm check`、前端单测 11 项、主题/界面浏览器 8 项、真实 HTTP/TCP/UDP 浏览器 5 项、生产性能浏览器 2 项均通过；`pnpm build` 和 macOS Tauri debug 构建通过，产物为 `target/debug/jt808-desktop`。界面用例覆盖 20 位号码、任务复用同一终端 ID 时的隔离、终端切换与迟到详情、实时更新/暂停/恢复、解析失败时保留原文、原文省略、详情淘汰，以及深浅主题和 390px 窄窗口。真实混合任务 50 TCP + 50 UDP 全部上线，在两种传输的终端中核对 `0x0200` 发送与 `0x8001` 接收的原文、消息体和完整号码；最终报告两种传输均 0 失败。双浏览器共享停止/下载、刷新恢复、配置往返、分包 `0x0704` 和失败断言追踪同步通过。
+
+生产监控回归保留 2,000 条报文、100 个终端状态，实际渲染 30 条报文和 20 行终端，DOM 为 1,012；8 次快速增量合并为 3 次详情请求，最大在途 1，无完整任务/快照请求，切换 P95 32.6 ms。万条步骤回归渲染 50 行、1,044 DOM，首次切入 46.6 ms、切换 P95 33.0 ms。首次性能执行与原生编译及真实浏览器并行时超出延迟阈值，随后在无并行负载条件下完整重跑通过，未放宽原有阈值。详见 [性能记录](performance.md) 和 [监控原始结果](../artifacts/performance/terminal-monitor.json)。
+
+截图：[真实混合终端监控](../artifacts/ui/live-mixed-transport.png)、[深色监控](../artifacts/ui/terminal-monitor-dark.png)、[浅色监控](../artifacts/ui/terminal-monitor-light.png)、[窄窗口监控](../artifacts/ui/terminal-monitor-narrow.png)；运行报告：[TCP/UDP 混合报告](../artifacts/reports/web-mixed-transport.json)。本轮只验证共享 UI、自己的测试端点与构建，不重复原生系统文件对话框、最小化及 60 秒 CPU/RSS 采样；其他物理电脑访问验收仍待执行。
 
 ## Linux 与 HTTPS
 

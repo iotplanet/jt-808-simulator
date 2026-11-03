@@ -29,8 +29,9 @@ export interface Scenario { formatVersion: 1; name: string; variables?: { [key: 
 export type TaskState = "running" | "passed" | "failed" | "cancelled" | "interrupted";
 export interface TaskSummary { id: string; requestId: string; kind: "batch" | "scenario" | "terminal"; state: TaskState; createdAt: string; updatedAt: string; target: string; terminalCount: number; snapshot: Json; historyGap: boolean }
 export interface TimelineEntry { id: string; taskId: string; source: "terminal" | "scenario" | "xtreamSse" | "host"; terminalId: string | null; messageId: number | null; direction: "send" | "receive" | "state"; status: string; timestamp: string; requestId: string | null; detail: Json }
-export interface WorkspaceSnapshot { formatVersion: 1; cursor: string; tasks: TaskSummary[]; events: TimelineEntry[]; droppedEvents: number; updatedAt: string }
-export interface HostEvent { cursor: string; type: "snapshot" | "resync" | "update"; snapshot?: WorkspaceSnapshot; reason?: string }
+export interface WorkspaceSnapshot { formatVersion: 1; cursor: string; tasks: TaskSummary[]; events: TimelineEntry[]; droppedEvents: number; eventRetention?: number; updatedAt: string }
+export interface HostEvent { cursor: string; type: "snapshot" | "resync" | "update"; snapshot?: WorkspaceSnapshot; reason?: string; eventsDelta?: boolean }
+export interface ScenarioPage { progress: Record<string,Json>; steps: Json[]; total: number; offset: number; dropped: number; historyGap?: boolean }
 export interface ResourceDocument { name: string; content: string; origin: "local" | "browser" | "server"; resources?: Record<string,string> }
 export interface StartRequest { requestId: string; kind: "batch" | "scenario" | "terminal"; profile: Profile; scenario?: Scenario; mode?: "continuous" | "step"; resources?: Record<string,string>; resourceBase?:string }
 export interface Operations {
@@ -40,6 +41,9 @@ export interface Operations {
   compare: { input: { formatVersion: 1; message: CodecMessage }; output: Json };
   plan: { input: { profile: Profile; resources?: Record<string, string>; resourceBase?:string }; output: RunPreview };
   snapshot: { input: Record<string, never>; output: WorkspaceSnapshot };
+  overview: { input: Record<string, never>; output: WorkspaceSnapshot };
+  scenarioPage: { input: { taskId: string; terminalId: string; offset: number; limit: number }; output: ScenarioPage };
+  event: { input: { eventId: string }; output: TimelineEntry };
   start: { input: StartRequest; output: TaskSummary };
   stop: { input: { taskId: string }; output: TaskSummary };
   advance: { input: { taskId: string; terminalId: string; expectedPath: string }; output: TaskSummary };

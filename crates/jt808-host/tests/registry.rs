@@ -678,3 +678,137 @@ async fn registry_child() {
     std::fs::write(path.join("ready.json"), task.id).unwrap();
     std::future::pending::<()>().await;
 }
+
+#[tokio::test]
+async fn large_legacy_history_is_only_read_by_explicit_detail_and_bounded_pages() {
+    let path = directory();
+    std::fs::create_dir_all(path.join("tasks")).unwrap();
+    let steps: Vec<_> = (0..100).map(|index| json!({"stepId":format!("step-{index}"),"stepPath":format!("steps[{index}]"),"outcome":"passed","actual":"evidence".repeat(100)})).collect();
+    let scenes: serde_json::Map<_,_> = (0..100).map(|index|(format!("terminal-{index}"),json!({"scenarioName":"legacy-large","completedSteps":100,"failedSteps":0,"droppedSteps":2,"finished":true,"outcome":"passed","steps":steps,"requests":[{"response":"a".repeat(1000)}],"variables":{"large":"b".repeat(1000)}}))).collect();
+    let saved = json!({"formatVersion":1,"summary":{"id":"legacy-large","requestId":"legacy-request","kind":"batch","state":"passed","createdAt":"2026-11-01T12:00:00Z","updatedAt":"2026-11-01T12:01:00Z","target":"tcp://127.0.0.1:9","terminalCount":100,"snapshot":{"scenarios":scenes},"historyGap":false},"input":request("legacy-request",9),"frozenScenarios":{},"report":{"formatVersion":1,"evidence":"original-report"},"lastSavedAt":"2026-11-01T12:01:00Z"});
+    std::fs::write(
+        path.join("tasks/legacy-large.json"),
+        serde_json::to_vec(&saved).unwrap(),
+    )
+    .unwrap();
+    let registry = host(&path, HostLimits::default());
+    let full = registry.snapshot().await;
+    let overview = registry.overview().await;
+    let full_bytes = serde_json::to_vec(&full).unwrap().len();
+    let compact_bytes = serde_json::to_vec(&overview).unwrap().len();
+    assert!(full_bytes > 8_000_000);
+    assert!(compact_bytes < 30_000, "compact bytes: {compact_bytes}");
+    let scene = &overview.tasks[0].snapshot["scenarios"]["terminal-42"];
+    assert_eq!(scene["retainedSteps"], 100);
+    for key in ["steps", "requests", "variables"] {
+        assert!(scene.get(key).is_none());
+    }
+    let call = |offset, limit| HostCall::Stateful {
+        operation: "scenarioPage".into(),
+        input: json!({"taskId":"legacy-large","terminalId":"terminal-42","offset":offset,"limit":limit}),
+    };
+    let page = registry.call(call(90, 50)).await.unwrap();
+    assert_eq!(page["total"], 100);
+    assert_eq!(page["steps"].as_array().unwrap().len(), 10);
+    assert_eq!(page["steps"][0]["stepId"], "step-90");
+    assert_eq!(page["dropped"], 2);
+    assert_eq!(page["historyGap"], false);
+    assert!(registry.call(call(0, 101)).await.is_err());
+    assert!(registry.call(call(0, 0)).await.is_err());
+    assert!(
+        registry.call(call(usize::MAX, 50)).await.unwrap()["steps"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        registry.report("legacy-large").await.unwrap()["evidence"],
+        "original-report"
+    );
+    assert_eq!(
+        registry.task("legacy-large").await.unwrap().snapshot["scenarios"]["terminal-42"]["steps"],
+        saved["summary"]["snapshot"]["scenarios"]["terminal-42"]["steps"]
+    );
+}
+
+#[tokio::test]
+async fn realtime_deltas_preserve_event_details_and_final_history() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let registry = host(&directory(), HostLimits::default());
+    let task = registry
+        .start(request(
+            "compact-live",
+            listener.local_addr().unwrap().port(),
+        ))
+        .await
+        .unwrap();
+    let remote = tokio::spawn(peer(listener.accept().await.unwrap().0));
+    let mut cursor = registry.overview().await.cursor;
+    let mut retained = std::collections::BTreeMap::new();
+    let mut saw_delta = false;
+    for _ in 0..5 {
+        tokio::time::sleep(Duration::from_millis(260)).await;
+        for event in registry.events_since(&cursor).await {
+            saw_delta |= event.events_delta;
+            if !event.events_delta {
+                retained.clear();
+            }
+            cursor = event.cursor;
+            let snapshot = event.snapshot.unwrap();
+            for task in &snapshot.tasks {
+                for scene in task.snapshot["scenarios"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .map(|(_, scene)| scene)
+                {
+                    assert!(scene.get("steps").is_none());
+                    assert!(scene.get("requests").is_none());
+                }
+            }
+            for entry in snapshot.events {
+                assert!(entry.detail.is_null());
+                retained.insert(entry.id.clone(), entry);
+            }
+        }
+    }
+    assert!(saw_delta);
+    let full = registry.snapshot().await;
+    assert!(!full.events.is_empty());
+    // Entries before the first overview belong to that initial baseline.
+    assert!(
+        retained
+            .keys()
+            .all(|id| full.events.iter().any(|entry| &entry.id == id))
+    );
+    let entry = full
+        .events
+        .iter()
+        .find(|entry| !entry.detail.is_null())
+        .unwrap();
+    let detail = registry
+        .call(HostCall::Stateful {
+            operation: "event".into(),
+            input: json!({"eventId":entry.id}),
+        })
+        .await
+        .unwrap();
+    assert_eq!(detail["detail"], entry.detail);
+    let final_task = wait_finished(&registry, &task.id).await;
+    let terminal = final_task.snapshot["scenarios"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .next()
+        .unwrap();
+    let page = registry
+        .call(HostCall::Stateful {
+            operation: "scenarioPage".into(),
+            input: json!({"taskId":task.id,"terminalId":terminal,"offset":0,"limit":50}),
+        })
+        .await
+        .unwrap();
+    assert!(!page["steps"].as_array().unwrap().is_empty());
+    remote.await.unwrap();
+    registry.shutdown().await.unwrap();
+}

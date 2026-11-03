@@ -82,7 +82,7 @@ fn main() {
             app.manage(registry);
             tauri::async_runtime::spawn(async move {
                 let mut updates = observer.updates();
-                let mut cursor = observer.snapshot().await.cursor;
+                let mut cursor = observer.overview().await.cursor;
                 while updates.changed().await.is_ok() {
                     for event in observer.events_since(&cursor).await {
                         cursor = event.cursor.clone();

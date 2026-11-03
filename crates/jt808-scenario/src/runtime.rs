@@ -123,6 +123,20 @@ pub struct ScenarioSnapshot {
     pub dropped_failure_samples: u64,
 }
 
+impl ScenarioSnapshot {
+    /// Progress projection for observers. Histories, response values and variables
+    /// stay in the execution and are read only when a detail view requests them.
+    pub fn overview(&self) -> Value {
+        json!({
+            "scenarioName":self.scenario_name,"waitingStep":self.waiting_step,
+            "activeSteps":self.active_steps,"completedSteps":self.completed_steps,
+            "failedSteps":self.failed_steps,"droppedSteps":self.dropped_steps,
+            "retainedSteps":self.steps.len(),"retainedRequests":self.requests.len(),
+            "finished":self.finished,"outcome":self.outcome
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScenarioRequestResult {
@@ -171,6 +185,15 @@ pub struct ScenarioControl {
 impl ScenarioControl {
     pub fn snapshot(&self) -> ScenarioSnapshot {
         self.state.borrow().clone()
+    }
+    pub fn overview(&self) -> Value {
+        self.state.borrow().overview()
+    }
+    pub fn step_page(&self, offset: usize, limit: usize) -> Value {
+        let state = self.state.borrow();
+        let steps: Vec<_> = state.steps.iter().skip(offset).take(limit).collect();
+        json!({"progress":state.overview(),"steps":steps,"total":state.steps.len(),
+            "offset":offset,"dropped":state.dropped_steps})
     }
     pub fn snapshots(&self) -> watch::Receiver<ScenarioSnapshot> {
         self.state.subscribe()

@@ -7,6 +7,7 @@ async function snapshot(page:Page){return page.evaluate(async()=>{const response
 test("one imported profile edits inherited targets and runs fifty TCP plus fifty UDP terminals",async({page})=>{
   const peer=spawn("target/debug/examples/mock_platform",["udp","127.0.0.1:0","40s"],{stdio:["ignore","pipe","inherit"]});
   const lines=createInterface({input:peer.stdout!});
+  let createdTask:string|undefined;
   try {
     const first=await new Promise<string>((resolve,reject)=>{
       const timer=setTimeout(()=>reject(new Error("UDP peer startup timeout")),5000);
@@ -20,32 +21,59 @@ test("one imported profile edits inherited targets and runs fifty TCP plus fifty
     profile.server.port=7612;profile.duration="20s";
     for(const group of profile.groups)if(group.server)group.server.port=Number(udpPort);
     const chooser=page.waitForEvent("filechooser");await page.getByRole("button",{name:"导入配置",exact:true}).click();await (await chooser).setFiles({name:"mixed.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(profile))});
+    await page.getByRole("button",{name:"分组 1 连接与场景设置",exact:true}).click();
     await expect(page.getByLabel("分组 1 传输协议")).toHaveValue("");
     await expect(page.getByLabel("分组 3 传输协议")).toHaveValue("udp");
     await page.getByLabel("分组 1 服务器地址").fill("localhost");
     await page.getByLabel("分组 1 服务器地址").fill("");
     await page.getByLabel("分组 1 传输协议").selectOption("udp");
-    await page.locator(".form-grid").filter({has:page.getByLabel("分组 1 传输协议")}).getByRole("button",{name:"恢复继承",exact:true}).click();
+    await page.locator(".terminal-group").filter({has:page.getByLabel("分组 1 传输协议")}).getByRole("button",{name:"恢复继承",exact:true}).click();
     await expect(page.getByLabel("分组 1 传输协议")).toHaveValue("");
     await page.getByLabel("分组 3 端口").fill("12345");
     await page.getByLabel("分组 3 端口").fill(udpPort);
     const downloadPromise=page.waitForEvent("download");await page.getByRole("button",{name:"导出配置",exact:true}).click();
     const exported=JSON.parse(await readFile((await (await downloadPromise).path())!,"utf8"));expect(exported).toEqual(profile);
+    await page.screenshot({path:"artifacts/ui/redesign-mixed-config.png",fullPage:true});
     await page.getByRole("button",{name:"检查运行计划",exact:true}).click();
     await expect(page.getByRole("heading",{name:"预检与分配计划"})).toBeVisible();
+    await expect(page.getByRole("cell",{name:`UDP 127.0.0.1:${udpPort}`,exact:true})).toHaveCount(2);
+    await page.screenshot({path:"artifacts/ui/app-plan-mixed.png"});
     await page.getByRole("button",{name:"启动模拟",exact:true}).click();
+    await expect(page.getByRole("tab",{name:/终端监控/})).toHaveAttribute("aria-selected","true");
     const target=`udp://127.0.0.1:${udpPort}`;
     await expect.poll(async()=>(await snapshot(page)).tasks.find((task:any)=>task.target.includes(target))?.snapshot.terminals?.filter((terminal:any)=>terminal.state==="online").length??0).toBe(100);
     const task=(await snapshot(page)).tasks.find((item:any)=>item.target.includes(target));
+    createdTask=task.id;
     expect(task.target).toContain("tcp://127.0.0.1:7612");expect(task.terminalCount).toBe(100);
+    const traffic=page.getByRole("region",{name:"所选终端实时收发",exact:true});
+    for(const group of [profile.groups[0],profile.groups[2]]) {
+      await page.getByLabel("筛选实际终端").fill(group.range.start);
+      await page.getByRole("button",{name:`查看终端 ${group.range.start}`,exact:true}).click();
+      await expect(traffic.getByRole("heading",{name:group.range.start,exact:true})).toBeVisible();
+      await expect(traffic.getByRole("cell",{name:"已发送",exact:true}).first()).toBeVisible();
+      await expect(traffic.getByRole("cell",{name:"已接收",exact:true}).first()).toBeVisible();
+      await expect(traffic.getByRole("row").filter({hasText:"0x0200"}).first()).toBeVisible();
+      await page.getByRole("button",{name:"暂停显示",exact:true}).click();
+      await traffic.getByRole("row").filter({hasText:"0x0200"}).first().getByRole("button").click();
+      await expect(page.getByLabel("报文原始 Hex")).toContainText(/^7E/i);
+      await expect(page.getByLabel("报文解析内容")).toContainText('"type": "position"');
+      await traffic.getByRole("row").filter({hasText:"0x8001"}).first().getByRole("button").click();
+      await expect(page.getByLabel("报文原始 Hex")).toContainText(/^7E/i);
+      await expect(page.getByLabel("报文解析内容")).toContainText('"type": "platformAck"');
+      await page.getByText("查看消息头",{exact:true}).click();
+      await expect(page.getByRole("region",{name:"当前报文详情"}).locator(".raw-details .json-view")).toContainText(group.range.start.padStart(group.version==="2019"?20:12,"0"));
+      await page.getByText("查看消息头",{exact:true}).click();
+    }
+    await page.getByRole("button",{name:"跟随最新",exact:true}).click();
+    await page.getByLabel("筛选实际终端").fill("");
     await mkdir("artifacts/ui",{recursive:true});await page.screenshot({path:"artifacts/ui/live-mixed-transport.png",fullPage:true});
-    await page.getByRole("row").filter({has:page.getByRole("button",{name:`下载报告 ${task.id}`,exact:true})}).getByRole("button",{name:"停止",exact:true}).click();
+    await page.getByLabel("当前任务操作",{exact:true}).getByRole("button",{name:"停止",exact:true}).click();
     await expect.poll(async()=>(await snapshot(page)).tasks.find((item:any)=>item.id===task.id).state).toBe("cancelled");
     const reportDownload=page.waitForEvent("download");await page.getByRole("button",{name:`下载报告 ${task.id}`,exact:true}).click();
     const report=JSON.parse(await readFile((await (await reportDownload).path())!,"utf8"));
     for(const transport of ["tcp","udp"]){expect(report.statistics.byTransport[transport].lifecycle.online).toBe(50);expect(report.statistics.byTransport[transport].total.traffic.failedOperations).toBe(0);}
     await mkdir("artifacts/reports",{recursive:true});await writeFile("artifacts/reports/web-mixed-transport.json",JSON.stringify(report,null,2));
-  } finally {lines.close();if(peer.exitCode===null){const exited=new Promise<void>(resolve=>peer.once("exit",()=>resolve()));peer.kill("SIGTERM");await exited;}}
+  } finally {try{if(createdTask)await page.request.post("/api/v1/rpc",{timeout:3000,headers:{origin:new URL(page.url()).origin},data:{operation:"stop",input:{taskId:createdTask}}});}finally{lines.close();if(peer.exitCode===null){const exited=new Promise<void>(resolve=>peer.once("exit",()=>resolve()));peer.kill("SIGTERM");await exited;}}}
 });
 test("portable CLI profile imports and exports without losing phone strings or hidden limits",async({page})=>{
   await login(page);const profile=JSON.parse(await readFile("examples/load/mixed-register-location.json","utf8"));profile.groups[2].range={start:"99999999999999999990",end:"99999999999999999999"};profile.groups[2].count=10;
@@ -65,10 +93,10 @@ test("two browsers control one real hundred-terminal run, survive reload, and do
   await expect.poll(async()=> (await snapshot(page)).tasks.find((t:any)=>t.id===task.id).snapshot.terminals?.filter((terminal:any)=>terminal.state==="online").length??0).toBe(100);
   await page.getByRole("button",{name:"主题设置"}).click();await page.getByRole("menuitem",{name:"明亮浅色"}).click();await expect(other.locator("html")).toHaveAttribute("data-theme","dark");
   await page.reload();await expect(page.locator("html")).toHaveAttribute("data-theme","light");await expect(page.getByText("执行端已连接",{exact:true})).toBeVisible();expect((await snapshot(page)).tasks.filter((t:any)=>t.id===task.id)).toHaveLength(1);
-  await other.getByRole("button",{name:task.id.slice(0,16),exact:true}).click();await expect(other.getByLabel("筛选实际终端")).toBeVisible();await other.getByLabel("筛选实际终端").fill("2019");await expect(other.getByText("40 个已创建端点 · 第 1 页",{exact:true})).toBeVisible();
+  await other.getByRole("tab",{name:/终端监控/}).click();await other.getByLabel("当前运行任务").selectOption(task.id);await expect(other.getByLabel("筛选实际终端")).toBeVisible();await other.getByLabel("筛选实际终端").fill("2019");await expect(other.getByText("40 个已创建端点 · 第 1 页",{exact:true})).toBeVisible();
   await other.screenshot({path:"artifacts/ui/live-dark-hundred-terminals.png",fullPage:true});
   await page.getByRole("navigation",{name:"工作区"}).getByRole("button",{name:/交互时间线/}).click();await page.getByLabel("筛选终端或消息").fill("0200");await page.screenshot({path:"artifacts/ui/live-light-timeline.png",fullPage:true});
-  await other.getByRole("row").filter({has:other.getByRole("button",{name:`下载报告 ${task.id}`,exact:true})}).getByRole("button",{name:"停止",exact:true}).click();await expect.poll(async()=> (await snapshot(other)).tasks.find((t:any)=>t.id===task.id).state).toBe("cancelled");
+  await other.getByLabel("当前任务操作",{exact:true}).getByRole("button",{name:"停止",exact:true}).click();await expect.poll(async()=> (await snapshot(other)).tasks.find((t:any)=>t.id===task.id).state).toBe("cancelled");
   const downloadPromise=other.waitForEvent("download");await other.getByRole("button",{name:`下载报告 ${task.id}`,exact:true}).click();const download=await downloadPromise;await mkdir("artifacts/reports",{recursive:true});await download.saveAs("artifacts/reports/web-hundred-terminal.json");const report=JSON.parse(await readFile("artifacts/reports/web-hundred-terminal.json","utf8"));expect(report.terminals).toHaveLength(100);expect(report.metrics.successfulOperations).toBeGreaterThanOrEqual(400);expect(report.environment.executionLocation).toBe("web-server");expect(errors).toEqual([]);
   if(!environment.isSecureContext){await mkdir("artifacts/web-http",{recursive:true});await writeFile("artifacts/web-http/summary.json",JSON.stringify({environment,physicalRemoteComputer:"not executed; two browser contexts on this Mac",terminalCount:report.terminals.length,requestId:task.requestId,taskId:task.id,checks:{start:"passed",hundredOnline:"passed",reloadSameTask:"passed",secondBrowserStop:"passed",reportDownload:"passed"},metrics:report.metrics,pageErrors:errors},null,2));}
   await second.close();
@@ -102,5 +130,7 @@ test("without randomUUID a lost start response retries the durable intent after 
   await page.waitForTimeout(400);let current=(await snapshot(page)).tasks.find((item:any)=>item.id===id);expect(Object.values(current.snapshot.scenarios).every((s:any)=>s.waitingStep==="steps[0]")).toBe(true);
   for(let index=0;index<4;index++)await page.getByRole("button",{name:`下一步 steps[${index}]`,exact:true}).click();
   await expect.poll(async()=>(await snapshot(page)).tasks.find((item:any)=>item.id===id).state).toBe("failed");
-  await expect(page.getByText("bad-result",{exact:false}).first()).toBeVisible();const link=page.locator("table button").filter({hasText:/session0:/}).last();await expect(link).toBeVisible();await link.click();await expect(page.getByLabel("筛选终端或消息")).toHaveValue(/session0:/);
+  const failure=page.getByRole("row").filter({hasText:"bad-result"});
+  await expect(failure).toBeVisible();await expect(failure).toContainText("失败");await expect(failure).toContainText('"expected": 1');await expect(failure).toContainText('"actual": 0');
+  const link=failure.getByRole("button",{name:/session0:/});await expect(link).toBeVisible();await page.screenshot({path:"artifacts/ui/redesign-failed-step.png",fullPage:true});await link.click();await expect(page.getByLabel("筛选终端或消息")).toHaveValue(/session0:/);
 });

@@ -124,7 +124,12 @@ pub struct WorkspaceSnapshot {
     pub tasks: Vec<TaskSummary>,
     pub events: Vec<TimelineEntry>,
     pub dropped_events: u64,
+    #[serde(default = "default_event_retention")]
+    pub event_retention: usize,
     pub updated_at: String,
+}
+fn default_event_retention() -> usize {
+    HostLimits::default().event_retention
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,6 +141,8 @@ pub struct HostEvent {
     pub snapshot: Option<WorkspaceSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub events_delta: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -171,28 +178,136 @@ struct State {
     replay: VecDeque<HostEvent>,
     updated_at: String,
     shutting_down: bool,
+    published_event: Option<String>,
 }
 impl State {
     fn cursor(&self) -> String {
         format!("{}:{}", self.generation, self.sequence)
     }
-    fn snapshot(&self) -> WorkspaceSnapshot {
+    fn snapshot(&self, full: bool, event_retention: usize) -> WorkspaceSnapshot {
         WorkspaceSnapshot {
             format_version: FormatVersion,
             cursor: self.cursor(),
-            tasks: self
-                .tasks
-                .values()
-                .map(|t| t.saved.summary.clone())
+            tasks: self.tasks.values().map(|t| t.summary(full)).collect(),
+            events: self
+                .events
+                .iter()
+                .map(|entry| {
+                    if full {
+                        entry.clone()
+                    } else {
+                        compact_event(entry)
+                    }
+                })
                 .collect(),
-            events: self.events.iter().cloned().collect(),
             dropped_events: self.dropped_events,
+            event_retention,
             updated_at: self.updated_at.clone(),
         }
     }
 }
+
+impl Task {
+    fn summary(&self, full: bool) -> TaskSummary {
+        let source = &self.saved.summary;
+        let snapshot = if full {
+            match (&self.observation, &self.run) {
+                (Some(observation), Some(run)) => {
+                    observation.snapshot(run.control().snapshot(), true)
+                }
+                _ => source.snapshot.clone(),
+            }
+        } else {
+            compact_task_snapshot(&source.snapshot)
+        };
+        TaskSummary {
+            id: source.id.clone(),
+            request_id: source.request_id.clone(),
+            kind: source.kind,
+            state: source.state,
+            created_at: source.created_at.clone(),
+            updated_at: source.updated_at.clone(),
+            target: source.target.clone(),
+            terminal_count: source.terminal_count,
+            snapshot,
+            history_gap: source.history_gap,
+        }
+    }
+}
+
+fn compact_task_snapshot(source: &Value) -> Value {
+    let mut output = serde_json::Map::new();
+    for key in [
+        "batch",
+        "terminals",
+        "metrics",
+        "stopRequested",
+        "error",
+        "recovery",
+        "persistenceError",
+        "referenceObservations",
+    ] {
+        if let Some(value) = source.get(key) {
+            output.insert(key.into(), value.clone());
+        }
+    }
+    if let Some(scenarios) = source.get("scenarios").and_then(Value::as_object) {
+        output.insert(
+            "scenarios".into(),
+            Value::Object(
+                scenarios
+                    .iter()
+                    .map(|(id, scene)| (id.clone(), compact_scenario_snapshot(scene)))
+                    .collect(),
+            ),
+        );
+    }
+    Value::Object(output)
+}
+
+fn compact_scenario_snapshot(scene: &Value) -> Value {
+    let mut progress = serde_json::Map::new();
+    for key in [
+        "scenarioName",
+        "waitingStep",
+        "activeSteps",
+        "completedSteps",
+        "failedSteps",
+        "droppedSteps",
+        "retainedSteps",
+        "retainedRequests",
+        "finished",
+        "outcome",
+    ] {
+        if let Some(value) = scene.get(key) {
+            progress.insert(key.into(), value.clone());
+        }
+    }
+    for (source, target) in [("steps", "retainedSteps"), ("requests", "retainedRequests")] {
+        if let Some(items) = scene.get(source).and_then(Value::as_array) {
+            progress.insert(target.into(), json!(items.len()));
+        }
+    }
+    Value::Object(progress)
+}
+
+fn compact_event(entry: &TimelineEntry) -> TimelineEntry {
+    TimelineEntry {
+        id: entry.id.clone(),
+        task_id: entry.task_id.clone(),
+        source: entry.source.clone(),
+        terminal_id: entry.terminal_id.clone(),
+        message_id: entry.message_id,
+        direction: entry.direction.clone(),
+        status: entry.status.clone(),
+        timestamp: entry.timestamp.clone(),
+        request_id: entry.request_id.clone(),
+        detail: Value::Null,
+    }
+}
 struct Inner {
     state: AsyncMutex<State>,
+    persistence: AsyncMutex<()>,
     storage: Storage,
     limits: HostLimits,
     reference: Mutex<ReferenceRuntime>,
@@ -264,7 +379,7 @@ impl OperationObserver for TaskObservation {
     }
 }
 impl TaskObservation {
-    fn snapshot(&self, batch: BatchSnapshot) -> Value {
+    fn snapshot(&self, batch: BatchSnapshot, full: bool) -> Value {
         let terminals = self.terminals.lock().expect("terminal observations");
         let mut metrics = terminals.retired_metrics.clone();
         let states: Vec<_> = terminals
@@ -280,7 +395,16 @@ impl TaskObservation {
             .lock()
             .expect("scenario observations")
             .iter()
-            .map(|(id, c)| (id.clone(), c.snapshot()))
+            .map(|(id, c)| {
+                (
+                    id.clone(),
+                    if full {
+                        json!(c.snapshot())
+                    } else {
+                        c.overview()
+                    },
+                )
+            })
             .collect();
         json!({"batch":batch,"terminals":states,"scenarios":scenarios,"metrics":metrics})
     }
@@ -462,8 +586,10 @@ impl HostRegistry {
                 replay: VecDeque::new(),
                 updated_at: timestamp(),
                 shutting_down: false,
+                published_event: None,
             }),
             storage,
+            persistence: AsyncMutex::new(()),
             limits,
             reference: Mutex::new(reference),
             updates,
@@ -497,7 +623,18 @@ impl HostRegistry {
         self.0.updates.subscribe()
     }
     pub async fn snapshot(&self) -> WorkspaceSnapshot {
-        self.0.state.lock().await.snapshot()
+        self.0
+            .state
+            .lock()
+            .await
+            .snapshot(true, self.0.limits.event_retention)
+    }
+    pub async fn overview(&self) -> WorkspaceSnapshot {
+        self.0
+            .state
+            .lock()
+            .await
+            .snapshot(false, self.0.limits.event_retention)
     }
     pub async fn task(&self, id: &str) -> Result<TaskSummary> {
         self.0
@@ -506,17 +643,28 @@ impl HostRegistry {
             .await
             .tasks
             .get(id)
-            .map(|t| t.saved.summary.clone())
+            .map(|t| t.summary(true))
             .ok_or_else(|| invalid("unknown task", "taskId"))
     }
     fn publish(&self, state: &mut State) {
         state.sequence += 1;
         state.updated_at = timestamp();
+        let mut snapshot = state.snapshot(false, self.0.limits.event_retention);
+        let delta_from = state
+            .published_event
+            .as_ref()
+            .and_then(|id| snapshot.events.iter().position(|entry| &entry.id == id));
+        let events_delta = delta_from.is_some();
+        if let Some(index) = delta_from {
+            snapshot.events.drain(..=index);
+        }
+        state.published_event = state.events.back().map(|entry| entry.id.clone());
         let event = HostEvent {
             cursor: state.cursor(),
             kind: "update".into(),
-            snapshot: Some(state.snapshot()),
+            snapshot: Some(snapshot),
             reason: None,
+            events_delta,
         };
         state.replay.push_back(event);
         while state.replay.len() > self.0.limits.replay_retention {
@@ -552,7 +700,7 @@ impl HostRegistry {
                 .cloned()
                 .collect();
         }
-        vec![HostEvent{cursor:state.cursor(),kind:if cursor.is_empty(){"snapshot"}else{"resync"}.into(),snapshot:Some(state.snapshot()),reason:(!cursor.is_empty()).then(||"event cursor expired or process generation changed; detailed history may have a gap".into())}]
+        vec![HostEvent{cursor:state.cursor(),kind:if cursor.is_empty(){"snapshot"}else{"resync"}.into(),snapshot:Some(state.snapshot(false, self.0.limits.event_retention)),reason:(!cursor.is_empty()).then(||"event cursor expired or process generation changed; detailed history may have a gap".into()),events_delta:false}]
     }
     fn prepare(&self, request: &StartRequest) -> Result<PreparedRun> {
         let mut profile = request.profile.clone();
@@ -826,6 +974,8 @@ impl HostRegistry {
         }
     }
     async fn complete(&self, id: &str, result: Result<Arc<RunReport>>) {
+        // A periodic checkpoint must never overwrite a newer final report.
+        let _persistence = self.0.persistence.lock().await;
         let mut state = self.0.state.lock().await;
         let Some(task) = state.tasks.get_mut(id) else {
             return;
@@ -833,7 +983,7 @@ impl HostRegistry {
         if let Some(observation) = &task.observation
             && let Some(run) = &task.run
         {
-            task.saved.summary.snapshot = observation.snapshot(run.control().snapshot());
+            task.saved.summary.snapshot = observation.snapshot(run.control().snapshot(), true);
         }
         #[cfg(feature = "xtream")]
         {
@@ -862,14 +1012,28 @@ impl HostRegistry {
         task.reservations.clear();
         task.run = None;
         task.observation = None;
-        if let Err(error) = self.0.storage.save_task(id, &task.saved) {
+        let inner = self.0.clone();
+        let saved = task.saved.clone();
+        let saved_id = id.to_owned();
+        let result =
+            tokio::task::spawn_blocking(move || inner.storage.save_task(&saved_id, &saved))
+                .await
+                .map_err(io_error)
+                .and_then(|result| result);
+        if let Err(error) = result {
             task.saved.summary.history_gap = true;
             task.saved.summary.snapshot["persistenceError"] = json!(error);
         }
         self.publish(&mut state);
     }
     async fn refresh(&self, receiver: &mut mpsc::Receiver<TimelineEntry>, persist: bool) {
+        let _persistence = if persist {
+            Some(self.0.persistence.lock().await)
+        } else {
+            None
+        };
         let mut state = self.0.state.lock().await;
+        let mut checkpoints = Vec::new();
         let mut changed = false;
         for _ in 0..self.0.limits.event_queue {
             let Ok(entry) = receiver.try_recv() else {
@@ -887,26 +1051,48 @@ impl HostRegistry {
         changed |= drops > 0;
         for task in state.tasks.values_mut() {
             if let (Some(run), Some(observation)) = (&task.run, &task.observation) {
-                task.saved.summary.snapshot = observation.snapshot(run.control().snapshot());
+                task.saved.summary.snapshot = observation.snapshot(run.control().snapshot(), false);
                 #[cfg(feature = "xtream")]
                 update_references(task, &self.0.events, &self.0.queue_drops);
                 task.saved.summary.updated_at = timestamp();
                 changed = true;
                 if persist {
                     task.saved.last_saved_at = timestamp();
-                    if let Err(error) = self
-                        .0
-                        .storage
-                        .save_task(&task.saved.summary.id, &task.saved)
-                    {
-                        task.saved.summary.history_gap = true;
-                        task.saved.summary.snapshot["persistenceError"] = json!(error);
-                    }
+                    checkpoints.push(task.saved.clone());
                 }
             }
         }
         if changed {
             self.publish(&mut state);
+        }
+        drop(state);
+        if !checkpoints.is_empty() {
+            let inner = self.0.clone();
+            let failures = tokio::task::spawn_blocking(move || {
+                checkpoints
+                    .into_iter()
+                    .filter_map(|saved| {
+                        inner
+                            .storage
+                            .save_task(&saved.summary.id, &saved)
+                            .err()
+                            .map(|error| (saved.summary.id, error))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await;
+            if let Ok(failures) = failures
+                && !failures.is_empty()
+            {
+                let mut state = self.0.state.lock().await;
+                for (id, error) in failures {
+                    if let Some(task) = state.tasks.get_mut(&id) {
+                        task.saved.summary.history_gap = true;
+                        task.saved.summary.snapshot["persistenceError"] = json!(error);
+                    }
+                }
+                self.publish(&mut state);
+            }
         }
     }
     pub async fn stop(&self, id: &str) -> Result<TaskSummary> {
@@ -1128,6 +1314,65 @@ impl HostRegistry {
         match request {
             HostCall::Stateful { operation, input } => match operation.as_str() {
                 "snapshot" => serialize(self.snapshot().await),
+                "overview" => serialize(self.overview().await),
+                "scenarioPage" => {
+                    #[derive(Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct Input {
+                        task_id: String,
+                        terminal_id: String,
+                        offset: usize,
+                        limit: usize,
+                    }
+                    let input: Input = parse(input)?;
+                    if !(1..=100).contains(&input.limit) {
+                        return Err(invalid("page limit must be between 1 and 100", "limit"));
+                    }
+                    let state = self.0.state.lock().await;
+                    let task = state
+                        .tasks
+                        .get(&input.task_id)
+                        .ok_or_else(|| invalid("unknown task", "taskId"))?;
+                    if let Some(observation) = &task.observation {
+                        let controls = observation.scenarios.lock().expect("scenario observations");
+                        let control = controls
+                            .get(&input.terminal_id)
+                            .ok_or_else(|| invalid("unknown scenario terminal", "terminalId"))?;
+                        return Ok(control.step_page(input.offset, input.limit));
+                    }
+                    let scene = task
+                        .saved
+                        .summary
+                        .snapshot
+                        .get("scenarios")
+                        .and_then(|value| value.get(&input.terminal_id))
+                        .ok_or_else(|| invalid("unknown scenario terminal", "terminalId"))?;
+                    let steps = scene.get("steps").and_then(Value::as_array);
+                    let total = steps.map_or(0, Vec::len);
+                    let page: Vec<_> = steps
+                        .into_iter()
+                        .flatten()
+                        .skip(input.offset)
+                        .take(input.limit)
+                        .collect();
+                    let progress = compact_scenario_snapshot(scene);
+                    Ok(json!({"progress":progress,"steps":page,"total":total,
+                        "offset":input.offset,"dropped":scene.get("droppedSteps").unwrap_or(&Value::Null),
+                        "historyGap":task.saved.summary.history_gap || steps.is_none()}))
+                }
+                "event" => {
+                    let state = self.0.state.lock().await;
+                    let id = string_field(&input, "eventId")?;
+                    serialize(
+                        state
+                            .events
+                            .iter()
+                            .find(|entry| entry.id == id)
+                            .ok_or_else(|| {
+                                invalid("event detail has expired from retained history", "eventId")
+                            })?,
+                    )
+                }
                 "plan" => {
                     #[derive(Deserialize)]
                     #[serde(rename_all = "camelCase")]
