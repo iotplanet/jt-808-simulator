@@ -12,6 +12,41 @@ pub fn local_profile_resources(
     max_bytes: usize,
 ) -> Result<BTreeMap<String, String>> {
     let profile: Profile = read_document(input)?;
+    let base = path
+        .parent()
+        .unwrap_or(Path::new("."))
+        .canonicalize()
+        .map_err(io_error)?;
+    // A dialog grants this profile and its adjacent, relative resources. It
+    // does not grant arbitrary absolute paths, traversal, or symlink escapes.
+    for name in std::iter::once(&profile.scenario)
+        .chain(profile.groups.iter().filter_map(|g| g.scenario.as_ref()))
+    {
+        if name.starts_with("builtin:") {
+            continue;
+        }
+        let reference = Path::new(name);
+        if name.contains('\\')
+            || reference
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            return Err(invalid(
+                "scenario requires a relative path within the selected profile directory",
+                "scenario",
+            ));
+        }
+        let resolved = base
+            .join(reference)
+            .canonicalize()
+            .map_err(|_| invalid("relative scenario unavailable", name))?;
+        if !resolved.starts_with(&base) {
+            return Err(invalid(
+                "scenario escapes the selected profile directory",
+                "scenario",
+            ));
+        }
+    }
     let cwd = std::env::current_dir().map_err(io_error)?;
     let effective = resolve_profile(input, path, &cwd, ProfileOverrides::default())?;
     let mut output = BTreeMap::new();

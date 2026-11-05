@@ -1,6 +1,6 @@
 # 需求到验证证据
 
-本页逐条对应七组 spec 的 Requirement。相同目录下的后续短文件名延续前一个完整路径；原始用例、报告和截图保存于仓库。运行结果和人工协助范围见 [verification.md](verification.md)。
+本页逐条对应七组 spec 的 Requirement。相同目录下的后续短文件名延续前一个完整路径；测试源码和确定性夹具保存在仓库；原始报告、截图及数据库属于忽略的测试产物，引用路径不保证在检出后存在。历史执行结果和验证边界见 [verification.md](verification.md)。
 
 ## jt808-protocol
 
@@ -96,4 +96,18 @@
 | 有界服务资源与浏览器观测隔离 | crates/jt808-host/tests/registry.rs；tests/live/workbench.spec.ts；artifacts/load/summary.json | 已验证 |
 | 可选参考能力在服务器执行 | apps/web-server/tests/service.rs；crates/jt808-host/tests/reference.rs | 已验证 |
 
-最终任务 11.6 仍未勾选：10.12 的其他物理电脑验收尚无证据，用户当前没有其他电脑。不得把本页已建立映射当成全部交付完成。
+最终任务 11.6 仍未勾选：10.12 的其他物理电脑验收尚无证据，尚无跨物理电脑的独立验收记录。不得把本页已建立映射当成全部交付完成。
+
+## 账号与项目版本（2026-11-04）
+
+上方为对应旧版的历史结果。当前账号/项目实现的执行记录见 [项目工作台验收](validation/project-workbench.md)，不改写之前尚未完成的其他物理电脑验收。
+
+| 能力 | 当前证据 | 状态 |
+| --- | --- | --- |
+| 账号、项目归属、会话代次及订阅隔离 | host accounts/project/native/events 测试；Web service；13 项项目浏览器用例；原生双账号切换 | 已验证 |
+| 真实项目树、修订/草稿、独立/成组控制 | tests/projects/workbench.spec.ts；原生 A/B 两个百终端项目；落盘运行/意图证据 | 已验证 |
+| 按项目/运行/终端查看收发与历史 | project-monitor；延迟选择/暂停/同号项目测试；万段历史 20 行分页；原生 Hex/解析截图 | 已验证 |
+| 公共文件及原生文件能力 | 项目实际下载重导、CLI dry-run；原生 Open/Save 导出项目及百终端报告 | 已验证 |
+| 崩溃、幂等、停止、迁移/备份恢复 | process_crash_tests；host/Web 独立进程测试；maintenance-drill.py | 已验证 |
+| 持续运行工具和计划故障 | project-soak.py / project-soak-browser.mjs；实时时钟短跑及复查工具 | 短跑检查点已执行，72 小时最终复核待完成 |
+| 至少 72 小时资源曲线与最终需求核查 | 独立长跑的 samples/events/报告，真实满时长后复查 | 未完成，不能用短跑代替 |

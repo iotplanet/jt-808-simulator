@@ -1,7 +1,7 @@
 use crate::{
     AllocatedGroup, BuiltinScenarioOptions, EffectiveProfile, PlanLimits, Profile, RunPlan,
-    Scenario, ServerAddress, Transport, ValueOrigin, builtin_scenario, plan_profile,
-    prepare_scenario, terminal_variables,
+    Scenario, ServerAddress, Transport, ValueOrigin, builtin_scenario, prepare_scenario,
+    terminal_variables,
 };
 use jt808_client::{TerminalConfig, TransportConfig, TransportProtocol};
 use jt808_protocol::{
@@ -50,7 +50,15 @@ pub fn prepare_run(
     limits: PlanLimits,
     builtin: &BuiltinScenarioOptions,
 ) -> Result<PreparedRun> {
-    prepare_run_resolved(effective, limits, builtin, None)
+    prepare_run_with_deadline(effective, limits, builtin, crate::DeadlinePolicy::Finite)
+}
+pub fn prepare_run_with_deadline(
+    effective: EffectiveProfile,
+    limits: PlanLimits,
+    builtin: &BuiltinScenarioOptions,
+    policy: crate::DeadlinePolicy,
+) -> Result<PreparedRun> {
+    prepare_run_resolved(effective, limits, builtin, None, policy)
 }
 /// Native GUI hosts resolve portable resource IDs before preflight. No filesystem
 /// lookup is performed when an in-memory resource map is supplied.
@@ -60,15 +68,31 @@ pub fn prepare_run_with_resources(
     builtin: &BuiltinScenarioOptions,
     resources: &BTreeMap<String, Scenario>,
 ) -> Result<PreparedRun> {
-    prepare_run_resolved(effective, limits, builtin, Some(resources))
+    prepare_run_with_resources_and_deadline(
+        effective,
+        limits,
+        builtin,
+        resources,
+        crate::DeadlinePolicy::Finite,
+    )
+}
+pub fn prepare_run_with_resources_and_deadline(
+    effective: EffectiveProfile,
+    limits: PlanLimits,
+    builtin: &BuiltinScenarioOptions,
+    resources: &BTreeMap<String, Scenario>,
+    policy: crate::DeadlinePolicy,
+) -> Result<PreparedRun> {
+    prepare_run_resolved(effective, limits, builtin, Some(resources), policy)
 }
 fn prepare_run_resolved(
     effective: EffectiveProfile,
     limits: PlanLimits,
     builtin: &BuiltinScenarioOptions,
     resources: Option<&BTreeMap<String, Scenario>>,
+    policy: crate::DeadlinePolicy,
 ) -> Result<PreparedRun> {
-    let plan = plan_profile(&effective.profile, limits)?;
+    let plan = crate::plan_profile_with_deadline(&effective.profile, limits, policy)?;
     let profile = &effective.profile;
     let mut groups = Vec::new();
     for (index, allocation) in plan.groups.iter().enumerate() {

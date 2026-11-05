@@ -4,7 +4,7 @@
 
 已实现注册鉴权、通用应答、心跳、注销、位置/查询/批量位置 0x0704、参数设置查询、属性查询、文本下发、未知数据保留和分包重组。2011/2013 的相同头部不强行自动区分。范围见 [消息矩阵](docs/messages.md)。
 
-CLI 支持离线编解码、独立 fixture、双向对照、场景和多版本号段压测，同一任务可混合 TCP/UDP 并为各组指定目标。Desktop/Web 共用同一套 React + HeroUI v3 IDE 工作台：连接工具栏、分组编辑表、配置与任务侧栏、底部工具窗口和状态栏，支持中性黑灰深色、浅色和系统主题；终端分组直接编辑单元格，预检与外部资源在底部展开，运行设置集中在右侧，字段/Hex 联动、交互记录和逐步断言均可在工作区内完成。实时状态使用轻量摘要，步骤按终端分页读取，切换工作区保留编辑草稿。
+CLI 支持离线编解码、独立 fixture、双向对照、场景和多版本号段压测，同一任务可混合 TCP/UDP 并为各组指定目标。Desktop/Web 共用 React + HeroUI v3 IDE 工作台，以账号和项目管理修订、场景、终端及运行；支持深色、浅色和系统主题、多标签、分组行内编辑、精确 JSON/Hex 编辑器及按需历史查询。
 
 启动模拟后直接进入“终端监控”：左侧表格查看终端号码、版本、状态、待应答及错误，点击终端就在右侧查看其实时发送/接收；点击报文就地显示原始 Hex、消息体和消息头。支持筛选、分页、跟随最新、固定历史报文和暂停显示，停止与报告下载在顶部；无需切换到交互时间线。Web/Desktop 使用相同布局。
 
@@ -43,14 +43,12 @@ cargo run -p jt808-cli -- load --host 127.0.0.1 --port 3927 --duration 60s \
 
 ```sh
 cargo build -p jt808-web --locked
-read -s JT808_WEB_PASSWORD
-export JT808_WEB_PASSWORD
 target/debug/jt808-web --bind 127.0.0.1 --port 3000 \
   --static-dir apps/web/dist --data-dir .local/web \
-  --public-origin http://127.0.0.1:3000
+  --public-origin http://127.0.0.1:3000 --registration-open
 ```
 
-打开 http://127.0.0.1:3000。Linux、容器、systemd、密码文件和 HTTPS/Nginx/SSE 见 [Web 文档](docs/web.md) 及 [deploy](deploy)。808 和参考连接从服务器发起，127.0.0.1 指服务器；登录用户共享控制，关闭页面不取消任务，重启标记中断且不自动续跑。
+打开 http://127.0.0.1:3000 注册并登录；`--registration-open` 用于本机开发，生产环境可通过维护命令预建账号。Linux、容器、systemd、密码文件和 HTTPS/Nginx/SSE 见 [Web 文档](docs/web.md) 及 [deploy](deploy)。808 和参考连接从服务器发起，127.0.0.1 指服务器；每个账号只管理自己的项目，关闭页面不取消任务；宿主重启后记录中断，并仅按项目的自动运行设置及恢复入口继续执行。
 
 Desktop 直接使用本机 IPC，不要求 Web 服务；见 [Desktop 文档](docs/desktop.md)。
 
@@ -59,7 +57,7 @@ Desktop 直接使用本机 IPC，不要求 Web 服务；见 [Desktop 文档](doc
 - [公共格式及相对资源](docs/formats.md)
 - [协议](docs/protocol.md)、[终端](docs/terminal.md)、[场景](docs/scenarios.md)
 - [独立比较](docs/comparison.md)、[可选 xtream-codec](docs/integrations/xtream-codec.md)
-- [实际验证记录](docs/verification.md)、[需求与证据](docs/requirements-verification.md)
+- [验证方法与边界](docs/verification.md)、[需求与证据](docs/requirements-verification.md)、[验证文档约定](docs/validation/README.md)
 - [IDE 与百终端性能验证](docs/performance.md)
 
 Rust 依赖为 scenario -> client -> protocol，比较契约在 testkit，三个入口由 jt808-host 共享。共享前端不导入 Tauri API，宿主分别使用 IPC 或 HTTP/SSE。

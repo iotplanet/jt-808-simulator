@@ -26,6 +26,38 @@ export interface TraceField { path: string; rawHex: string; value: Json; span: {
 export interface CodecInspection { frames: string[]; unescapedFrames:string[]; bodyHex: string; header: FrameHeader; body: MessageBody | null; fields: TraceField[]; error: SimulatorError | null }
 export interface RunPreview { formatVersion: 1; [key: string]: Json }
 export interface Scenario { formatVersion: 1; name: string; variables?: { [key: string]: Json }; steps: Json[] }
+export interface UserSummary { id: string; username: string; createdAt: string }
+export interface SessionSummary { user: UserSummary; expiresAt: string }
+export type RunDurationPolicy = { mode: "finite"; duration: string } | { mode: "continuous" };
+export type ReconnectPolicy = { mode: "finite"; attempts: number } | { mode: "continuous" };
+export type RecoveryEntry = { source: "disabled" } | { source: "builtin" } | { source: "scenario"; reference: string };
+export interface ProjectExecutionPolicy { duration: RunDurationPolicy; reconnect: ReconnectPolicy; failure: "continue" | "stopProject"; recovery: RecoveryEntry }
+export interface RetentionPolicy { recentSeconds: number; recentBytes: number; anomalyBeforeSeconds: number; anomalyAfterSeconds: number; anomalyBytes: number; metricBucketSeconds: number; metricRetentionSeconds: number; historyRuns: number }
+export interface ProjectConfig { profile: Profile; resources: Record<string, string>; execution: ProjectExecutionPolicy; retention: RetentionPolicy; reference: Json | null }
+export type RunLifecycle = "accepted" | "running" | "stopping" | "finished";
+export interface RunHealth { state: "healthy" | "degraded"; reasons: string[]; lastSentAt: string | null; lastReceivedAt: string | null; lastPersistedAt: string | null; droppedObservations: number }
+export interface ProjectRunSummary { id: string; projectId: string; revision: number; requestId: string; lifecycle: RunLifecycle; outcome: "passed" | "failed" | "cancelled" | "interrupted" | null; health: RunHealth; createdAt: string; updatedAt: string; deadlineAt: string | null; resumedFromRunId: string | null }
+export interface ProjectSummary { id: string; name: string; description: string; revision: number; autoRunOnHostStart: boolean; createdAt: string; updatedAt: string; activeRun: ProjectRunSummary | null }
+export interface ProjectRevision { projectId: string; revision: number; config: ProjectConfig; createdAt: string }
+export interface ProjectDetails { summary: ProjectSummary; revision: ProjectRevision }
+export interface ProjectObservationStatus { retainedEvents: number; retainedBytes: number; capacityEvents: number; capacityBytes: number; maxAgeSeconds: number; evictedEvents: number; expiredEvents: number; oversizedEvents: number; queueDroppedEvents: number; oldestAt: string | null; newestAt: string | null }
+export interface ProjectRunMonitor { run: ProjectRunSummary; snapshot: Json; retainedEvents: number; observation: ProjectObservationStatus }
+export interface PacketPersistenceHealth { droppedEvents: number; pendingEvents: number; lastPersistedAt: string | null; lastError: string | null; firstLostAt: string | null; lastLostAt: string | null }
+export interface PacketCursor { timestamp: string; eventId: string }
+export interface PacketQuery { terminalId: string | null; from: string | null; until: string | null; before: PacketCursor | null; limit: number }
+export interface PacketGap { reason: string; firstAt: string; lastAt: string; affectedEvents: number }
+export interface PacketPage { entries: TimelineEntry[]; next: PacketCursor | null; gaps: PacketGap[] }
+export type PacketBody = { state: "available"; entry: TimelineEntry } | { state: "gap"; reason: string };
+export interface AnomalySummary { id: string; terminalId: string | null; kind: string; firstAt: string; lastAt: string; occurrences: number; retainedEvents: number; omittedEvents: number; truncated: boolean }
+export interface AnomalyContext { summary: AnomalySummary; events: TimelineEntry[] }
+export interface AnomalyPage { entries: AnomalySummary[]; next: PacketCursor | null; gaps: PacketGap[] }
+export type AnomalyBody = { state: "available"; context: AnomalyContext } | { state: "gap"; reason: string };
+export interface MetricBucket { terminalId: string; bucketAt: string; bucketSeconds: number; counts: Json }
+export interface MetricHistory { buckets: MetricBucket[]; next: PacketCursor | null; cumulative: Record<string, Json>; gaps: PacketGap[] }
+export interface RetentionStatus { controlEpoch: string; expiredBefore: string | null; projectHistoryRemoved: number; artifactBytes: number; hostBudgetBytes: number; pendingFileDeletions: number; lastMaintenanceAt: string | null; lastError: string | null }
+export interface RunGroupMember { projectId: string; runId: string | null; error: SimulatorError | null }
+export interface RunGroupSummary { id: string; requestId: string; members: RunGroupMember[]; createdAt: string }
+export interface ProjectDocument { formatVersion: 1; documentType: "project"; name: string; description: string; config: ProjectConfig }
 export type TaskState = "running" | "passed" | "failed" | "cancelled" | "interrupted";
 export interface TaskSummary { id: string; requestId: string; kind: "batch" | "scenario" | "terminal"; state: TaskState; createdAt: string; updatedAt: string; target: string; terminalCount: number; snapshot: Json; historyGap: boolean }
 export interface TimelineEntry { id: string; taskId: string; source: "terminal" | "scenario" | "xtreamSse" | "host"; terminalId: string | null; messageId: number | null; direction: "send" | "receive" | "state"; status: string; timestamp: string; requestId: string | null; detail: Json }
@@ -73,6 +105,7 @@ export interface NativeBridge {
   openFile(): Promise<ResourceDocument | null>;
   saveFile(name: string, content: string): Promise<void>;
 }
+export interface ProjectIntentState { desiredState: "running" | "stopped"; acceptedRunId: string | null; controlGeneration: string; recoveryResult: Json | null }
 export function hostError(error: unknown): HostError {
   if (error instanceof HostError) return error;
   if (typeof error === "object" && error !== null && "category" in error && "message" in error) return new HostError(error as SimulatorError);

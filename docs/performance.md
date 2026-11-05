@@ -1,6 +1,6 @@
 # 工作台性能与 IDE 布局验证
 
-2026-11-02 将 Web 与 Desktop 的共享前端调整为 IDE 布局，并修复百终端任务引起的大历史复制与渲染。2026-11-03 增加配置编辑器、底部工具窗口与终端实时监控，并重新运行大历史及报文列表回归；以下大历史表采用这次结果，百终端资源数据保留 2026-11-02 的实测。数据来自 Apple M1 Pro、macOS arm64；浏览器使用本机 Chrome 和 Vite 生产构建，Rust 执行端使用 debug 构建。测试只操作本项目临时端点及隔离数据目录，不使用或修改用户正在运行的 Desktop 与 Java 服务。
+2026-11-02 将 Web 与 Desktop 的共享前端调整为 IDE 布局，并修复百终端任务引起的大历史复制与渲染。2026-11-03 增加配置编辑器、底部工具窗口与终端实时监控，并重新运行大历史及报文列表回归；以下大历史表采用这次结果，百终端资源数据保留 2026-11-02 的实测。数据来自 Apple M1 Pro、macOS arm64；浏览器使用本机 Chrome 和 Vite 生产构建，Rust 执行端使用 debug 构建。测试使用本项目临时端点及隔离数据目录。
 
 ## 原因与修改
 
@@ -45,7 +45,7 @@
 
 CPU 用测试前后的累计进程 CPU 时间差除以 64.325 秒观察时间计算；采样间隔约 5 秒。RSS 是该进程的常驻内存，不包含 Chrome、WebKit 或测试端点。运行结束后内存上升包含最终完整报告、显式完整查询与序列化分配，不能用运行中数值代表完整导出阶段。
 
-用户先前截图中的 `jt808-desktop` 118.3% 是原生 debug 进程的瞬时观察，无法与本次 Rust Web 单进程平均值直接计算下降比例；本轮未重新操控用户的原生实例，不能宣称原生 CPU 已降为 28.7%。同次运行中，轻量基线相对完整快照减少约 88% 的字节；正常增量推送还只包含新增事件，完整基线大小不是每条 SSE 的大小。
+原生 Desktop 的瞬时 CPU 与 Rust Web 单进程平均值属于不同口径，不能直接计算下降比例；此处未重新测量原生 CPU。同次运行中，轻量基线相对完整快照减少约 88% 的字节；正常增量推送还只包含新增事件，完整基线大小不是每条 SSE 的大小。
 
 证据：[hundred-terminal.json](../artifacts/performance/hundred-terminal.json) 包含每次采样、延迟、快照字节和环境；[完整运行报告](../artifacts/performance/hundred-terminal-report.json)。测试端点与模拟器使用同一 Rust codec，只用于受控应答，不作为独立协议正确性参考。
 
@@ -58,6 +58,6 @@ cargo build -p jt808-scenario --example mock_platform --locked --offline
 pnpm exec playwright test -c playwright.performance.config.ts
 ```
 
-性能测试启动本机 1423 静态预览、1424 隔离 Web 服务和随机 TCP 端口，使用临时目录，结束后关闭自己的进程。默认 Chrome 路径在配置内；其他系统应修改 `executablePath`。性能阈值用于防止恢复到一次渲染全量历史，具体延迟与资源占用随机器、构建模式和负载变化。
+性能测试启动本机 1423 静态预览、1424 隔离 Web 服务和随机 TCP 端口，使用临时目录，结束后关闭自己的进程。默认使用 Playwright Chromium，首次使用运行 `pnpm exec playwright install chromium`；可用 `JT808_CHROME` 指定本机浏览器可执行文件。性能阈值用于防止恢复到一次渲染全量历史，具体延迟与资源占用随机器、构建模式和负载变化。
 
 高频观测修复阶段还通过 5 项主题/界面浏览器测试（含增量去重与游标断序后的重新附着）、5 项真实 TCP/UDP Web 浏览器测试、8 项前端单测、Rust host/scenario 及 Web 含可选集成回归、Clippy、Web/Desktop 前端构建及 macOS Tauri debug 构建。配置编辑器迭代的界面用例增至 6 项，另重新通过真实浏览器 5 项、大历史回归 1 项与前端检查和构建；新增用例覆盖独立滚动、预检失效、资源草稿、键盘导航和矮窗口。两个入口共用工作台代码与样式；没有重复原生系统文件对话框及最小化验收。另一台物理电脑的访问验收仍待执行，参见 [verification.md](verification.md)。

@@ -1,0 +1,84 @@
+{
+  "formatVersion": 1,
+  "documentType": "project",
+  "name": "Debian 12 Java 平台三版混合百终端长跑",
+  "description": "独立测试号段，50 TCP + 50 UDP；使用既有平台，不注入服务端故障。",
+  "config": {
+    "profile": {
+      "formatVersion": 1,
+      "server": {
+        "transport": "tcp",
+        "host": "127.0.0.1",
+        "port": 3927
+      },
+      "scenario": "builtin:register-location",
+      "duration": "60s",
+      "rampUp": "5s",
+      "generation": {
+        "seed": "18446744073709551615",
+        "timezone": "+08:00"
+      },
+      "groups": [
+        {
+          "name": "tcp-2011",
+          "version": "2011",
+          "range": {
+            "start": "19911000001",
+            "end": "19911000025"
+          },
+          "count": 25
+        },
+        {
+          "name": "tcp-2019",
+          "version": "2019",
+          "range": {
+            "start": "00000000019919000001",
+            "end": "00000000019919000025"
+          },
+          "count": 25
+        },
+        {
+          "name": "udp-2013",
+          "version": "2013",
+          "server": {
+            "transport": "udp",
+            "port": 3721
+          },
+          "range": {
+            "start": "19913000001",
+            "end": "19913000025"
+          },
+          "count": 25
+        },
+        {
+          "name": "udp-2019",
+          "version": "2019",
+          "server": {
+            "transport": "udp",
+            "port": 3721
+          },
+          "range": {
+            "start": "00000000019929000001",
+            "end": "00000000019929000025"
+          },
+          "count": 25
+        }
+      ]
+    },
+    "resources": {},
+    "execution": {
+      "duration": {
+        "mode": "continuous"
+      },
+      "reconnect": {
+        "mode": "continuous"
+      },
+      "failure": "continue",
+      "recovery": {
+        "source": "builtin"
+      }
+    },
+    "retention": {},
+    "reference": null
+  }
+}

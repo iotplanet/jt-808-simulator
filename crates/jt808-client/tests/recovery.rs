@@ -5,6 +5,83 @@ use jt808_protocol::*;
 use std::time::Duration;
 use tokio::net::TcpListener;
 
+#[tokio::test]
+async fn explicit_reconnect_policy_recovers_from_a_silent_handshake() {
+    for policy in [ReconnectLimit::Finite(1), ReconnectLimit::Continuous] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut config = config(&listener);
+        config.limits.reconnect_limit = Some(policy);
+        config.limits.response_timeout = Duration::from_millis(20);
+        config.limits.business_retries = 0;
+        config.reconnect_authentication = ReconnectAuthentication::RegisterAgain;
+        let mut terminal = Terminal::start(config).unwrap();
+        let control = terminal.control();
+        let mut silent = accepted(&listener).await;
+        assert!(matches!(
+            body(&silent.next().await),
+            MessageBody::Registration(_)
+        ));
+        let mut recovered = accepted(&listener).await;
+        register(&mut recovered, "after-timeout").await;
+        let state = control
+            .wait_state(TerminalState::Online, Duration::from_secs(1))
+            .await
+            .unwrap();
+        assert_eq!(state.generation, "2");
+        assert_eq!(state.reconnect_attempts, 1);
+        terminal.stop().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn continuous_reconnect_exceeds_legacy_limit_then_registers_again_and_can_cancel_backoff() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut config = config(&listener);
+    config.limits.reconnect_attempts = 0;
+    config.limits.reconnect_limit = Some(ReconnectLimit::Continuous);
+    config.reconnect_authentication = ReconnectAuthentication::RegisterAgain;
+    drop(listener);
+    let mut terminal = Terminal::start(config).unwrap();
+    let control = terminal.control();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        let mut states = control.snapshots();
+        loop {
+            if states.borrow_and_update().reconnect_attempts >= 6 {
+                break;
+            }
+            states.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    let listener = TcpListener::bind(address).await.unwrap();
+    let mut peer = accepted(&listener).await;
+    register(&mut peer, "new-code").await;
+    control
+        .wait_state(TerminalState::Online, Duration::from_secs(1))
+        .await
+        .unwrap();
+    drop(peer);
+    let mut peer = accepted(&listener).await;
+    register(&mut peer, "second-code").await;
+    control
+        .wait_state(TerminalState::Online, Duration::from_secs(1))
+        .await
+        .unwrap();
+    drop(listener);
+    drop(peer);
+    control
+        .wait_state(TerminalState::WaitingReconnect, Duration::from_secs(1))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(1), terminal.stop())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(control.snapshot().state, TerminalState::Stopped);
+}
+
 fn config(listener: &TcpListener) -> TerminalConfig {
     let mut config = TerminalConfig::new(
         ProtocolVersion::V2013,

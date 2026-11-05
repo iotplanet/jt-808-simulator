@@ -25,6 +25,43 @@ fn profile() -> PathBuf {
 }
 
 #[test]
+fn continuous_preview_keeps_original_profile_duration_and_allows_a_longer_ramp() {
+    let output = json(&cli(&[
+        "load",
+        "--profile",
+        profile().to_str().unwrap(),
+        "--continuous",
+        "--ramp-up",
+        "2h",
+        "--dry-run",
+    ]));
+    assert_eq!(output["effectiveConfig"]["duration"], "10s");
+    assert_eq!(output["effectiveConfig"]["rampUp"], "2h");
+    assert_eq!(output["executionPolicy"]["duration"]["mode"], "continuous");
+    assert_eq!(output["executionPolicy"]["reconnect"]["mode"], "continuous");
+    assert_eq!(output["networkOpened"], false);
+    assert_eq!(
+        cli(&[
+            "load",
+            "--profile",
+            profile().to_str().unwrap(),
+            "--ramp-up",
+            "2h",
+            "--dry-run"
+        ])
+        .status
+        .code(),
+        Some(2)
+    );
+    assert_eq!(
+        cli(&["load", "--continuous", "--duration", "1s", "--dry-run"])
+            .status
+            .code(),
+        Some(2)
+    );
+}
+
+#[test]
 fn repeated_groups_dry_run_outputs_all_versions_encoded_intervals_and_sources() {
     let output = cli(&[
         "load",

@@ -48,17 +48,34 @@ pub async fn execute(command: Command, reference_config: Option<&Path>) -> Resul
         Command::Compare(args) => comparison(args, &reference).await,
         Command::Terminal {
             command: TerminalCommand::Run(target),
-        } => run_prepared(config::single(target, None)?, &reference).await,
+        } => {
+            let continuous = target.continuous;
+            run_prepared(config::single(target, None)?, &reference, continuous).await
+        }
         Command::Scenario {
             command: ScenarioCommand::Run { scenario, target },
-        } => run_prepared(config::single(target, Some(scenario))?, &reference).await,
+        } => {
+            let continuous = target.continuous;
+            run_prepared(
+                config::single(target, Some(scenario))?,
+                &reference,
+                continuous,
+            )
+            .await
+        }
         Command::Load(args) => {
             let dry_run = args.dry_run;
+            let continuous = args.continuous;
             let prepared = config::prepare(args)?;
             if dry_run {
-                Ok(CommandResult::new(json!(prepared.preview()), 0))
+                let mut preview = json!(prepared.preview());
+                if continuous {
+                    preview["executionPolicy"] =
+                        json!({"duration":{"mode":"continuous"},"reconnect":{"mode":"continuous"}});
+                }
+                Ok(CommandResult::new(preview, 0))
             } else {
-                run_prepared(prepared, &reference).await
+                run_prepared(prepared, &reference, continuous).await
             }
         }
     }
@@ -190,8 +207,21 @@ async fn comparison(
 async fn run_prepared(
     prepared: PreparedRun,
     reference: &jt808_host::ReferenceRuntime,
+    continuous: bool,
 ) -> Result<CommandResult> {
-    let execution = jt808_host::HostedBatchExecution::start(prepared, reference)?;
+    let execution = jt808_host::HostedBatchExecution::start_configured(
+        prepared,
+        reference,
+        jt808_scenario::BatchOptions {
+            deadline_policy: if continuous {
+                jt808_scenario::DeadlinePolicy::Continuous
+            } else {
+                jt808_scenario::DeadlinePolicy::Finite
+            },
+            reconnect_limit: continuous.then_some(jt808_client::ReconnectLimit::Continuous),
+            ..Default::default()
+        },
+    )?;
     let control = execution.control();
     let report = tokio::select! {
         result = execution.finished()=>result?,

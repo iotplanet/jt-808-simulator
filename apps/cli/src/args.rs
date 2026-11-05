@@ -76,6 +76,9 @@ pub enum ScenarioCommand {
 }
 #[derive(Args)]
 pub struct TargetArgs {
+    /// Keep the terminal running until explicitly stopped (Ctrl-C).
+    #[arg(long, conflicts_with = "duration")]
+    pub continuous: bool,
     #[arg(long, value_parser = parse_phone)]
     pub phone: PhoneNumber,
     #[arg(long)]
@@ -113,6 +116,9 @@ pub struct CompareArgs {
 }
 #[derive(Args)]
 pub struct LoadArgs {
+    /// Keep all terminals running until explicitly stopped (Ctrl-C).
+    #[arg(long, conflicts_with = "duration")]
+    pub continuous: bool,
     #[arg(long)]
     pub profile: Option<PathBuf>,
     /// Repeat version=2011|2013|2019,range=start-end,count=N[,name=...][,scenario=...][,transport=tcp|udp][,host=...][,port=...].

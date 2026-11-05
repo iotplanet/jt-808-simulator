@@ -19,6 +19,8 @@ pub enum ErrorCategory {
     Reassembly,
     Capacity,
     Conflict,
+    Authentication,
+    NotFound,
     Network,
     Timeout,
     BusinessFailure,

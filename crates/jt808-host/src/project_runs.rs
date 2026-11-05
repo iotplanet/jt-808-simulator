@@ -1,0 +1,1836 @@
+//! Durable project control. A bounded actor owns acceptance and reservations;
+//! HTTP/IPC request cancellation only detaches the caller's reply.
+use crate::{
+    AuthenticatedUser, HealthState, HostLimits, HostedBatchExecution, ProjectConfig,
+    ProjectFailurePolicy, ProjectRunSummary, ProjectService, ReconnectPolicy, ReferenceRuntime,
+    RunDurationPolicy, RunGroupMember, RunGroupSummary, RunHealth, TimelineEntry,
+    project_observation::Recent,
+    projects::{details, not_found, run_summary, summary},
+    registry::TaskObservation,
+    storage::{identity, invalid, io_error, timestamp},
+};
+use jt808_client::ReconnectLimit;
+use jt808_protocol::{ErrorCategory, Result, SimulatorError};
+use jt808_scenario::{
+    BatchOptions, DeadlinePolicy, PreparedRun, RunOutcome, RunPreview, RunReport,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+use tokio::sync::{mpsc, oneshot};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectSelection {
+    pub project_id: String,
+    pub revision: u32,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StartProjectsRequest {
+    #[serde(default = "initial_control_epoch")]
+    pub control_epoch: String,
+    pub request_id: String,
+    pub projects: Vec<ProjectSelection>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StopProjectsRequest {
+    #[serde(default = "initial_control_epoch")]
+    pub control_epoch: String,
+    pub request_id: String,
+    pub project_ids: Vec<String>,
+}
+fn initial_control_epoch() -> String {
+    "0".into()
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRunMonitor {
+    pub run: ProjectRunSummary,
+    pub snapshot: Value,
+    pub retained_events: usize,
+    pub observation: crate::ProjectObservationStatus,
+}
+#[derive(Clone)]
+pub struct ProjectRunService {
+    projects: ProjectService,
+    commands: mpsc::Sender<Command>,
+    active: Arc<Mutex<BTreeMap<String, ActiveRun>>>,
+    limits: HostLimits,
+    execution_location: String,
+    maintenance_health: crate::retention::MaintenanceHealth,
+    #[cfg(test)]
+    report_gate: Arc<Mutex<Option<Arc<TestGate>>>>,
+    #[cfg(test)]
+    finalized_gate: Arc<Mutex<Option<Arc<TestGate>>>>,
+    #[cfg(test)]
+    observation_gate: Arc<Mutex<Option<Arc<TestGate>>>>,
+    #[cfg(test)]
+    report_fault: Arc<std::sync::atomic::AtomicU8>,
+}
+#[derive(Clone)]
+struct ActiveRun {
+    owner: String,
+    project: String,
+    execution: HostedBatchExecution,
+    observation: Arc<TaskObservation>,
+    recent: Arc<Mutex<Recent>>,
+    drops: Arc<AtomicU64>,
+    journal: crate::packet_journal::PacketJournal,
+    retention: crate::RetentionPolicy,
+    reservations: BTreeSet<(String, String)>,
+    terminals: u64,
+    failure_policy: ProjectFailurePolicy,
+    policy_stopped: Arc<AtomicBool>,
+    persistence_error: Arc<Mutex<Option<String>>>,
+    #[cfg(feature = "xtream")]
+    reference: ReferenceRuntime,
+    #[cfg(feature = "xtream")]
+    reference_observations: Arc<Mutex<BTreeMap<String, crate::ObservationHandle>>>,
+}
+#[cfg(test)]
+struct TestGate {
+    entered: tokio::sync::Semaphore,
+    release: tokio::sync::Semaphore,
+}
+#[cfg(test)]
+impl Default for TestGate {
+    fn default() -> Self {
+        Self {
+            entered: tokio::sync::Semaphore::new(0),
+            release: tokio::sync::Semaphore::new(0),
+        }
+    }
+}
+#[cfg(test)]
+impl TestGate {
+    async fn wait(&self) {
+        self.entered.add_permits(1);
+        self.release.acquire().await.expect("test gate").forget();
+    }
+}
+enum Command {
+    Start(
+        AuthenticatedUser,
+        StartProjectsRequest,
+        oneshot::Sender<Result<RunGroupSummary>>,
+    ),
+    Stop(
+        AuthenticatedUser,
+        StopProjectsRequest,
+        oneshot::Sender<Result<RunGroupSummary>>,
+    ),
+    Finished(String, Result<Arc<RunReport>>),
+    Shutdown(oneshot::Sender<Result<()>>),
+}
+struct Coordinator {
+    service: ProjectRunService,
+    limits: HostLimits,
+    pending: BTreeMap<String, Result<Arc<RunReport>>>,
+    finalizing: tokio::task::JoinSet<(String, Result<()>)>,
+    in_flight: BTreeMap<String, tokio::task::Id>,
+    checkpoint_version: u64,
+    lease: Option<crate::database::ProjectRuntimeLease>,
+    maintenance: Option<crate::retention::Maintenance>,
+}
+#[derive(Serialize, Deserialize)]
+struct AcceptedControl {
+    input: Value,
+    group: RunGroupSummary,
+}
+struct PreparedProject {
+    selected: ProjectSelection,
+    config: ProjectConfig,
+    prepared: PreparedRun,
+    reservations: BTreeSet<(String, String)>,
+    run_id: String,
+    deadline: Option<String>,
+    reference: ReferenceRuntime,
+}
+
+impl ProjectRunService {
+    pub async fn open(projects: ProjectService, limits: HostLimits) -> Result<Self> {
+        Self::open_at(projects, limits, "project-host".into()).await
+    }
+    pub(crate) async fn open_at(
+        projects: ProjectService,
+        limits: HostLimits,
+        execution_location: String,
+    ) -> Result<Self> {
+        if limits.active_tasks == 0
+            || limits.terminals == 0
+            || limits.event_queue == 0
+            || limits.event_retention == 0
+            || limits.event_bytes == 0
+            || limits.event_max_age.is_zero()
+            || limits.storage_bytes == 0
+            || limits.history_max_age.is_zero()
+            || limits.maintenance_interval.is_zero()
+            || limits.upload_bytes == 0
+        {
+            return Err(invalid("host capacities must be positive", "limits"));
+        }
+        let lease = projects.database.claim_project_runtime()?;
+        let (commands, receiver) = mpsc::channel(64);
+        let service = Self {
+            projects,
+            commands,
+            active: Default::default(),
+            limits: limits.clone(),
+            execution_location,
+            maintenance_health: Default::default(),
+            #[cfg(test)]
+            report_gate: Default::default(),
+            #[cfg(test)]
+            finalized_gate: Default::default(),
+            #[cfg(test)]
+            observation_gate: Default::default(),
+            #[cfg(test)]
+            report_fault: Default::default(),
+        };
+        let mut coordinator = Coordinator {
+            service: service.clone(),
+            limits,
+            pending: BTreeMap::new(),
+            finalizing: tokio::task::JoinSet::new(),
+            in_flight: BTreeMap::new(),
+            checkpoint_version: 0,
+            lease: Some(lease),
+            maintenance: None,
+        };
+        let (ready, waiting) = oneshot::channel();
+        tokio::runtime::Handle::try_current()
+            .map_err(io_error)?
+            .spawn(async move {
+                let result = coordinator.recover_on_open().await;
+                if result.is_err() {
+                    // A later recovery candidate may fail after earlier runs
+                    // launched. Join those endpoints before releasing the lease.
+                    coordinator.close_executions().await;
+                    while let Some(done) = coordinator.finalizing.join_next().await {
+                        coordinator.persisted(done);
+                    }
+                    coordinator.lease.take();
+                    let _ = ready.send(result);
+                } else {
+                    coordinator.maintenance = Some(crate::retention::Maintenance::start(
+                        coordinator.service.projects.database.clone(),
+                        coordinator.limits.clone(),
+                        coordinator.service.maintenance_health.clone(),
+                    ));
+                    let _ = ready.send(result);
+                    coordinator.run(receiver).await;
+                }
+            });
+        waiting.await.map_err(io_error)??;
+        Ok(service)
+    }
+    pub async fn start(
+        &self,
+        user: &AuthenticatedUser,
+        request: StartProjectsRequest,
+    ) -> Result<RunGroupSummary> {
+        validate_ids(
+            &request.request_id,
+            request.projects.iter().map(|p| p.project_id.as_str()),
+        )?;
+        let (reply, waiting) = oneshot::channel();
+        self.commands
+            .send(Command::Start(user.clone(), request, reply))
+            .await
+            .map_err(io_error)?;
+        waiting.await.map_err(io_error)?
+    }
+    pub async fn stop(
+        &self,
+        user: &AuthenticatedUser,
+        request: StopProjectsRequest,
+    ) -> Result<RunGroupSummary> {
+        validate_ids(
+            &request.request_id,
+            request.project_ids.iter().map(String::as_str),
+        )?;
+        let (reply, waiting) = oneshot::channel();
+        self.commands
+            .send(Command::Stop(user.clone(), request, reply))
+            .await
+            .map_err(io_error)?;
+        waiting.await.map_err(io_error)?
+    }
+    pub async fn preview(
+        &self,
+        user: &AuthenticatedUser,
+        selections: Vec<ProjectSelection>,
+    ) -> Result<Vec<RunPreview>> {
+        validate_ids("preview", selections.iter().map(|p| p.project_id.as_str()))?;
+        let mut reservations = BTreeMap::new();
+        let mut output = Vec::new();
+        for selected in selections {
+            let config = self
+                .projects
+                .get(user, selected.project_id.clone(), Some(selected.revision))
+                .await?
+                .revision
+                .config;
+            let prepared = self.projects.prepare(&config)?;
+            for reservation in plan_reservations(&prepared) {
+                if let Some(previous) =
+                    reservations.insert(reservation.clone(), selected.project_id.clone())
+                {
+                    return Err(internal_overlap(
+                        &reservation,
+                        &previous,
+                        &selected.project_id,
+                    ));
+                }
+            }
+            output.push(prepared.preview());
+        }
+        Ok(output)
+    }
+    pub async fn get(&self, user: &AuthenticatedUser, run_id: String) -> Result<ProjectRunSummary> {
+        let mut summary = self.stored_summary(user, run_id).await?;
+        let active = self
+            .active
+            .lock()
+            .expect("active runs")
+            .get(&summary.id)
+            .cloned();
+        if let Some(active) = active {
+            summary.health = active.health(&active.snapshot(), &self.projects.database.health());
+        }
+        Ok(summary)
+    }
+    async fn stored_summary(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+    ) -> Result<ProjectRunSummary> {
+        let user = user.clone();
+        self.projects
+            .database
+            .call(move |c| {
+                user.validate_on(c)?;
+                run_summary(c, user.id(), &run_id)
+            })
+            .await
+    }
+    pub async fn frozen(&self, user: &AuthenticatedUser, run_id: String) -> Result<ProjectConfig> {
+        let user = user.clone();
+        self.projects
+            .database
+            .call(move |c| {
+                user.validate_on(c)?;
+                let text: String = c
+                    .query_row(
+                        "SELECT frozen_json FROM runs WHERE user_id=?1 AND id=?2",
+                        params![user.id(), run_id],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(io_error)?
+                    .ok_or_else(not_found)?;
+                serde_json::from_str(&text).map_err(io_error)
+            })
+            .await
+    }
+    pub async fn history(
+        &self,
+        user: &AuthenticatedUser,
+        project_id: String,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<ProjectRunSummary>> {
+        page_limit(limit)?;
+        let user = user.clone();
+        self.projects.database.call(move |c| {
+            user.validate_on(c)?;
+            summary(c,user.id(),&project_id)?;
+            let mut statement = c.prepare("SELECT id FROM runs WHERE user_id=?1 AND project_id=?2 ORDER BY created_at DESC,id DESC LIMIT ?3 OFFSET ?4").map_err(io_error)?;
+            let ids = statement.query_map(params![user.id(),project_id,limit,offset],|r|r.get::<_,String>(0)).map_err(io_error)?.collect::<std::result::Result<Vec<_>,_>>().map_err(io_error)?;
+            ids.into_iter().map(|id|run_summary(c,user.id(),&id)).collect()
+        }).await
+    }
+    pub async fn group(
+        &self,
+        user: &AuthenticatedUser,
+        group_id: String,
+    ) -> Result<RunGroupSummary> {
+        let user = user.clone();
+        self.projects
+            .database
+            .call(move |c| {
+                user.validate_on(c)?;
+                group_on(c, user.id(), &group_id)
+            })
+            .await
+    }
+    pub async fn request_result(
+        &self,
+        user: &AuthenticatedUser,
+        request_id: String,
+    ) -> Result<RunGroupSummary> {
+        let user = user.clone();
+        self.projects.database.call(move |c| {
+            user.validate_on(c)?;
+            let text: String = c.query_row("SELECT result_json FROM control_requests WHERE user_id=?1 AND request_id=?2",params![user.id(),request_id],|r|r.get(0)).optional().map_err(io_error)?.ok_or_else(not_found)?;
+            Ok(serde_json::from_str::<AcceptedControl>(&text).map_err(io_error)?.group)
+        }).await
+    }
+    pub async fn monitor(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+    ) -> Result<ProjectRunMonitor> {
+        let mut run = self.stored_summary(user, run_id.clone()).await?;
+        let active = self
+            .active
+            .lock()
+            .expect("active runs")
+            .get(&run_id)
+            .cloned();
+        let is_active = active.is_some();
+        let mut snapshot = if let Some(active) = active {
+            let snapshot = active.snapshot();
+            run.health = active.health(&snapshot, &self.projects.database.health());
+            snapshot
+        } else {
+            let owner = user.id().to_owned();
+            let snapshot = self
+                .projects
+                .database
+                .call(move |c| {
+                    c.query_row(
+                        "SELECT checkpoint_json FROM runs WHERE user_id=?1 AND id=?2",
+                        params![owner, run_id],
+                        |r| r.get::<_, Option<String>>(0),
+                    )
+                    .map_err(io_error)?
+                    .map(|t| serde_json::from_str(&t).map_err(io_error))
+                    .transpose()
+                })
+                .await?
+                .unwrap_or(Value::Null);
+            snapshot
+        };
+        let mut observation: crate::ProjectObservationStatus = snapshot
+            .get("observation")
+            .map(|s| serde_json::from_value(s.clone()).map_err(io_error))
+            .transpose()?
+            .unwrap_or_default();
+        if !is_active {
+            observation.retained_events = 0;
+            observation.retained_bytes = 0;
+            observation.oldest_at = None;
+            observation.newest_at = None;
+            if snapshot.is_object() {
+                snapshot["observation"] = json!(observation);
+            }
+        }
+        Ok(ProjectRunMonitor {
+            run,
+            snapshot,
+            retained_events: observation.retained_events,
+            observation,
+        })
+    }
+    /// Recent metadata is bounded and full payload is only returned by event().
+    pub async fn events(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        terminal: Option<String>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<TimelineEntry>> {
+        page_limit(limit)?;
+        self.get(user, run_id.clone()).await?;
+        let active = self
+            .active
+            .lock()
+            .expect("active runs")
+            .get(&run_id)
+            .cloned();
+        Ok(active
+            .map(|a| {
+                let mut recent = a.recent.lock().expect("recent events");
+                recent.prune();
+                recent
+                    .events
+                    .iter()
+                    .rev()
+                    .filter(|e| {
+                        terminal
+                            .as_ref()
+                            .is_none_or(|t| e.terminal_id.as_ref() == Some(t))
+                    })
+                    .skip(offset as usize)
+                    .take(limit as usize)
+                    .map(|e| {
+                        let mut e = e.clone();
+                        e.detail = Value::Null;
+                        e
+                    })
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+    pub async fn event(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        event_id: String,
+    ) -> Result<TimelineEntry> {
+        self.get(user, run_id.clone()).await?;
+        let active = self
+            .active
+            .lock()
+            .expect("active runs")
+            .get(&run_id)
+            .cloned()
+            .ok_or_else(not_found)?;
+        let mut recent = active.recent.lock().expect("recent events");
+        recent.prune();
+        let found = recent.events.iter().find(|e| e.id == event_id).cloned();
+        found.ok_or_else(not_found)
+    }
+    pub async fn report(&self, user: &AuthenticatedUser, run_id: String) -> Result<Value> {
+        self.get(user, run_id.clone()).await?;
+        let owner = user.id().to_owned();
+        let selected = run_id.clone();
+        let (relative, checksum,size): (String,String,u64) = self.projects.database.call(move |c| {
+            c.query_row("SELECT relative_path,checksum,size_bytes FROM artifact_indices WHERE user_id=?1 AND run_id=?2 AND kind='report'",params![owner,selected],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(io_error)?.ok_or_else(not_found)
+        }).await?;
+        crate::report_artifacts::read(
+            self.projects.database.root().to_owned(),
+            run_id,
+            relative,
+            size,
+            checksum,
+        )
+        .await
+    }
+    pub async fn packets(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        query: crate::PacketQuery,
+    ) -> Result<crate::PacketPage> {
+        crate::packet_journal::page(&self.projects.database, user, run_id, query).await
+    }
+    pub async fn packet(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        event_id: String,
+    ) -> Result<crate::PacketBody> {
+        crate::packet_journal::body(&self.projects.database, user, run_id, event_id).await
+    }
+    pub async fn anomalies(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        query: crate::PacketQuery,
+    ) -> Result<crate::AnomalyPage> {
+        crate::anomalies::page(&self.projects.database, user, run_id, query).await
+    }
+    pub async fn anomaly(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        id: String,
+    ) -> Result<crate::AnomalyBody> {
+        crate::anomalies::body(&self.projects.database, user, run_id, id).await
+    }
+    pub async fn metrics(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        query: crate::PacketQuery,
+    ) -> Result<crate::MetricHistory> {
+        crate::metric_history::query(&self.projects.database, user, run_id, query).await
+    }
+    pub async fn retention(
+        &self,
+        user: &AuthenticatedUser,
+        project_id: String,
+    ) -> Result<crate::RetentionStatus> {
+        crate::retention::status(
+            &self.projects.database,
+            user,
+            project_id,
+            &self.limits,
+            &self.maintenance_health,
+        )
+        .await
+    }
+    pub async fn send(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        terminal_id: String,
+        body: Option<jt808_protocol::MessageBody>,
+        raw: Option<jt808_protocol::HexBytes>,
+    ) -> Result<Value> {
+        self.get(user, run_id.clone()).await?;
+        if body.is_some() == raw.is_some() {
+            return Err(invalid("provide exactly one of body or rawHex", "body"));
+        }
+        let run = self
+            .active
+            .lock()
+            .expect("active runs")
+            .get(&run_id)
+            .cloned()
+            .ok_or_else(not_found)?;
+        let control = run.observation.terminal_control(&terminal_id)?;
+        if let Some(body) = body {
+            let request = control.send(body).await?;
+            let id = request.id.clone();
+            tokio::spawn(async move {
+                let _ = request.wait().await;
+            });
+            Ok(json!({"requestId":id}))
+        } else {
+            control.send_raw(raw.expect("raw selected")).await?;
+            Ok(json!({"requestId":format!("raw-{}",identity())}))
+        }
+    }
+    pub async fn advance(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        terminal_id: String,
+        path: String,
+    ) -> Result<()> {
+        self.get(user, run_id.clone()).await?;
+        let run = self
+            .active
+            .lock()
+            .expect("active runs")
+            .get(&run_id)
+            .cloned()
+            .ok_or_else(not_found)?;
+        run.observation.advance(&terminal_id, &path)
+    }
+    pub async fn scenario_page(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        terminal_id: String,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Value> {
+        self.get(user, run_id.clone()).await?;
+        page_limit(limit)?;
+        let active = self
+            .active
+            .lock()
+            .expect("active runs")
+            .get(&run_id)
+            .cloned();
+        if let Some(active) = active {
+            return active
+                .observation
+                .scenario_page(&terminal_id, offset as usize, limit as usize);
+        }
+        let monitor = self.monitor(user, run_id).await?;
+        let scene = monitor
+            .snapshot
+            .get("scenarios")
+            .and_then(|s| s.get(&terminal_id))
+            .ok_or_else(not_found)?;
+        let steps = scene.get("steps").and_then(Value::as_array);
+        let page: Vec<_> = steps
+            .into_iter()
+            .flatten()
+            .skip(offset as usize)
+            .take(limit as usize)
+            .cloned()
+            .collect();
+        let mut progress = scene.clone();
+        if let Some(object) = progress.as_object_mut() {
+            object.remove("steps");
+            object.remove("requests");
+        }
+        Ok(
+            json!({"progress":progress,"steps":page,"total":steps.map_or(0,Vec::len),"offset":offset,"dropped":scene.get("droppedSteps").unwrap_or(&Value::Null),"historyGap":true}),
+        )
+    }
+    pub async fn reference_sessions(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        terminal_id: String,
+        page: u32,
+        limit: u32,
+    ) -> Result<Value> {
+        self.get(user, run_id.clone()).await?;
+        page_limit(limit)?;
+        #[cfg(feature = "xtream")]
+        {
+            let run = self
+                .active
+                .lock()
+                .expect("active runs")
+                .get(&run_id)
+                .cloned()
+                .ok_or_else(not_found)?;
+            let terminal = run.observation.terminal_control(&terminal_id)?.snapshot();
+            run.reference
+                .sessions(
+                    &crate::ObservationTarget {
+                        terminal_id: terminal.id,
+                        phone: terminal.phone_number,
+                        version: terminal.version,
+                    },
+                    page,
+                    limit,
+                )
+                .await
+        }
+        #[cfg(not(feature = "xtream"))]
+        {
+            let _ = (terminal_id, page);
+            Err(SimulatorError::new(
+                ErrorCategory::UnsupportedMessage,
+                "xtream integration is not included in this build",
+            ))
+        }
+    }
+    pub async fn reference_observe(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        terminal_id: String,
+        enabled: bool,
+    ) -> Result<Value> {
+        self.get(user, run_id.clone()).await?;
+        #[cfg(feature = "xtream")]
+        {
+            // A single short lock covers count and insertion across all users.
+            let active = self.active.lock().expect("active runs");
+            let total = active
+                .values()
+                .map(|r| {
+                    r.reference_observations
+                        .lock()
+                        .expect("reference observations")
+                        .len()
+                })
+                .sum::<usize>();
+            let run = active.get(&run_id).ok_or_else(not_found)?;
+            let mut observations = run
+                .reference_observations
+                .lock()
+                .expect("reference observations");
+            if enabled && !observations.contains_key(&terminal_id) {
+                if total >= 32 || observations.len() >= run.reference.observation_limit() {
+                    return Err(SimulatorError::new(
+                        ErrorCategory::Capacity,
+                        "reference observation capacity exceeded",
+                    ));
+                }
+                let terminal = run.observation.terminal_control(&terminal_id)?.snapshot();
+                let target = crate::ObservationTarget {
+                    terminal_id: terminal.id,
+                    phone: terminal.phone_number,
+                    version: terminal.version,
+                };
+                let handle = run.reference.observe(
+                    target,
+                    crate::ObservationOptions {
+                        retention: 64,
+                        max_event_bytes: 32 * 1024,
+                        ..Default::default()
+                    },
+                )?;
+                observations.insert(terminal_id, handle);
+            } else if !enabled && let Some(observation) = observations.remove(&terminal_id) {
+                observation.stop();
+            }
+            Ok(json!(
+                observations
+                    .iter()
+                    .map(|(id, h)| (id.clone(), h.snapshot()))
+                    .collect::<BTreeMap<_, _>>()
+            ))
+        }
+        #[cfg(not(feature = "xtream"))]
+        {
+            let _ = (terminal_id, enabled);
+            Err(SimulatorError::new(
+                ErrorCategory::UnsupportedMessage,
+                "xtream integration is not included in this build",
+            ))
+        }
+    }
+    /// Call before closing the database. Logout and view teardown never call it.
+    pub async fn shutdown(&self) -> Result<()> {
+        let (reply, waiting) = oneshot::channel();
+        self.commands
+            .send(Command::Shutdown(reply))
+            .await
+            .map_err(io_error)?;
+        waiting.await.map_err(io_error)?
+    }
+}
+
+impl Coordinator {
+    async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
+        let mut tick = tokio::time::interval(Duration::from_millis(250));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                biased;
+                command=commands.recv()=>match command {
+                    Some(Command::Start(user,request,reply))=> { let _=reply.send(self.start(user,request).await); },
+                    Some(Command::Stop(user,request,reply))=> { let _=reply.send(self.stop(user,request).await); },
+                    Some(Command::Finished(id,result))=> {
+                        if self.service.active.lock().expect("active runs").contains_key(&id) {
+                            self.pending.insert(id.clone(),result);self.finish(&id,false);
+                        }
+                    },
+                    Some(Command::Shutdown(reply))=> {
+                        self.close_executions().await;
+                        while !self.finalizing.is_empty() {
+                            tokio::select! {
+                                done=self.finalizing.join_next()=> {if let Some(done)=done {self.persisted(done);}},
+                                Some(command)=commands.recv()=>reject_closing(command),
+                            }
+                        }
+                        let result=if self.pending.is_empty() { Ok(()) } else { Err(io_error("some final results could not be persisted; shutdown retains interrupted run records")) };
+                        commands.close();
+                        while let Ok(command)=commands.try_recv() {reject_closing(command);}
+                        self.service.active.lock().expect("active runs").clear();
+                        if let Some(maintenance)=self.maintenance.take() {maintenance.close().await;}
+                        self.lease.take();
+                        let _=reply.send(result);
+                        break;
+                    },
+                    None=>break,
+                },
+                Some(done)=self.finalizing.join_next(),if !self.finalizing.is_empty()=>self.persisted(done),
+                _=tick.tick()=>self.refresh().await,
+            }
+        }
+    }
+    async fn close_executions(&mut self) {
+        let runs = self.service.active.lock().expect("active runs").clone();
+        for active in runs.values() {
+            active.execution.control().interrupt();
+        }
+        for (id, active) in runs {
+            let result = active.execution.finished().await;
+            self.pending.entry(id.clone()).or_insert(result);
+            self.finish(&id, true);
+        }
+    }
+    fn persisted(
+        &mut self,
+        done: std::result::Result<(String, Result<()>), tokio::task::JoinError>,
+    ) {
+        match done {
+            Ok((id, result)) => {
+                self.in_flight.remove(&id);
+                match result {
+                    Ok(()) => {
+                        self.pending.remove(&id);
+                        self.service.active.lock().expect("active runs").remove(&id);
+                    }
+                    Err(error) => {
+                        if let Some(run) = self.service.active.lock().expect("active runs").get(&id)
+                        {
+                            *run.persistence_error.lock().expect("persistence health") =
+                                Some(error.to_string());
+                        }
+                    }
+                }
+            }
+            Err(error) => {
+                // Unexpected worker panic leaves bounded pending results for a
+                // later retry. Never release reservations on failed persistence.
+                let id = self
+                    .in_flight
+                    .iter()
+                    .find(|(_, task)| **task == error.id())
+                    .map(|(id, _)| id.clone());
+                if let Some(id) = id {
+                    self.in_flight.remove(&id);
+                    if let Some(run) = self.service.active.lock().expect("active runs").get(&id) {
+                        *run.persistence_error.lock().expect("persistence health") =
+                            Some(error.to_string());
+                    }
+                }
+            }
+        }
+    }
+    async fn start(
+        &mut self,
+        user: AuthenticatedUser,
+        request: StartProjectsRequest,
+    ) -> Result<RunGroupSummary> {
+        let input = serde_json::to_value(&request).map_err(io_error)?;
+        if let Some(group) = self
+            .previous(&user, &request.request_id, "start", &input)
+            .await?
+        {
+            return Ok(group);
+        }
+        self.release_persisted().await?;
+        let mut prepared_projects = Vec::new();
+        let mut combined = BTreeMap::new();
+        for selected in &request.projects {
+            let project = self
+                .service
+                .projects
+                .get(&user, selected.project_id.clone(), Some(selected.revision))
+                .await?;
+            if project.summary.active_run.is_some() {
+                return Err(conflict("project already has an active run"));
+            }
+            let config = project.revision.config;
+            if project.summary.auto_run_on_host_start {
+                self.service.projects.recovery_config(&config)?;
+            }
+            let prepared = self.service.projects.prepare(&config)?;
+            let reservations = plan_reservations(&prepared);
+            for reservation in &reservations {
+                if let Some(previous) =
+                    combined.insert(reservation.clone(), selected.project_id.clone())
+                {
+                    return Err(internal_overlap(
+                        reservation,
+                        &previous,
+                        &selected.project_id,
+                    ));
+                }
+            }
+            let deadline = match &config.execution.duration {
+                RunDurationPolicy::Continuous {} => None,
+                RunDurationPolicy::Finite { duration } => Some(
+                    chrono::Utc::now()
+                        .checked_add_signed(
+                            chrono::Duration::from_std(duration.as_duration()).map_err(io_error)?,
+                        )
+                        .ok_or_else(|| {
+                            invalid("deadline exceeds supported calendar", "execution.duration")
+                        })?
+                        .to_rfc3339(),
+                ),
+            };
+            let reference = ReferenceRuntime::new(
+                config.reference.clone().unwrap_or_default(),
+                None,
+                &self.service.execution_location,
+            )?;
+            prepared_projects.push(PreparedProject {
+                selected: selected.clone(),
+                config,
+                prepared,
+                reservations,
+                run_id: identity(),
+                deadline,
+                reference,
+            });
+        }
+        self.check_capacity(&prepared_projects)?;
+        let group = RunGroupSummary {
+            id: identity(),
+            request_id: request.request_id.clone(),
+            created_at: timestamp(),
+            members: prepared_projects
+                .iter()
+                .map(|p| RunGroupMember {
+                    project_id: p.selected.project_id.clone(),
+                    run_id: Some(p.run_id.clone()),
+                    error: None,
+                })
+                .collect(),
+        };
+        let frozen: Vec<_> = prepared_projects
+            .iter()
+            .map(|p| {
+                (
+                    p.selected.clone(),
+                    p.run_id.clone(),
+                    p.config.clone(),
+                    p.deadline.clone(),
+                    self.service.projects.recovery_config(&p.config).is_ok(),
+                )
+            })
+            .collect();
+        let committed = group.clone();
+        let accepted_input = input.clone();
+        let owner = user.clone();
+        self.service
+            .projects
+            .database
+            .transaction(move |tx| {
+                owner.validate_on(tx)?;
+                crate::retention::check_epoch(
+                    tx,
+                    owner.id(),
+                    accepted_input["controlEpoch"].as_str().unwrap_or("0"),
+                )?;
+                // Reads again in the acceptance transaction: concurrent deletes or
+                // edits cannot substitute a different revision after preflight.
+                for (selected, id, config, deadline, recovery_ready) in &frozen {
+                    let project = details(
+                        tx,
+                        owner.id(),
+                        &selected.project_id,
+                        Some(selected.revision),
+                    )?;
+                    if project.summary.active_run.is_some() {
+                        return Err(conflict("project already has an active run"));
+                    }
+                    if project.summary.auto_run_on_host_start && !recovery_ready {
+                        return Err(invalid(
+                            "accepted revision needs a valid recovery entry",
+                            "execution.recovery",
+                        ));
+                    }
+                    persist_accepted_run(
+                        tx,
+                        owner.id(),
+                        selected,
+                        id,
+                        config,
+                        deadline.as_deref(),
+                        &committed,
+                        None,
+                    )?;
+                }
+                save_group(tx, owner.id(), &committed)?;
+                save_control(
+                    tx,
+                    owner.id(),
+                    "start",
+                    accepted_input,
+                    &committed,
+                    &json!(frozen),
+                )
+            })
+            .await?;
+        // The actor keeps running even if the original HTTP/IPC waiter dropped.
+        for project in prepared_projects {
+            self.launch(user.id(), project).await;
+        }
+        Ok(group)
+    }
+    async fn launch(&mut self, owner: &str, project: PreparedProject) {
+        let (events, mut receiver) = mpsc::channel::<TimelineEntry>(self.limits.event_queue);
+        let drops = Arc::new(AtomicU64::new(0));
+        let journal = crate::packet_journal::PacketJournal::open(
+            self.service.projects.database.clone(),
+            owner.into(),
+            project.selected.project_id.clone(),
+            project.run_id.clone(),
+            project.config.retention.clone(),
+        );
+        let observation = Arc::new(TaskObservation::new(
+            project.run_id.clone(),
+            events,
+            drops.clone(),
+            journal.as_ref().ok().cloned(),
+        ));
+        let recent = Arc::new(Mutex::new(Recent::new(
+            &self.limits,
+            &project.config.retention,
+        )));
+        let retained = recent.clone();
+        #[cfg(test)]
+        let gate = self
+            .service
+            .observation_gate
+            .lock()
+            .expect("test gate")
+            .take();
+        tokio::spawn(async move {
+            #[cfg(test)]
+            if let Some(gate) = gate {
+                gate.wait().await;
+            }
+            while let Some(event) = receiver.recv().await {
+                retained.lock().expect("recent events").push(event);
+            }
+        });
+        let result = journal.as_ref().map_err(Clone::clone).and_then(|_| {
+            HostedBatchExecution::start_configured(
+                project.prepared,
+                &project.reference,
+                BatchOptions {
+                    operation_observer: Some(observation.clone()),
+                    scenario_observer: Some(observation.clone()),
+                    deadline_policy: match project.config.execution.duration {
+                        RunDurationPolicy::Finite { .. } => DeadlinePolicy::Finite,
+                        RunDurationPolicy::Continuous {} => DeadlinePolicy::Continuous,
+                    },
+                    reconnect_limit: Some(match project.config.execution.reconnect {
+                        ReconnectPolicy::Finite { attempts } => ReconnectLimit::Finite(attempts),
+                        ReconnectPolicy::Continuous {} => ReconnectLimit::Continuous,
+                    }),
+                    ..Default::default()
+                },
+            )
+        });
+        match result {
+            Ok(execution) => {
+                self.service.active.lock().expect("active runs").insert(
+                    project.run_id.clone(),
+                    ActiveRun {
+                        owner: owner.into(),
+                        project: project.selected.project_id,
+                        execution: execution.clone(),
+                        observation,
+                        recent,
+                        drops,
+                        journal: journal.expect("journal was opened before execution"),
+                        retention: project.config.retention,
+                        reservations: project.reservations,
+                        terminals: project
+                            .config
+                            .profile
+                            .groups
+                            .iter()
+                            .map(|g| u64::from(g.count))
+                            .sum(),
+                        failure_policy: project.config.execution.failure,
+                        policy_stopped: Arc::new(AtomicBool::new(false)),
+                        persistence_error: Default::default(),
+                        #[cfg(feature = "xtream")]
+                        reference: project.reference,
+                        #[cfg(feature = "xtream")]
+                        reference_observations: Default::default(),
+                    },
+                );
+                let sender = self.service.commands.clone();
+                let id = project.run_id;
+                tokio::spawn(async move {
+                    let result = execution.finished().await;
+                    let _ = sender.send(Command::Finished(id, result)).await;
+                });
+            }
+            Err(error) => {
+                let id = project.run_id;
+                let user = owner.to_owned();
+                let _=self.service.projects.database.transaction(move |tx| {
+                    let health=RunHealth { state:HealthState::Degraded,reasons:vec![error.to_string()],..Default::default() };
+                    tx.execute("UPDATE runs SET lifecycle='finished',outcome='failed',endpoints_released=1,health_json=?1,updated_at=?2 WHERE user_id=?3 AND id=?4",params![json!(health).to_string(),timestamp(),user,id]).map_err(io_error)?;
+                    tx.execute("UPDATE project_intents SET desired_state='stopped' WHERE user_id=?1 AND accepted_run_id=?2",params![user,id]).map_err(io_error)?;
+                    Ok(())
+                }).await;
+            }
+        }
+    }
+    fn check_capacity(&self, projects: &[PreparedProject]) -> Result<()> {
+        let active = self.service.active.lock().expect("active runs");
+        let used = active.values().map(|a| a.terminals).sum::<u64>();
+        let requested = projects
+            .iter()
+            .map(|p| p.prepared.plan.total_terminals)
+            .sum::<u64>();
+        if active.len() + projects.len() > self.limits.active_tasks
+            || used.saturating_add(requested) > self.limits.terminals
+        {
+            return Err(SimulatorError::new(
+                ErrorCategory::Capacity,
+                "host run or terminal capacity exceeded",
+            ));
+        }
+        for project in projects {
+            for reservation in &project.reservations {
+                if active
+                    .values()
+                    .any(|a| a.reservations.contains(reservation))
+                {
+                    return Err(occupied(reservation));
+                }
+            }
+        }
+        Ok(())
+    }
+    // The database may expose finished/endpoints_released before the finalizer's
+    // JoinSet notification is scheduled. A subsequent accepted start must not
+    // keep stale capacity/phone reservations just because that notification lost
+    // a scheduling race with the next control command. Failed persistence never
+    // sets these durable flags and therefore remains reserved.
+    async fn release_persisted(&mut self) -> Result<()> {
+        let ids = self
+            .service
+            .active
+            .lock()
+            .expect("active runs")
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let ids = serde_json::to_string(&ids).map_err(io_error)?;
+        let released = self.service.projects.database.call(move |c| {
+            let mut statement = c.prepare("SELECT id FROM runs WHERE id IN (SELECT value FROM json_each(?1)) AND lifecycle='finished' AND endpoints_released=1").map_err(io_error)?;
+            statement.query_map([ids],|row|row.get::<_,String>(0)).map_err(io_error)?.collect::<std::result::Result<Vec<_>,_>>().map_err(io_error)
+        }).await?;
+        let mut active = self.service.active.lock().expect("active runs");
+        for id in released {
+            active.remove(&id);
+            self.pending.remove(&id);
+        }
+        Ok(())
+    }
+    async fn previous(
+        &self,
+        user: &AuthenticatedUser,
+        request_id: &str,
+        operation: &str,
+        input: &Value,
+    ) -> Result<Option<RunGroupSummary>> {
+        let user = user.clone();
+        let request_id = request_id.to_owned();
+        let operation = operation.to_owned();
+        let input = input.clone();
+        self.service.projects.database.call(move |c| {
+            user.validate_on(c)?;
+            let row:Option<(String,String)>=c.query_row("SELECT operation,result_json FROM control_requests WHERE user_id=?1 AND request_id=?2",params![user.id(),request_id],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(io_error)?;
+            if row.is_none() {
+                let migrated:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM legacy_requests WHERE user_id=?1 AND request_id=?2)",params![user.id(),request_id],|r|r.get(0)).map_err(io_error)?;
+                if migrated {return Err(not_found());}
+                crate::retention::check_epoch(c,user.id(),input["controlEpoch"].as_str().unwrap_or("0"))?;
+            }
+            row.map(|(op,text)| {
+                let mut accepted:AcceptedControl=serde_json::from_str(&text).map_err(io_error)?;
+                // Early project databases used the initial epoch implicitly.
+                // Normalize for comparison without rewriting accepted history.
+                if accepted.input.get("controlEpoch").is_none() {accepted.input["controlEpoch"]=json!("0");}
+                if op!=operation || accepted.input!=input { return Err(conflict("requestId was accepted with different input")); }
+                Ok(accepted.group)
+            }).transpose()
+        }).await
+    }
+    async fn stop(
+        &mut self,
+        user: AuthenticatedUser,
+        request: StopProjectsRequest,
+    ) -> Result<RunGroupSummary> {
+        let input = serde_json::to_value(&request).map_err(io_error)?;
+        if let Some(group) = self
+            .previous(&user, &request.request_id, "stop", &input)
+            .await?
+        {
+            return Ok(group);
+        }
+        let result=self.service.projects.database.transaction(move |tx| {
+            user.validate_on(tx)?;
+            crate::retention::check_epoch(tx,user.id(),input["controlEpoch"].as_str().unwrap_or("0"))?;
+            let mut group=RunGroupSummary { id:identity(),request_id:request.request_id,created_at:timestamp(),members:Vec::new() };
+            for project_id in request.project_ids {
+                let project=summary(tx,user.id(),&project_id)?;
+                let run_id=project.active_run.map(|r|r.id);
+                tx.execute("UPDATE project_intents SET desired_state='stopped',control_generation=control_generation+1 WHERE user_id=?1 AND project_id=?2",params![user.id(),project_id]).map_err(io_error)?;
+                if let Some(id)=&run_id {
+                    tx.execute("UPDATE runs SET lifecycle='stopping',updated_at=?1 WHERE user_id=?2 AND id=?3 AND lifecycle!='finished'",params![timestamp(),user.id(),id]).map_err(io_error)?;
+                }
+                group.members.push(RunGroupMember { project_id,run_id,error:None });
+            }
+            save_group(tx,user.id(),&group)?;
+            save_control(tx,user.id(),"stop",input,&group,&json!(group.members))?;
+            Ok(group)
+        }).await?;
+        #[cfg(test)]
+        crate::process_crash_tests::pause("stopCommitted");
+        let active = self.service.active.lock().expect("active runs");
+        for member in &result.members {
+            if let Some(run) = member.run_id.as_ref().and_then(|id| active.get(id)) {
+                run.execution.control().cancel();
+            }
+        }
+        Ok(result)
+    }
+    async fn refresh(&mut self) {
+        self.checkpoint_version = self.checkpoint_version.saturating_add(1);
+        let active = self.service.active.lock().expect("active runs").clone();
+        for (id, run) in active {
+            // One consistent aggregation per tick. Health, failure policy,
+            // metrics and the checkpoint used to each rebuild this snapshot.
+            let snapshot = run.snapshot();
+            let health = run.health(&snapshot, &self.service.projects.database.health());
+            if run.failure_policy == ProjectFailurePolicy::StopProject
+                && ActiveRun::has_failure(&snapshot)
+            {
+                let owner = run.owner.clone();
+                let project = run.project.clone();
+                let result=self.service.projects.database.transaction(move |tx| {
+                    tx.execute("UPDATE project_intents SET desired_state='stopped',control_generation=control_generation+1 WHERE user_id=?1 AND project_id=?2 AND desired_state='running'",params![owner,project]).map_err(io_error)?;
+                    Ok(())
+                }).await;
+                if result.is_ok() {
+                    run.policy_stopped.store(true, Ordering::Release);
+                    run.execution.control().cancel();
+                }
+            }
+            let owner = run.owner.clone();
+            let run_id = id.clone();
+            let now = timestamp();
+            self.service.projects.database.observe(move |c| {
+                c.execute("UPDATE runs SET lifecycle=CASE WHEN lifecycle='accepted' THEN 'running' ELSE lifecycle END,health_json=?1,updated_at=?2 WHERE user_id=?3 AND id=?4 AND lifecycle!='finished'",params![json!(health).to_string(),now,owner,run_id]).map_err(io_error)?;
+                Ok(())
+            });
+            if self.checkpoint_version % 4 == 0 {
+                let counts = run.traffic(&snapshot);
+                let owner = run.owner.clone();
+                let project = run.project.clone();
+                let selected = id.clone();
+                let retention = run.retention.clone();
+                let version = self.checkpoint_version;
+                self.service.projects.database.observe(move |c| {
+                    crate::metric_history::sample(
+                        c,
+                        &owner,
+                        &project,
+                        &selected,
+                        chrono::Utc::now(),
+                        version,
+                        &retention,
+                        counts,
+                    )
+                });
+                self.service.projects.database.checkpoint(
+                    run.owner.clone(),
+                    id,
+                    self.checkpoint_version,
+                    snapshot,
+                );
+            }
+        }
+        let ids = self.pending.keys().cloned().collect::<Vec<_>>();
+        for id in ids {
+            self.finish(&id, false);
+        }
+    }
+    fn finish(&mut self, id: &str, host_shutdown: bool) {
+        if self.in_flight.contains_key(id) {
+            return;
+        }
+        let Some(result) = self.pending.get(id).cloned() else {
+            return;
+        };
+        let Some(run) = self
+            .service
+            .active
+            .lock()
+            .expect("active runs")
+            .get(id)
+            .cloned()
+        else {
+            self.pending.remove(id);
+            return;
+        };
+        let service = self.service.clone();
+        let id = id.to_owned();
+        let worker_id = id.clone();
+        let worker = self.finalizing.spawn(async move {
+            let result = persist_final_report(&service, &run, &id, result, host_shutdown).await;
+            #[cfg(test)]
+            if result.is_ok() {
+                let gate = service.finalized_gate.lock().expect("test gate").take();
+                if let Some(gate) = gate {
+                    gate.wait().await;
+                }
+            }
+            (id, result)
+        });
+        self.in_flight.insert(worker_id, worker.id());
+    }
+}
+
+fn reject_closing(command: Command) {
+    match command {
+        Command::Start(_, _, reply) | Command::Stop(_, _, reply) => {
+            let _ = reply.send(Err(io_error("project runtime is closing")));
+        }
+        Command::Shutdown(reply) => {
+            let _ = reply.send(Err(io_error("project runtime is closing")));
+        }
+        Command::Finished(..) => {}
+    }
+}
+async fn persist_final_report(
+    service: &ProjectRunService,
+    run: &ActiveRun,
+    id: &str,
+    result: Result<Arc<RunReport>>,
+    host_shutdown: bool,
+) -> Result<()> {
+    // Endpoint workers have finished; their synchronous observation callbacks
+    // cannot enqueue more records. Draining the writer never holds the actor.
+    if let Err(error) = run.journal.close().await {
+        *run.persistence_error.lock().expect("persistence health") = Some(error.to_string());
+    }
+    let snapshot = run.snapshot();
+    let counts = run.traffic(&snapshot);
+    let owner = run.owner.clone();
+    let project = run.project.clone();
+    let selected = id.to_owned();
+    let retention = run.retention.clone();
+    service
+        .projects
+        .database
+        .call(move |c| {
+            crate::metric_history::sample(
+                c,
+                &owner,
+                &project,
+                &selected,
+                chrono::Utc::now(),
+                i64::MAX as u64,
+                &retention,
+                counts,
+            )
+        })
+        .await?;
+    // An acknowledgment can be lost after the final transaction committed.
+    // Preserve the immutable artifact and its checksum on every later retry.
+    let owner = run.owner.clone();
+    let selected = id.to_owned();
+    let existing:Option<(String,String,u64)>=service.projects.database.call(move |c| {
+        c.query_row("SELECT relative_path,checksum,size_bytes FROM artifact_indices WHERE user_id=?1 AND run_id=?2 AND kind='report'",params![owner,selected],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(io_error)
+    }).await?;
+    if let Some((relative, checksum, size)) = existing {
+        crate::report_artifacts::read(
+            service.projects.database.root().to_owned(),
+            id.into(),
+            relative,
+            size,
+            checksum,
+        )
+        .await?;
+        return Ok(());
+    }
+    let mut health = run.health(&snapshot, &service.projects.database.health());
+    #[cfg(feature = "xtream")]
+    for handle in run
+        .reference_observations
+        .lock()
+        .expect("reference observations")
+        .values()
+    {
+        handle.stop();
+    }
+    let mut report = match result {
+        Ok(value) => value.as_ref().clone(),
+        Err(error) => {
+            health.state = HealthState::Degraded;
+            health.reasons.push(error.to_string());
+            let owner = run.owner.clone();
+            let failed_id = id.to_owned();
+            let (config, created) = service
+                .projects
+                .database
+                .call(move |c| {
+                    let (text, created): (String, String) = c
+                        .query_row(
+                            "SELECT frozen_json,created_at FROM runs WHERE user_id=?1 AND id=?2",
+                            params![owner, failed_id],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .map_err(io_error)?;
+                    Ok((
+                        serde_json::from_str::<ProjectConfig>(&text).map_err(io_error)?,
+                        created,
+                    ))
+                })
+                .await?;
+            let value = json!({"formatVersion":1,"runId":id,"startedAt":created,"endedAt":timestamp(),"outcome":"failed","effectiveConfig":config.profile,"groupPlan":[],"environment":{},"metrics":{},"terminals":[],"failures":[error],"droppedEvents":0,"droppedFailureSamples":0,"lastSavedAt":null,"historyGap":true});
+            serde_json::from_value(value).map_err(io_error)?
+        }
+    };
+    report.run_id = id.to_owned();
+    report.dropped_events = report
+        .dropped_events
+        .saturating_add(run.drops.load(Ordering::Relaxed))
+        .saturating_add(run.journal.health().dropped_events);
+    let persistence = run.journal.health();
+    report
+        .integrations
+        .insert("packetPersistence".into(), json!(persistence));
+    let observation = run
+        .recent
+        .lock()
+        .expect("recent events")
+        .status(run.drops.load(Ordering::Relaxed));
+    report.history_gap |= persistence.dropped_events > 0
+        || persistence.last_error.is_some()
+        || observation.queue_dropped_events > 0
+        || observation.evicted_events > 0
+        || observation.oversized_events > 0;
+    report.last_saved_at = Some(timestamp());
+    if run.policy_stopped.load(Ordering::Acquire) {
+        report.outcome = RunOutcome::Failed;
+    }
+    if report.outcome == RunOutcome::Failed {
+        health.state = HealthState::Degraded;
+        if !health.reasons.iter().any(|r| r == "run failed") {
+            health.reasons.push("run failed".into());
+        }
+    }
+    let content = serde_json::to_vec(&report).map_err(io_error)?;
+    #[cfg(test)]
+    let gate = service.report_gate.lock().expect("test gate").take();
+    #[cfg(test)]
+    if let Some(gate) = gate {
+        gate.wait().await;
+    }
+    #[cfg(test)]
+    let fault = service.report_fault.load(Ordering::Relaxed);
+    #[cfg(not(test))]
+    let fault = 0;
+    let published = crate::report_artifacts::publish(
+        service.projects.database.root().to_owned(),
+        id.into(),
+        content,
+        fault,
+    )
+    .await?;
+    let id = id.to_owned();
+    let owner = run.owner.clone();
+    let project = run.project.clone();
+    let snapshot = run.snapshot();
+    let now = timestamp();
+    let outcome = serde_json::to_value(report.outcome)
+        .expect("outcome")
+        .as_str()
+        .expect("outcome string")
+        .to_owned();
+    service.projects.database.transaction(move |tx| {
+            tx.execute("INSERT INTO artifact_indices(id,user_id,project_id,run_id,kind,relative_path,started_at,ended_at,size_bytes,checksum) VALUES (?1,?2,?3,?4,'report',?5,?6,?7,?8,?9)",params![format!("report-{id}"),owner,project,id,published.relative,report.started_at,report.ended_at,published.size,published.checksum]).map_err(io_error)?;
+            #[cfg(test)]
+            if fault==3 {return Err(io_error("injected report index transaction interruption"));}
+            tx.execute("UPDATE runs SET lifecycle='finished',outcome=?1,endpoints_released=1,health_json=?2,checkpoint_json=?3,updated_at=?4 WHERE user_id=?5 AND id=?6",params![outcome,json!(health).to_string(),snapshot.to_string(),now,owner,id]).map_err(io_error)?;
+            if !host_shutdown || report.outcome!=RunOutcome::Interrupted {
+                tx.execute("UPDATE project_intents SET desired_state='stopped' WHERE user_id=?1 AND project_id=?2 AND accepted_run_id=?3",params![owner,project,id]).map_err(io_error)?;
+            }
+            Ok(())
+        }).await
+}
+
+impl ActiveRun {
+    fn traffic(&self, snapshot: &Value) -> BTreeMap<String, Value> {
+        let mut counts = self.observation.traffic();
+        counts.insert(
+            "".into(),
+            snapshot
+                .pointer("/metrics/total/traffic")
+                .cloned()
+                .unwrap_or_else(|| json!({})),
+        );
+        counts
+    }
+    fn snapshot(&self) -> Value {
+        let mut snapshot = self
+            .observation
+            .snapshot(self.execution.control().snapshot(), false);
+        snapshot["observation"] = json!(
+            self.recent
+                .lock()
+                .expect("recent events")
+                .status(self.drops.load(Ordering::Relaxed))
+        );
+        snapshot["packetPersistence"] = json!(self.journal.health());
+        #[cfg(feature = "xtream")]
+        {
+            let mut snapshot = snapshot;
+            let observations = self
+                .reference_observations
+                .lock()
+                .expect("reference observations")
+                .iter()
+                .map(|(id, handle)| {
+                    let mut value = json!(handle.snapshot());
+                    value
+                        .as_object_mut()
+                        .expect("observation snapshot")
+                        .remove("events");
+                    (id.clone(), value)
+                })
+                .collect::<BTreeMap<_, _>>();
+            snapshot["referenceObservations"] = json!(observations);
+            snapshot
+        }
+        #[cfg(not(feature = "xtream"))]
+        snapshot
+    }
+    fn has_failure(snapshot: &Value) -> bool {
+        snapshot
+            .pointer("/batch/terminalCounts/failed")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            > 0
+            || snapshot
+                .get("terminals")
+                .and_then(Value::as_array)
+                .is_some_and(|states| {
+                    states
+                        .iter()
+                        .any(|s| s.get("state").and_then(Value::as_str) == Some("failed"))
+                })
+            || snapshot
+                .get("scenarios")
+                .and_then(Value::as_object)
+                .is_some_and(|scenes| {
+                    scenes
+                        .values()
+                        .any(|s| s.get("failedSteps").and_then(Value::as_u64).unwrap_or(0) > 0)
+                })
+    }
+    fn health(&self, snapshot: &Value, database: &crate::DatabaseHealth) -> RunHealth {
+        let mut reasons = BTreeSet::new();
+        if let Some(terminals) = snapshot.get("terminals").and_then(Value::as_array) {
+            for terminal in terminals {
+                if let Some(state) = terminal.get("state").and_then(Value::as_str)
+                    && matches!(state, "failed" | "waitingReconnect")
+                {
+                    reasons.insert(state.to_owned());
+                }
+            }
+        }
+        if Self::has_failure(snapshot) {
+            reasons.insert("scenario failure".into());
+        }
+        if snapshot
+            .pointer("/metrics/total/traffic/timedOutOperations")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            > 0
+        {
+            reasons.insert("request timeout".into());
+        }
+        let persistence = self.journal.health();
+        let dropped = self
+            .drops
+            .load(Ordering::Relaxed)
+            .saturating_add(persistence.dropped_events);
+        if dropped > 0 {
+            reasons.insert("observation queue overflow".into());
+        }
+        if database.last_error.is_some() {
+            reasons.insert("workspace persistence failure".into());
+        }
+        if persistence.last_error.is_some() {
+            reasons.insert("packet persistence failure".into());
+        }
+        if let Some(error) = self
+            .persistence_error
+            .lock()
+            .expect("persistence health")
+            .as_ref()
+        {
+            reasons.insert(format!("persistence: {error}"));
+        }
+        let recent = self.recent.lock().expect("recent events");
+        RunHealth {
+            state: if reasons.is_empty() {
+                HealthState::Healthy
+            } else {
+                HealthState::Degraded
+            },
+            reasons: reasons.into_iter().take(16).collect(),
+            last_sent_at: recent.sent.clone(),
+            last_received_at: recent.received.clone(),
+            last_persisted_at: persistence.last_persisted_at,
+            dropped_observations: dropped,
+        }
+    }
+}
+fn validate_ids<'a>(request_id: &str, ids: impl Iterator<Item = &'a str>) -> Result<()> {
+    if request_id.is_empty() || request_id.len() > 128 {
+        return Err(invalid("requestId requires 1..128 bytes", "requestId"));
+    }
+    let mut unique = BTreeSet::new();
+    for id in ids {
+        if id.is_empty() || id.len() > 128 || !unique.insert(id) {
+            return Err(invalid(
+                "project IDs must be nonempty and unique",
+                "projects",
+            ));
+        }
+    }
+    if unique.is_empty() || unique.len() > 100 {
+        return Err(invalid("select 1..100 projects", "projects"));
+    }
+    Ok(())
+}
+fn page_limit(limit: u32) -> Result<()> {
+    if !(1..=100).contains(&limit) {
+        return Err(invalid("page limit must be 1..100", "limit"));
+    }
+    Ok(())
+}
+fn conflict(message: &str) -> SimulatorError {
+    SimulatorError::new(ErrorCategory::Conflict, message)
+}
+fn occupied(reservation: &(String, String)) -> SimulatorError {
+    conflict(&format!(
+        "requested phone {} is occupied at {}; choose another range or stop its run",
+        reservation.1, reservation.0
+    ))
+    .at("projects")
+}
+fn internal_overlap(
+    reservation: &(String, String),
+    previous: &str,
+    current: &str,
+) -> SimulatorError {
+    conflict(&format!(
+        "selected projects {previous} and {current} both allocate phone {} at {}",
+        reservation.1, reservation.0
+    ))
+    .at("projects")
+}
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+fn plan_reservations(prepared: &PreparedRun) -> BTreeSet<(String, String)> {
+    prepared
+        .plan
+        .groups
+        .iter()
+        .flat_map(|g| {
+            g.phones().map(|phone| {
+                let canonical = phone.as_str().trim_start_matches('0');
+                (
+                    g.server.as_ref().expect("prepared target").target(),
+                    if canonical.is_empty() {
+                        "0".into()
+                    } else {
+                        canonical.into()
+                    },
+                )
+            })
+        })
+        .collect()
+}
+fn save_control(
+    c: &Connection,
+    owner: &str,
+    operation: &str,
+    input: Value,
+    group: &RunGroupSummary,
+    frozen: &Value,
+) -> Result<()> {
+    let accepted = AcceptedControl {
+        input,
+        group: group.clone(),
+    };
+    let digest =
+        digest(&serde_json::to_vec(&(operation, &accepted.input, frozen)).map_err(io_error)?);
+    c.execute(
+        "INSERT INTO control_requests VALUES (?1,?2,?3,?4,?5,?6)",
+        params![
+            owner,
+            group.request_id,
+            operation,
+            digest,
+            serde_json::to_string(&accepted).map_err(io_error)?,
+            group.created_at
+        ],
+    )
+    .map_err(io_error)?;
+    Ok(())
+}
+fn save_group(c: &Connection, owner: &str, group: &RunGroupSummary) -> Result<()> {
+    c.execute(
+        "INSERT INTO run_groups VALUES (?1,?2,?3,?4)",
+        params![group.id, owner, group.request_id, group.created_at],
+    )
+    .map_err(io_error)?;
+    for member in &group.members {
+        c.execute(
+            "INSERT INTO run_group_members VALUES (?1,?2,?3,?4,?5)",
+            params![
+                owner,
+                group.id,
+                member.project_id,
+                member.run_id,
+                member.error.as_ref().map(|e| json!(e).to_string())
+            ],
+        )
+        .map_err(io_error)?;
+    }
+    Ok(())
+}
+fn group_on(c: &Connection, owner: &str, id: &str) -> Result<RunGroupSummary> {
+    let (request_id, created_at) = c
+        .query_row(
+            "SELECT request_id,created_at FROM run_groups WHERE user_id=?1 AND id=?2",
+            params![owner, id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(io_error)?
+        .ok_or_else(not_found)?;
+    let mut statement=c.prepare("SELECT project_id,run_id,error_json FROM run_group_members WHERE user_id=?1 AND group_id=?2 ORDER BY project_id").map_err(io_error)?;
+    let rows = statement
+        .query_map(params![owner, id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })
+        .map_err(io_error)?;
+    let mut members = Vec::new();
+    for row in rows {
+        let (project_id, run_id, error) = row.map_err(io_error)?;
+        members.push(RunGroupMember {
+            project_id,
+            run_id,
+            error: error
+                .map(|s| serde_json::from_str(&s).map_err(io_error))
+                .transpose()?,
+        });
+    }
+    Ok(RunGroupSummary {
+        id: id.into(),
+        request_id,
+        created_at,
+        members,
+    })
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "single SQL acceptance boundary used by manual and recovery controls"
+)]
+fn persist_accepted_run(
+    c: &Connection,
+    owner: &str,
+    selected: &ProjectSelection,
+    id: &str,
+    config: &ProjectConfig,
+    deadline: Option<&str>,
+    group: &RunGroupSummary,
+    parent: Option<&str>,
+) -> Result<()> {
+    c.execute("INSERT INTO runs(id,user_id,project_id,revision,request_id,lifecycle,health_json,frozen_json,created_at,updated_at,deadline_at,resumed_from_run_id) VALUES (?1,?2,?3,?4,?5,'accepted',?6,?7,?8,?8,?9,?10)",params![id,owner,selected.project_id,selected.revision,group.request_id,serde_json::to_string(&RunHealth::default()).map_err(io_error)?,serde_json::to_string(config).map_err(io_error)?,group.created_at,deadline,parent]).map_err(io_error)?;
+    c.execute("UPDATE project_intents SET desired_state='running',accepted_run_id=?1,control_generation=control_generation+1,recovery_result_json=NULL WHERE user_id=?2 AND project_id=?3",params![id,owner,selected.project_id]).map_err(io_error)?;
+    Ok(())
+}
+
+#[path = "project_recovery.rs"]
+mod recovery;
+
+#[cfg(test)]
+#[path = "project_runs_tests.rs"]
+mod tests;

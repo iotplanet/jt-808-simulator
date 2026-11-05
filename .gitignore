@@ -15,7 +15,28 @@ dist/
 # Local runtime data, passwords and generated acceptance evidence
 /.local/
 /artifacts/
+/data/
+/runtime/
+/backups/
+/releases/
 *.log
+*.sample.txt
+credentials.json
+*-credentials.json
+*.secrets.json
+# Host databases and live SQLite sidecars (portable JSON fixtures stay tracked)
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
 
 # Browser test output and coverage
 /playwright-report/
@@ -30,6 +51,10 @@ coverage/
 !.env.*.example
 mise.local.toml
 .mise.local.toml
+*.local.md
+/.codex/
+/.thinkrail/
+/.vscode/
 
 # Local private keys and certificate containers
 *.key

@@ -1,0 +1,44 @@
+import type {AnomalyBody,AnomalyPage,Capabilities,CodecInspection,CodecMessage,Edition,HostKind,Json,MetricHistory,PacketBody,PacketPage,PacketQuery,Profile,ProjectConfig,ProjectDetails,ProjectDocument,ProjectIntentState,ProjectRunMonitor,ProjectRunSummary,ProjectSummary,ResourceDocument,RetentionStatus,RunGroupSummary,ScenarioPage,SessionSummary,TimelineEntry,UserSummary} from './contracts.ts';
+export interface ProjectSelection {projectId:string;revision:number}
+export interface StartProjects {controlEpoch:string;requestId:string;projects:ProjectSelection[]}
+export interface StopProjects {controlEpoch:string;requestId:string;projectIds:string[]}
+export interface UserWorkspaceSnapshot {formatVersion:1;cursor:string;projects:ProjectSummary[];totalProjects:number;projectPageLimit:number;updatedAt:string}
+export interface ProjectEvent {cursor:string;type:'snapshot'|'update'|'resync';snapshot:UserWorkspaceSnapshot;reason?:string}
+export interface AccountContext {generation:string;session:SessionSummary}
+export interface Initialization {registrationOpen:boolean;legacy:'empty'|'claimRequired'|'inProgress'|'complete'}
+export interface ProjectOperations {
+  capabilities:{input:{};output:Capabilities};snapshot:{input:{};output:UserWorkspaceSnapshot};
+  codecEncode:{input:{message:CodecMessage};output:CodecInspection};codecDecode:{input:{hex:string;version?:Edition};output:CodecInspection};
+  compare:{input:{projectId:string;request:Json};output:Json};
+  projectList:{input:{offset:number;limit:number};output:ProjectSummary[]};projectGet:{input:{projectId:string;revision?:number};output:ProjectDetails};
+  projectCreate:{input:{name:string;description:string;config:ProjectConfig};output:ProjectDetails};
+  projectSave:{input:{projectId:string;expectedRevision:number;name:string;description:string;config:ProjectConfig};output:ProjectDetails};
+  projectCopy:{input:{projectId:string;name:string};output:ProjectDetails};projectDelete:{input:{projectId:string};output:null};
+  projectAutoRun:{input:{projectId:string;enabled:boolean};output:ProjectSummary};projectIntent:{input:{projectId:string};output:ProjectIntentState};projectRetention:{input:{projectId:string};output:RetentionStatus};
+  projectImport:{input:{name:string;content:string;resources:Record<string,string>;profile:Profile|null};output:{project:ProjectDetails;importedRunId:string|null;warnings:string[]}};
+  projectExport:{input:{projectId:string};output:{document:ProjectDocument;warnings:string[]}};
+  profileExport:{input:{projectId:string};output:{profile:Profile;resources:Record<string,string>;cliArguments:string[];warnings:string[]}};
+  projectResource:{input:{projectId:string;revision?:number;name:string};output:ResourceDocument};
+  projectsPreview:{input:{projects:ProjectSelection[]};output:Json};projectsStart:{input:StartProjects;output:RunGroupSummary};projectsStop:{input:StopProjects;output:RunGroupSummary};
+  runGet:{input:{runId:string};output:ProjectRunSummary};runFrozen:{input:{runId:string};output:Json};runHistory:{input:{projectId:string;offset:number;limit:number};output:ProjectRunSummary[]};
+  runGroup:{input:{groupId:string};output:RunGroupSummary};requestResult:{input:{requestId:string};output:RunGroupSummary};runMonitor:{input:{runId:string};output:ProjectRunMonitor};
+  runEvents:{input:{runId:string;terminalId?:string|null;offset:number;limit:number};output:TimelineEntry[]};runEvent:{input:{runId:string;eventId:string};output:TimelineEntry};runReport:{input:{runId:string};output:Json};
+  runPackets:{input:{runId:string;query:PacketQuery};output:PacketPage};runPacket:{input:{runId:string;eventId:string};output:PacketBody};
+  runAnomalies:{input:{runId:string;query:PacketQuery};output:AnomalyPage};runAnomaly:{input:{runId:string;anomalyId:string};output:AnomalyBody};runMetrics:{input:{runId:string;query:PacketQuery};output:MetricHistory};
+  runScenario:{input:{runId:string;terminalId:string;offset:number;limit:number};output:ScenarioPage};runSend:{input:{runId:string;terminalId:string;body?:Json;rawHex?:string};output:Json};runAdvance:{input:{runId:string;terminalId:string;expectedPath:string};output:Json};
+  referenceSessions:{input:{runId:string;terminalId:string;page:number;limit:number};output:Json};referenceObserve:{input:{runId:string;terminalId:string;enabled:boolean};output:Json};
+  legacyClaim:{input:{formerPassword?:string};output:Json};legacyReceipt:{input:{};output:Json};
+}
+export type ProjectOperation=keyof ProjectOperations;
+export interface ProjectAdapter {
+ readonly kind:HostKind;readonly scope:string;
+ call<K extends ProjectOperation>(operation:K,input:ProjectOperations[K]['input']):Promise<ProjectOperations[K]['output']>;
+ subscribe(cursor:string,event:(event:ProjectEvent)=>void,error:(error:unknown)=>void):()=>void;
+ openFile():Promise<ResourceDocument|null>;saveFile(name:string,content:string):Promise<void>;
+}
+export interface AccountConnection {
+ readonly kind:HostKind;
+ initialization():Promise<Initialization>;current():Promise<AccountContext|null>;login(username:string,password:string):Promise<AccountContext>;
+ register(username:string,password:string):Promise<UserSummary>;logout(context:AccountContext):Promise<void>;changePassword(context:AccountContext,current:string,next:string):Promise<void>;
+ bind(context:AccountContext):ProjectAdapter;
+}

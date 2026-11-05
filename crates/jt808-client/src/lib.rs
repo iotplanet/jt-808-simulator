@@ -12,8 +12,9 @@ pub use metrics::{
 pub use state::TerminalData;
 pub use terminal::{
     ClientLimits, OperationObserver, RawRequestIdentity, ReceivedResponse, ReconnectAuthentication,
-    RequestOutcome, ResponseClassification, SentRequest, StructuredOperation, Terminal,
-    TerminalConfig, TerminalControl, TerminalEvent, TerminalMode, TerminalSnapshot, TerminalState,
+    ReconnectLimit, RequestOutcome, ResponseClassification, SentRequest, StructuredOperation,
+    Terminal, TerminalConfig, TerminalControl, TerminalEvent, TerminalMode, TerminalSnapshot,
+    TerminalState,
 };
 pub use transport::{
     Endpoint, EndpointSender, EndpointStatus, IoCounters, SendReceipt, TransportConfig,

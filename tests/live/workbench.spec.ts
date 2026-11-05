@@ -48,7 +48,7 @@ test("one imported profile edits inherited targets and runs fifty TCP plus fifty
     const traffic=page.getByRole("region",{name:"所选终端实时收发",exact:true});
     for(const group of [profile.groups[0],profile.groups[2]]) {
       await page.getByLabel("筛选实际终端").fill(group.range.start);
-      await page.getByRole("button",{name:`查看终端 ${group.range.start}`,exact:true}).click();
+      await page.getByRole("link",{name:`查看终端 ${group.range.start}`,exact:true}).click();
       await expect(traffic.getByRole("heading",{name:group.range.start,exact:true})).toBeVisible();
       await expect(traffic.getByRole("cell",{name:"已发送",exact:true}).first()).toBeVisible();
       await expect(traffic.getByRole("cell",{name:"已接收",exact:true}).first()).toBeVisible();

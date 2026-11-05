@@ -1,6 +1,17 @@
 import type { HostAdapter, ThemePreference } from "./contracts";
+import {useSyncExternalStore} from "react";
 export type ResolvedTheme = "dark" | "light";
 export const THEME_KEY = "theme";
+const themeListeners=new Set<()=>void>();
+let themeObserver:MutationObserver|undefined;
+function subscribeTheme(listener:()=>void){
+  themeListeners.add(listener);
+  if(!themeObserver){themeObserver=new MutationObserver(()=>themeListeners.forEach(notify=>notify()));themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});}
+  return()=>{themeListeners.delete(listener);if(!themeListeners.size){themeObserver?.disconnect();themeObserver=undefined;}};
+}
+export function useResolvedTheme():ResolvedTheme {
+  return useSyncExternalStore(subscribeTheme,()=>document.documentElement.dataset.theme==='light'?'light':'dark',()=> 'dark');
+}
 export function preference(value: string | null): ThemePreference { return value === "light" || value === "system" ? value : "dark"; }
 export function resolveTheme(value: ThemePreference, darkSystem: boolean): ResolvedTheme { return value === "system" ? darkSystem ? "dark" : "light" : value; }
 export class ThemeController {
@@ -17,6 +28,6 @@ export class ThemeController {
   private apply() { if (!this.destroyed) this.render(resolveTheme(this.value, this.media.matches), this.value); }
 }
 export const semanticColors = {
-  dark: { background: "#1e1f22", panel: "#25262a", foreground: "#dfe1e5", muted: "#a1a3ab", send: "#6bcde4", receive: "#b4a1f5", success: "#67d9a0", warning: "#f0c66e", failure: "#fb91a1" },
-  light: { background: "#ffffff", panel: "#f5f5f5", foreground: "#25262b", muted: "#60626b", send: "#006579", receive: "#6944af", success: "#127044", warning: "#885500", failure: "#bd2348" },
+  dark: { background: "#1c2026", panel: "#232830", foreground: "#d5d9e1", muted: "#a0a8b6", send: "#6bcde4", receive: "#b4a1f5", success: "#67d9a0", warning: "#f0c66e", failure: "#fb91a1" },
+  light: { background: "#fafbfc", panel: "#f1f3f7", foreground: "#303640", muted: "#626b7a", send: "#006579", receive: "#6944af", success: "#127044", warning: "#885500", failure: "#bd2348" },
 };

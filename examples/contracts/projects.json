@@ -1,0 +1,216 @@
+{
+  "session": {
+    "user": {
+      "id": "user-1",
+      "username": "alice",
+      "createdAt": "2026-11-03T00:00:00Z"
+    },
+    "expiresAt": "2026-11-03T08:00:00Z"
+  },
+  "project": {
+    "summary": {
+      "id": "project-1",
+      "name": "长期联调",
+      "description": "三版混合",
+      "revision": 1,
+      "autoRunOnHostStart": false,
+      "createdAt": "2026-11-03T00:00:00Z",
+      "updatedAt": "2026-11-03T00:00:00Z",
+      "activeRun": {
+        "id": "run-1",
+        "projectId": "project-1",
+        "revision": 1,
+        "requestId": "request-1",
+        "lifecycle": "running",
+        "outcome": null,
+        "health": {
+          "state": "healthy",
+          "reasons": [],
+          "lastSentAt": null,
+          "lastReceivedAt": null,
+          "lastPersistedAt": "2026-11-03T00:00:00Z",
+          "droppedObservations": 0
+        },
+        "createdAt": "2026-11-03T00:00:00Z",
+        "updatedAt": "2026-11-03T00:00:00Z",
+        "deadlineAt": null,
+        "resumedFromRunId": null
+      }
+    },
+    "revision": {
+      "projectId": "project-1",
+      "revision": 1,
+      "config": {
+        "profile": {
+          "formatVersion": 1,
+          "server": {
+            "transport": "tcp",
+            "host": "127.0.0.1",
+            "port": 3927
+          },
+          "scenario": "builtin:register-location",
+          "duration": "10s",
+          "rampUp": "0s",
+          "groups": [
+            {
+              "name": "2019",
+              "version": "2019",
+              "range": {
+                "start": "00000000000000000001",
+                "end": "00000000000000000100"
+              },
+              "count": 100,
+              "server": {
+                "transport": "udp",
+                "port": 3721
+              }
+            }
+          ],
+          "limits": {
+            "connectTimeout": "5s",
+            "responseTimeout": "5s",
+            "maxInflightRequests": 32,
+            "businessRetries": 0,
+            "reconnectAttempts": 3,
+            "initialBackoff": "1s",
+            "maxBackoff": "30s",
+            "shutdownGrace": "5s",
+            "maxBodyBytesPerFrame": 1023,
+            "maxWireFrameBytes": 4096,
+            "maxReassembledBytes": 4194304,
+            "maxReassemblyGroups": 16,
+            "reassemblyTimeout": "30s",
+            "eventRetention": 10000,
+            "failureRetention": 1000
+          },
+          "generation": {
+            "fixedTime": null,
+            "seed": "18446744073709551615",
+            "timezone": "+08:00"
+          }
+        },
+        "resources": {
+          "scene.json": "{\"formatVersion\":1,\"name\":\"exact\",\"variables\":{\"large\":18446744073709551615},\"steps\":[]}"
+        },
+        "execution": {
+          "duration": {
+            "mode": "continuous"
+          },
+          "reconnect": {
+            "mode": "continuous"
+          },
+          "failure": "continue",
+          "recovery": {
+            "source": "builtin"
+          }
+        },
+        "retention": {
+          "recentSeconds": 86400,
+          "recentBytes": 268435456,
+          "anomalyBeforeSeconds": 30,
+          "anomalyAfterSeconds": 30,
+          "anomalyBytes": 67108864,
+          "metricBucketSeconds": 60,
+          "metricRetentionSeconds": 2592000,
+          "historyRuns": 1000
+        },
+        "reference": null
+      },
+      "createdAt": "2026-11-03T00:00:00Z"
+    }
+  },
+  "group": {
+    "id": "group-1",
+    "requestId": "group-request",
+    "members": [
+      {
+        "projectId": "project-1",
+        "runId": "run-1",
+        "error": null
+      }
+    ],
+    "createdAt": "2026-11-03T00:00:00Z"
+  },
+  "document": {
+    "formatVersion": 1,
+    "documentType": "project",
+    "name": "长期联调",
+    "description": "三版混合",
+    "config": {
+      "profile": {
+        "formatVersion": 1,
+        "server": {
+          "transport": "tcp",
+          "host": "127.0.0.1",
+          "port": 3927
+        },
+        "scenario": "builtin:register-location",
+        "duration": "10s",
+        "rampUp": "0s",
+        "groups": [
+          {
+            "name": "2019",
+            "version": "2019",
+            "range": {
+              "start": "00000000000000000001",
+              "end": "00000000000000000100"
+            },
+            "count": 100,
+            "server": {
+              "transport": "udp",
+              "port": 3721
+            }
+          }
+        ],
+        "limits": {
+          "connectTimeout": "5s",
+          "responseTimeout": "5s",
+          "maxInflightRequests": 32,
+          "businessRetries": 0,
+          "reconnectAttempts": 3,
+          "initialBackoff": "1s",
+          "maxBackoff": "30s",
+          "shutdownGrace": "5s",
+          "maxBodyBytesPerFrame": 1023,
+          "maxWireFrameBytes": 4096,
+          "maxReassembledBytes": 4194304,
+          "maxReassemblyGroups": 16,
+          "reassemblyTimeout": "30s",
+          "eventRetention": 10000,
+          "failureRetention": 1000
+        },
+        "generation": {
+          "fixedTime": null,
+          "seed": "18446744073709551615",
+          "timezone": "+08:00"
+        }
+      },
+      "resources": {
+        "scene.json": "{\"formatVersion\":1,\"name\":\"exact\",\"variables\":{\"large\":18446744073709551615},\"steps\":[]}"
+      },
+      "execution": {
+        "duration": {
+          "mode": "continuous"
+        },
+        "reconnect": {
+          "mode": "continuous"
+        },
+        "failure": "continue",
+        "recovery": {
+          "source": "builtin"
+        }
+      },
+      "retention": {
+        "recentSeconds": 86400,
+        "recentBytes": 268435456,
+        "anomalyBeforeSeconds": 30,
+        "anomalyAfterSeconds": 30,
+        "anomalyBytes": 67108864,
+        "metricBucketSeconds": 60,
+        "metricRetentionSeconds": 2592000,
+        "historyRuns": 1000
+      },
+      "reference": null
+    }
+  }
+}

@@ -43,11 +43,18 @@ pub struct EffectiveProfile {
 }
 
 pub fn load_profile(path: &Path, overrides: ProfileOverrides) -> Result<EffectiveProfile> {
+    load_profile_with_deadline(path, overrides, crate::DeadlinePolicy::Finite)
+}
+pub fn load_profile_with_deadline(
+    path: &Path,
+    overrides: ProfileOverrides,
+    policy: crate::DeadlinePolicy,
+) -> Result<EffectiveProfile> {
     let cwd = std::env::current_dir().map_err(io_error)?;
     let absolute = cwd.join(path);
     let input = std::fs::read_to_string(&absolute)
         .map_err(|e| io_error(e).at(absolute.display().to_string()))?;
-    resolve_profile(&input, &absolute, &cwd, overrides)
+    resolve_profile_with_deadline(&input, &absolute, &cwd, overrides, policy)
 }
 
 /// Resolve local file/CLI inputs without opening any network endpoint.
@@ -57,6 +64,15 @@ pub fn resolve_profile(
     file: &Path,
     cwd: &Path,
     overrides: ProfileOverrides,
+) -> Result<EffectiveProfile> {
+    resolve_profile_with_deadline(input, file, cwd, overrides, crate::DeadlinePolicy::Finite)
+}
+pub fn resolve_profile_with_deadline(
+    input: &str,
+    file: &Path,
+    cwd: &Path,
+    overrides: ProfileOverrides,
+    policy: crate::DeadlinePolicy,
 ) -> Result<EffectiveProfile> {
     let mut profile: Profile = read_document(input)?;
     let original: Value = serde_json::from_str(input).map_err(config_error)?;
@@ -86,7 +102,7 @@ pub fn resolve_profile(
     replace!(overrides.ramp_up, profile.ramp_up, "rampUp");
     replace!(overrides.scenario, profile.scenario, "scenario");
     replace!(overrides.groups, profile.groups, "groups");
-    validate_shape(&profile)?;
+    validate_shape_with_deadline(&profile, policy)?;
     let file_base = file.parent().unwrap_or(cwd);
     let scenarios = profile
         .groups
@@ -163,7 +179,10 @@ fn record_origins(
     }
 }
 
-pub(crate) fn validate_shape(profile: &Profile) -> Result<()> {
+pub(crate) fn validate_shape_with_deadline(
+    profile: &Profile,
+    policy: crate::DeadlinePolicy,
+) -> Result<()> {
     let invalid = |path: &str, message: &str| {
         SimulatorError::new(ErrorCategory::Configuration, message).at(path)
     };
@@ -177,7 +196,8 @@ pub(crate) fn validate_shape(profile: &Profile) -> Result<()> {
     if profile.duration.as_duration().is_zero() {
         return Err(invalid("duration", "run duration must be positive"));
     }
-    if !profile.ramp_up.as_duration().is_zero()
+    if policy == crate::DeadlinePolicy::Finite
+        && !profile.ramp_up.as_duration().is_zero()
         && profile.ramp_up.as_duration() >= profile.duration.as_duration()
     {
         return Err(invalid(

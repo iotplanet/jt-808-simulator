@@ -1,0 +1,53 @@
+# 账号与项目宿主接口
+
+Web 和 Desktop 的公共执行入口均为 `jt808-host::ProjectHost`。旧的共享 `HostRegistry` 只供旧格式测试和迁移读取，不接收 HTTP/IPC 调用。公开操作使用严格的 `ProjectCall` 枚举；未知操作、owner/userId 等额外字段被拒绝。调用身份由 cookie 或原生窗口会话产生，不能由请求 JSON 构造。
+
+## 账号与会话
+
+| 操作 | HTTP | Desktop `account_call` |
+| --- | --- | --- |
+| 初始化状态 | GET `/api/v1/initialization` | `initialization` |
+| 当前会话 | GET `/api/v1/session` | `session` |
+| 注册 | POST `/api/v1/account/register` | `register` |
+| 登录 | POST `/api/v1/session` | `login` |
+| 退出当前会话 | DELETE `/api/v1/session` | `logout` |
+| 改密并撤销全部旧会话 | POST `/api/v1/account/password` | `changePassword` |
+
+注册/登录提交 `{username,password}`。改密提交 `{currentPassword,newPassword}`。HTTP 登录仅返回 `{authenticated:true,generation,session:{user,expiresAt}}`，随机令牌只放 HttpOnly cookie；generation 是不可用于认证的会话标识，RPC 以 X-JT808-Session 校验，SSE 以 generation 参数校验。另一个标签页替换 cookie 后，旧上下文在执行前被拒绝；Desktop 原生保存令牌摘要关联的认证上下文，只向本窗口返回 `{generation,session}`。Desktop logout/changePassword 额外携带当前 generation，窗口标签由 Tauri 注入。
+
+HTTP 所有非 GET/HEAD 请求必须携带精确的部署 Origin。注册关闭时返回明确配置错误；过期/撤销返回 authentication / HTTP 401。退出和改密不停止运行。初始化只给出注册开关和 `legacy: empty/claimRequired/inProgress/complete`，不公开旧项目名称、数量或路径。
+
+## 项目 RPC
+
+HTTP POST `/api/v1/rpc` 的 JSON 是 `{operation,input}`。Desktop `host_call` 使用 `{generation,request:{operation,input}}`。完整输入/结果类型见 `ProjectCall` 和 `packages/workbench/src/project-contracts.ts`。常用操作如下：
+
+| 范围 | 操作 |
+| --- | --- |
+| 项目 | projectList / projectGet / projectCreate / projectSave / projectCopy / projectDelete |
+| 策略与交换 | projectAutoRun / projectIntent / projectRetention / projectImport / projectExport / profileExport / projectResource |
+| 控制 | projectsPreview / projectsStart / projectsStop / requestResult / runGroup |
+| 运行 | runGet / runFrozen / runHistory / runMonitor / runReport |
+| 有界观测 | runEvents / runEvent / runPackets / runPacket / runAnomalies / runAnomaly / runMetrics / runScenario |
+| 交互及参考 | runSend / runAdvance / referenceSessions / referenceObserve / compare |
+| 协议工具 | capabilities / codecEncode / codecDecode |
+| 旧数据认领 | legacyClaim / legacyReceipt / legacyResource / legacyTask / legacyReport / legacyRetry |
+
+列表显式携带 offset/limit；上限由服务校验。projectSave 携带 expectedRevision。projectsStart 携带 `{controlEpoch,requestId,projects:[{projectId,revision}]}`；projectsStop 携带 `{controlEpoch,requestId,projectIds}`。从 projectRetention 取得当前 controlEpoch。结果未知必须原样重试，不得悄悄改成当前代次/修订；历史幂等结果过期后旧代次拒绝产生新运行。
+
+compare 必须提交 `{projectId,request:<公共 ComparisonRequest>}`，使用该项目的参考配置。没有全局 referenceConfigure、start/stop 或全局资源写入口。所有 ID 查询都带归属，外用户 ID 与不存在 ID 均返回同一 NotFound / HTTP 404。
+
+## 文件能力
+
+Web 保留本人 GET projects、projects/{id}、projects/{id}/resources/{relative-name}、projects/{id}/export 及 reports/{runId} 下载。对应项均先验证会话与归属；返回 attachment，绝对文件路径不是下载参数。上传受 max-upload-bytes 约束。资源相对路径拒绝越界。
+
+Desktop 文件 dialog 仍由原生插件显示；取消返回 null，不创建项目或调用写操作。读取和保存通过 `local_file_read` / `local_file_save`，必须携带当前 generation，并通过原生 fs_scope 检查对话框授权的路径；JS 没有直接读写文件的插件权限。profile 的相对场景限定在所选目录内，拒绝绝对路径、父级跳转及符号链接逃逸。文件读取后再次核验会话，迟到内容不能进入新账号。
+
+## 私有快照与事件
+
+snapshot 返回 `{formatVersion:1,cursor,projects,totalProjects,projectPageLimit,updatedAt}`。树摘要最多 100 项，项目列表另行分页；运行详情、报文和场景历史按当前选择读取，不推送全量历史。
+
+Web GET `/api/v1/events?cursor=...` 或 Last-Event-ID；Desktop `host_subscribe({generation,subscriptionId,cursor})`，事件名 `project-event`。订阅必须属于会话，Web 每轮检查过期、撤销和宿主关闭。Desktop 只向对应窗口 emit，并在替换、取消和销毁窗口时释放任务；事件额外携带 generation/subscriptionId。`host_unsubscribe` 只撤销同一窗口对应订阅。
+
+事件为 `{cursor,type:snapshot|update|resync,snapshot,reason?}`。序号按用户产生，B 的变化不推进 A；跨用户、过期或旧进程游标只返回当前用户的 resync 快照。快照与游标来自同一用户状态边界。有界重放窗口默认 8 事件、2 MiB；慢消费者重新同步，不阻塞协议执行。
+
+客户端适配器将异步结果、订阅与控制意图绑定执行端/用户/会话代次；切换后丢弃旧结果，原请求不能以新账号身份重试。主题可以留在设备 localStorage，私有项目草稿仅保留在当前会话内存。结果未知的控制意图存放于当前标签页 sessionStorage，键包含执行端/用户/会话代次，成功、退出或切换时清理。

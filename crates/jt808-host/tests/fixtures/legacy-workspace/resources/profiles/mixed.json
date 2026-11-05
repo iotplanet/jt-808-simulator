@@ -1,0 +1,12 @@
+{
+  "formatVersion": 1,
+  "server": {"transport":"tcp","host":"127.0.0.1","port":3927},
+  "scenario":"scenarios/exact.json",
+  "duration":"30s",
+  "generation":{"seed":"18446744073709551615","timezone":"+08:00"},
+  "groups":[
+    {"name":"tcp-2011","version":"2011","scenario":"scenarios/exact.json","range":{"start":"013800000001","end":"013800000001"},"count":1},
+    {"name":"udp-2013","version":"2013","scenario":"scenarios/exact.json","server":{"transport":"udp","port":3721},"range":{"start":"013900000001","end":"013900000001"},"count":1},
+    {"name":"tcp-2019","version":"2019","scenario":"scenarios/exact.json","range":{"start":"00000000015800000001","end":"00000000015800000001"},"count":1}
+  ]
+}

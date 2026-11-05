@@ -24,6 +24,12 @@ pub struct HostLimits {
     pub upload_bytes: usize,
     pub event_retention: usize,
     pub event_queue: usize,
+    /// Upper bound per active project, independently of its disk budget.
+    pub event_bytes: u64,
+    pub event_max_age: Duration,
+    pub storage_bytes: u64,
+    pub history_max_age: Duration,
+    pub maintenance_interval: Duration,
     pub replay_retention: usize,
     pub task_retention: usize,
 }
@@ -35,6 +41,11 @@ impl Default for HostLimits {
             upload_bytes: 10 * 1024 * 1024,
             event_retention: 2000,
             event_queue: 1024,
+            event_bytes: 16 * 1024 * 1024,
+            event_max_age: Duration::from_secs(300),
+            storage_bytes: 4 * 1024 * 1024 * 1024,
+            history_max_age: Duration::from_secs(90 * 24 * 60 * 60),
+            maintenance_interval: Duration::from_secs(30),
             replay_retention: 8,
             task_retention: 10_000,
         }
@@ -320,17 +331,19 @@ struct Inner {
 #[derive(Clone)]
 pub struct HostRegistry(Arc<Inner>);
 
-struct TaskObservation {
+pub(crate) struct TaskObservation {
     task_id: String,
     terminals: Mutex<TerminalObservations>,
     scenarios: Mutex<BTreeMap<String, ScenarioControl>>,
     events: mpsc::Sender<TimelineEntry>,
     drops: Arc<AtomicU64>,
+    journal: Option<crate::packet_journal::PacketJournal>,
 }
 #[derive(Default)]
 struct TerminalObservations {
     controls: BTreeMap<String, TerminalControl>,
     retired_metrics: ClientMetrics,
+    retired_by_phone: BTreeMap<String, ClientMetrics>,
 }
 impl std::fmt::Debug for TaskObservation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -346,14 +359,44 @@ impl ScenarioObserver for TaskObservation {
             .expect("scenario observations")
             .insert(id.into(), control);
     }
+    fn step_finished(&self, id: &str, result: &StepResult) {
+        if result.outcome != StepOutcome::Failed {
+            return;
+        }
+        let Ok(slot) = self.events.try_reserve() else {
+            self.drops.fetch_add(1, Ordering::Relaxed);
+            return;
+        };
+        let entry = TimelineEntry {
+            id: identity(),
+            task_id: self.task_id.clone(),
+            source: "scenario".into(),
+            terminal_id: Some(id.into()),
+            message_id: None,
+            direction: "state".into(),
+            status: "stepFailed".into(),
+            timestamp: timestamp(),
+            request_id: result.request_id.clone(),
+            detail: json!({"stepId":result.step_id,"stepPath":result.step_path,"error":result.error}),
+        };
+        if let Some(journal) = &self.journal {
+            journal.append(entry.clone());
+        }
+        slot.send(entry);
+    }
 }
 impl OperationObserver for TaskObservation {
     fn sent(&self, _: StructuredOperation<'_>) {}
     fn attached(&self, control: TerminalControl) {
         let mut terminals = self.terminals.lock().expect("terminal observations");
         let key = canonical_phone(&control.snapshot().phone_number);
-        if let Some(previous) = terminals.controls.insert(key, control) {
+        if let Some(previous) = terminals.controls.insert(key.clone(), control) {
             terminals.retired_metrics.merge(&previous.metrics());
+            terminals
+                .retired_by_phone
+                .entry(key)
+                .or_default()
+                .merge(&previous.metrics());
         }
     }
     fn event(&self, terminal_id: &str, event: &TerminalEvent) {
@@ -364,22 +407,92 @@ impl OperationObserver for TaskObservation {
             return;
         };
         let (direction, status, request_id, message_id, detail) = project_event(event);
-        slot.send(TimelineEntry {
+        let entry = TimelineEntry {
             id: identity(),
             task_id: self.task_id.clone(),
             source: "terminal".into(),
-            terminal_id: Some(terminal_id.into()),
+            terminal_id: Some(if self.journal.is_some() {
+                project_terminal_id(terminal_id).into()
+            } else {
+                terminal_id.into()
+            }),
             message_id,
             direction: direction.into(),
             status,
             request_id,
             timestamp: timestamp(),
             detail,
-        });
+        };
+        if let Some(journal) = &self.journal {
+            journal.append(entry.clone());
+        }
+        slot.send(entry);
     }
 }
 impl TaskObservation {
-    fn snapshot(&self, batch: BatchSnapshot, full: bool) -> Value {
+    pub(crate) fn traffic(&self) -> BTreeMap<String, Value> {
+        let terminals = self.terminals.lock().expect("terminal observations");
+        terminals
+            .controls
+            .iter()
+            .map(|(phone, control)| {
+                let id = control.snapshot().id;
+                let mut metrics = terminals
+                    .retired_by_phone
+                    .get(phone)
+                    .cloned()
+                    .unwrap_or_default();
+                metrics.merge(&control.metrics());
+                (
+                    project_terminal_id(&id).to_owned(),
+                    json!(metrics.total.traffic),
+                )
+            })
+            .collect()
+    }
+    pub(crate) fn terminal_control(&self, id: &str) -> Result<TerminalControl> {
+        self.terminals
+            .lock()
+            .expect("terminal observations")
+            .controls
+            .values()
+            .find(|control| {
+                let snapshot = control.snapshot();
+                snapshot.id == id
+                    || (self.journal.is_some() && project_terminal_id(&snapshot.id) == id)
+            })
+            .cloned()
+            .ok_or_else(crate::projects::not_found)
+    }
+    pub(crate) fn advance(&self, id: &str, path: &str) -> Result<()> {
+        self.scenarios
+            .lock()
+            .expect("scenario observations")
+            .get(id)
+            .ok_or_else(crate::projects::not_found)?
+            .advance(path)
+    }
+    pub(crate) fn scenario_page(&self, id: &str, offset: usize, limit: usize) -> Result<Value> {
+        let controls = self.scenarios.lock().expect("scenario observations");
+        let control = controls.get(id).ok_or_else(crate::projects::not_found)?;
+        Ok(control.step_page(offset, limit))
+    }
+    pub(crate) fn new(
+        task_id: String,
+        events: mpsc::Sender<TimelineEntry>,
+        drops: Arc<AtomicU64>,
+        journal: Option<crate::packet_journal::PacketJournal>,
+    ) -> Self {
+        Self {
+            task_id,
+            terminals: Mutex::new(TerminalObservations::default()),
+            scenarios: Mutex::new(BTreeMap::new()),
+            events,
+            drops,
+            journal,
+        }
+    }
+    pub(crate) fn snapshot(&self, batch: BatchSnapshot, full: bool) -> Value {
         let terminals = self.terminals.lock().expect("terminal observations");
         let mut metrics = terminals.retired_metrics.clone();
         let states: Vec<_> = terminals
@@ -387,7 +500,11 @@ impl TaskObservation {
             .values()
             .map(|control| {
                 metrics.merge(&control.metrics());
-                control.snapshot()
+                let mut snapshot = control.snapshot();
+                if self.journal.is_some() {
+                    snapshot.id = project_terminal_id(&snapshot.id).into();
+                }
+                snapshot
             })
             .collect();
         let scenarios: BTreeMap<_, _> = self
@@ -407,6 +524,16 @@ impl TaskObservation {
             })
             .collect();
         json!({"batch":batch,"terminals":states,"scenarios":scenarios,"metrics":metrics})
+    }
+}
+fn project_terminal_id(id: &str) -> &str {
+    match id.rsplit_once(":session") {
+        Some((base, number))
+            if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            base
+        }
+        _ => id,
     }
 }
 fn project_event(
@@ -542,6 +669,12 @@ impl HostRegistry {
         }
         let runtime = tokio::runtime::Handle::try_current().map_err(io_error)?;
         let storage = Storage::open(root.as_ref(), limits.upload_bytes)?;
+        if std::fs::symlink_metadata(storage.root.join("workspace.sqlite3")).is_ok() {
+            return Err(SimulatorError::new(
+                ErrorCategory::UnsupportedFormat,
+                "this workspace uses SQLite projects; the legacy global registry cannot open it; use the project host or restore a matching pre-upgrade backup",
+            ));
+        }
         let mut tasks = BTreeMap::new();
         let mut requests = BTreeMap::new();
         for mut saved in storage.load_tasks::<SavedTask>()? {
@@ -924,6 +1057,7 @@ impl HostRegistry {
             scenarios: Mutex::new(BTreeMap::new()),
             events: self.0.events.clone(),
             drops: self.0.queue_drops.clone(),
+            journal: None,
         });
         let reference = self.0.reference.lock().expect("reference runtime").clone();
         let result = HostedBatchExecution::start_configured(
@@ -938,6 +1072,7 @@ impl HostRegistry {
                     ExecutionMode::Continuous
                 },
                 manual: request.kind == TaskKind::Terminal,
+                ..Default::default()
             },
         );
         let mut task = Task {

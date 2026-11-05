@@ -1,5 +1,5 @@
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     body::Body,
     extract::{DefaultBodyLimit, Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
@@ -11,56 +11,34 @@ use axum::{
     routing::{get, post},
 };
 use futures_util::stream;
-use jt808_host::{HostCall, HostRegistry};
+use jt808_host::{AuthenticatedUser, ProjectCall, ProjectConfig, ProjectHost};
 use jt808_protocol::{ErrorCategory, SimulatorError};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::{
-    collections::{BTreeMap, VecDeque},
-    convert::Infallible,
-    path::PathBuf,
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
-};
-use subtle::ConstantTimeEq;
+use std::{collections::VecDeque, convert::Infallible, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 
 pub struct WebConfig {
-    pub password: String,
     pub public_origin: String,
     pub secure_cookie: bool,
-    pub session_ttl: Duration,
     pub static_dir: PathBuf,
-    pub max_sessions: usize,
     pub max_subscriptions: usize,
 }
 impl WebConfig {
-    pub fn local(password: String, port: u16, static_dir: PathBuf) -> Self {
+    pub fn local(port: u16, static_dir: PathBuf) -> Self {
         Self {
-            password,
             public_origin: format!("http://127.0.0.1:{port}"),
             secure_cookie: false,
-            session_ttl: Duration::from_secs(8 * 60 * 60),
             static_dir,
-            max_sessions: 256,
             max_subscriptions: 64,
         }
     }
 }
-struct Session {
-    expires: Instant,
-}
 struct Application {
-    registry: HostRegistry,
-    password_digest: [u8; 32],
-    password_salt: [u8; 32],
+    host: ProjectHost,
     origin: String,
     secure: bool,
-    ttl: Duration,
     static_dir: PathBuf,
-    sessions: Mutex<BTreeMap<String, Session>>,
-    max_sessions: usize,
     subscriptions: Arc<Semaphore>,
 }
 #[derive(Clone)]
@@ -75,8 +53,10 @@ impl IntoResponse for WebError {
 impl From<SimulatorError> for WebError {
     fn from(error: SimulatorError) -> Self {
         let status = match error.category {
+            ErrorCategory::Authentication => StatusCode::UNAUTHORIZED,
+            ErrorCategory::NotFound => StatusCode::NOT_FOUND,
             ErrorCategory::Conflict => StatusCode::CONFLICT,
-            ErrorCategory::Capacity => StatusCode::PAYLOAD_TOO_LARGE,
+            ErrorCategory::Capacity => StatusCode::TOO_MANY_REQUESTS,
             ErrorCategory::Io | ErrorCategory::Interrupted => StatusCode::INTERNAL_SERVER_ERROR,
             _ => StatusCode::UNPROCESSABLE_ENTITY,
         };
@@ -86,30 +66,19 @@ impl From<SimulatorError> for WebError {
 fn denied(status: StatusCode, message: &str) -> WebError {
     WebError(
         status,
-        SimulatorError::new(ErrorCategory::Configuration, message),
+        SimulatorError::new(
+            if status == StatusCode::UNAUTHORIZED {
+                ErrorCategory::Authentication
+            } else {
+                ErrorCategory::Configuration
+            },
+            message,
+        ),
     )
 }
-fn token() -> jt808_protocol::Result<String> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes)
-        .map_err(|_| SimulatorError::new(ErrorCategory::Io, "OS random source unavailable"))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-fn digest(salt: &[u8; 32], password: &str) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    hash.update(salt);
-    hash.update(password.as_bytes());
-    hash.finalize().into()
-}
 impl WebApplication {
-    pub fn new(registry: HostRegistry, mut config: WebConfig) -> jt808_protocol::Result<Self> {
-        if config.password.is_empty() || config.password.len() > 4096 {
-            return Err(SimulatorError::new(
-                ErrorCategory::Configuration,
-                "configure a nonempty shared password of at most 4096 bytes",
-            ));
-        }
-        let origin = config.public_origin.trim_end_matches('/').to_string();
+    pub fn new(host: ProjectHost, config: WebConfig) -> jt808_protocol::Result<Self> {
+        let origin = config.public_origin.trim_end_matches('/').to_owned();
         let uri: axum::http::Uri = origin.parse().map_err(|_| {
             SimulatorError::new(ErrorCategory::Configuration, "invalid public origin")
         })?;
@@ -125,37 +94,27 @@ impl WebApplication {
                 "public origin must be an HTTP(S) origin; Secure cookie requires HTTPS",
             ));
         }
-        if config.session_ttl.is_zero() || config.max_sessions == 0 || config.max_subscriptions == 0
-        {
+        if config.max_subscriptions == 0 {
             return Err(SimulatorError::new(
                 ErrorCategory::Configuration,
-                "session and subscription limits must be positive",
+                "subscription capacity must be positive",
             ));
         }
-        let mut salt = [0u8; 32];
-        getrandom::fill(&mut salt)
-            .map_err(|_| SimulatorError::new(ErrorCategory::Io, "OS random source unavailable"))?;
-        let password_digest = digest(&salt, &config.password);
-        config.password.clear();
-        let static_dir = config.static_dir.canonicalize().map_err(|e| {
-            SimulatorError::new(ErrorCategory::Io, format!("static assets unavailable: {e}"))
-        })?;
+        let static_dir = config
+            .static_dir
+            .canonicalize()
+            .map_err(|_| SimulatorError::new(ErrorCategory::Io, "static assets unavailable"))?;
         if !static_dir.join("index.html").is_file() {
             return Err(SimulatorError::new(
                 ErrorCategory::Configuration,
-                "static directory requires index.html; run pnpm --filter @jt808/web build",
+                "static directory requires index.html; build the Web assets first",
             ));
         }
         Ok(Self(Arc::new(Application {
-            registry,
-            password_digest,
-            password_salt: salt,
+            host,
             origin,
             secure: config.secure_cookie,
-            ttl: config.session_ttl,
             static_dir,
-            sessions: Mutex::new(BTreeMap::new()),
-            max_sessions: config.max_sessions,
             subscriptions: Arc::new(Semaphore::new(config.max_subscriptions)),
         })))
     }
@@ -167,46 +126,48 @@ impl WebApplication {
             .route("/api/v1/codec/decode", post(codec_decode))
             .route("/api/v1/codec/compare", post(codec_compare))
             .route("/api/v1/snapshot", get(snapshot))
-            .route("/api/v1/jobs", get(jobs).post(start))
-            .route("/api/v1/jobs/{id}", get(job))
-            .route("/api/v1/jobs/{id}/stop", post(stop))
-            .route("/api/v1/resources", get(resources))
+            .route("/api/v1/projects", get(projects).post(project_create))
             .route(
-                "/api/v1/resources/{*name}",
-                get(resource_read).put(resource_save),
+                "/api/v1/projects/{id}",
+                get(project_get).put(project_save).delete(project_delete),
             )
+            .route(
+                "/api/v1/projects/{id}/resources/{*name}",
+                get(project_resource),
+            )
+            .route("/api/v1/projects/{id}/export", get(project_export))
             .route("/api/v1/reports/{id}", get(report))
             .route("/api/v1/events", get(events))
+            .route("/api/v1/account/password", post(change_password))
             .route_layer(middleware::from_fn_with_state(self.clone(), authenticate));
         Router::new()
             .merge(protected)
             .route("/api/v1/session", get(session).post(login).delete(logout))
+            .route("/api/v1/account/register", post(register))
+            .route("/api/v1/initialization", get(initialization))
             .fallback(static_file)
             .layer(DefaultBodyLimit::max(upload_bytes))
             .layer(middleware::from_fn_with_state(self.clone(), request_guard))
             .with_state(self.clone())
     }
-    fn authorize(&self, headers: &HeaderMap) -> WebResult<String> {
-        let key = cookie(headers)
-            .ok_or_else(|| denied(StatusCode::UNAUTHORIZED, "请先登录共享工作区。"))?;
-        if self.valid_session(&key) {
-            Ok(key)
-        } else {
-            Err(denied(
+    async fn authorize(&self, headers: &HeaderMap) -> WebResult<AuthenticatedUser> {
+        let token =
+            cookie(headers).ok_or_else(|| denied(StatusCode::UNAUTHORIZED, "请先登录。"))?;
+        let user = self.0.host.accounts().authenticate(&token).await?;
+        if headers
+            .get("x-jt808-session")
+            .is_some_and(|context| context.to_str().ok() != Some(user.session_context().as_str()))
+        {
+            return Err(denied(
                 StatusCode::UNAUTHORIZED,
-                "登录会话已过期，请重新登录。",
-            ))
+                "browser session changed; sign in again",
+            ));
         }
+        Ok(user)
     }
-    fn valid_session(&self, key: &str) -> bool {
-        let mut sessions = self.0.sessions.lock().expect("web sessions");
-        let now = Instant::now();
-        sessions.retain(|_, s| s.expires > now);
-        sessions.contains_key(key)
-    }
-    fn cookie(&self, key: &str, age: u64) -> String {
+    fn cookie(&self, token: &str, age: u64) -> String {
         format!(
-            "jt808_session={key}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{}",
+            "jt808_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{}",
             if self.0.secure { "; Secure" } else { "" }
         )
     }
@@ -219,7 +180,7 @@ fn cookie(headers: &HeaderMap) -> Option<String> {
         .split(';')
         .filter_map(|s| s.trim().split_once('='))
         .find(|(key, _)| *key == "jt808_session")
-        .map(|(_, value)| value.into())
+        .map(|(_, value)| value.to_owned())
 }
 async fn request_guard(
     State(app): State<WebApplication>,
@@ -254,164 +215,345 @@ async fn request_guard(
     response.headers_mut().insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"));
     response
 }
-async fn authenticate(State(app): State<WebApplication>, request: Request, next: Next) -> Response {
-    match app.authorize(request.headers()) {
-        Ok(_) => next.run(request).await,
+async fn authenticate(
+    State(app): State<WebApplication>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    match app.authorize(request.headers()).await {
+        Ok(user) => {
+            request.extensions_mut().insert(user);
+            next.run(request).await
+        }
         Err(error) => error.into_response(),
     }
 }
 #[derive(Deserialize)]
-struct Login {
+#[serde(deny_unknown_fields)]
+struct Credentials {
+    username: String,
     password: String,
 }
-async fn login(State(app): State<WebApplication>, Json(login): Json<Login>) -> WebResult<Response> {
-    if login.password.len() > 4096
-        || !bool::from(digest(&app.0.password_salt, &login.password).ct_eq(&app.0.password_digest))
-    {
-        return Err(denied(StatusCode::UNAUTHORIZED, "访问密码不正确。"));
-    }
-    let key = token()?;
-    let mut sessions = app.0.sessions.lock().expect("web sessions");
-    let now = Instant::now();
-    sessions.retain(|_, s| s.expires > now);
-    if sessions.len() >= app.0.max_sessions {
-        return Err(denied(
-            StatusCode::TOO_MANY_REQUESTS,
-            "session capacity reached",
-        ));
-    }
-    sessions.insert(
-        key.clone(),
-        Session {
-            expires: now + app.0.ttl,
-        },
-    );
+async fn login(
+    State(app): State<WebApplication>,
+    Json(input): Json<Credentials>,
+) -> WebResult<Response> {
+    let session = app
+        .0
+        .host
+        .accounts()
+        .login(&input.username, &input.password)
+        .await?;
+    let user = app.0.host.accounts().authenticate(&session.token).await?;
     let mut response = Json(
-        json!({"authenticated":true,"sharedWorkspace":true,"expiresInSeconds":app.0.ttl.as_secs()}),
+        json!({"authenticated":true,"generation":user.session_context(),"session":session.summary}),
     )
     .into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
-        HeaderValue::from_str(&app.cookie(&key, app.0.ttl.as_secs())).expect("cookie header"),
+        HeaderValue::from_str(&app.cookie(
+            &session.token,
+            app.0.host.accounts().session_ttl().as_secs(),
+        ))
+        .expect("session cookie"),
     );
     Ok(response)
 }
-async fn session(State(app): State<WebApplication>, headers: HeaderMap) -> WebResult<Json<Value>> {
-    app.authorize(&headers)?;
-    Ok(Json(json!({"authenticated":true,"sharedWorkspace":true})))
+async fn register(
+    State(app): State<WebApplication>,
+    Json(input): Json<Credentials>,
+) -> WebResult<Json<Value>> {
+    Ok(Json(json!(
+        app.0
+            .host
+            .accounts()
+            .register(&input.username, &input.password)
+            .await?
+    )))
 }
-async fn logout(State(app): State<WebApplication>, headers: HeaderMap) -> Response {
-    if let Some(key) = cookie(&headers) {
-        app.0.sessions.lock().expect("web sessions").remove(&key);
+async fn initialization(State(app): State<WebApplication>) -> WebResult<Json<Value>> {
+    Ok(Json(app.0.host.initialization().await?))
+}
+async fn session(State(app): State<WebApplication>, headers: HeaderMap) -> WebResult<Json<Value>> {
+    let user = app.authorize(&headers).await?;
+    Ok(Json(
+        json!({"authenticated":true,"generation":user.session_context(),"session":app.0.host.accounts().session(&user).await?}),
+    ))
+}
+async fn logout(State(app): State<WebApplication>, headers: HeaderMap) -> WebResult<Response> {
+    // An old tab must not clear or revoke another tab's replacement cookie.
+    if headers.contains_key("x-jt808-session") {
+        app.authorize(&headers).await?;
+    }
+    if let Ok(user) = app.authorize(&headers).await {
+        app.0.host.accounts().logout(&user).await?;
     }
     let mut response = Json(json!({"authenticated":false})).into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
-        HeaderValue::from_str(&app.cookie("", 0)).expect("cookie header"),
-    );
-    response
-}
-async fn rpc(
-    State(app): State<WebApplication>,
-    Json(request): Json<HostCall>,
-) -> WebResult<Json<Value>> {
-    Ok(Json(app.0.registry.call(request).await?))
-}
-async fn call(app: WebApplication, operation: &str, input: Value) -> WebResult<Json<Value>> {
-    let request = serde_json::from_value(json!({"operation":operation,"input":input}))
-        .map_err(|_| denied(StatusCode::UNPROCESSABLE_ENTITY, "invalid operation input"))?;
-    Ok(Json(app.0.registry.call(request).await?))
-}
-async fn capabilities(State(app): State<WebApplication>) -> WebResult<Json<Value>> {
-    call(app, "capabilities", json!({})).await
-}
-async fn codec_encode(
-    State(app): State<WebApplication>,
-    Json(input): Json<Value>,
-) -> WebResult<Json<Value>> {
-    call(app, "codecEncode", input).await
-}
-async fn codec_decode(
-    State(app): State<WebApplication>,
-    Json(input): Json<Value>,
-) -> WebResult<Json<Value>> {
-    call(app, "codecDecode", input).await
-}
-async fn codec_compare(
-    State(app): State<WebApplication>,
-    Json(input): Json<Value>,
-) -> WebResult<Json<Value>> {
-    call(app, "compare", input).await
-}
-async fn snapshot(State(app): State<WebApplication>) -> Json<jt808_host::WorkspaceSnapshot> {
-    Json(app.0.registry.snapshot().await)
-}
-async fn jobs(State(app): State<WebApplication>) -> Json<Vec<jt808_host::TaskSummary>> {
-    Json(app.0.registry.snapshot().await.tasks)
-}
-async fn start(
-    State(app): State<WebApplication>,
-    Json(request): Json<jt808_host::StartRequest>,
-) -> WebResult<Json<jt808_host::TaskSummary>> {
-    Ok(Json(app.0.registry.start(request).await?))
-}
-async fn job(
-    State(app): State<WebApplication>,
-    Path(id): Path<String>,
-) -> WebResult<Json<jt808_host::TaskSummary>> {
-    Ok(Json(app.0.registry.task(&id).await?))
-}
-async fn stop(
-    State(app): State<WebApplication>,
-    Path(id): Path<String>,
-) -> WebResult<Json<jt808_host::TaskSummary>> {
-    Ok(Json(app.0.registry.stop(&id).await?))
-}
-async fn resources(State(app): State<WebApplication>) -> WebResult<Json<Value>> {
-    call(app, "resources", json!({})).await
-}
-async fn resource_read(
-    State(app): State<WebApplication>,
-    Path(name): Path<String>,
-) -> WebResult<Json<Value>> {
-    call(app, "resourceRead", json!({"name":name})).await
-}
-#[derive(Deserialize)]
-struct SaveResource {
-    content: String,
-}
-async fn resource_save(
-    State(app): State<WebApplication>,
-    Path(name): Path<String>,
-    Json(input): Json<SaveResource>,
-) -> WebResult<Json<Value>> {
-    call(
-        app,
-        "resourceSave",
-        json!({"name":name,"content":input.content}),
-    )
-    .await
-}
-async fn report(State(app): State<WebApplication>, Path(id): Path<String>) -> WebResult<Response> {
-    let report = app.0.registry.report(&id).await?;
-    let mut response = Json(report).into_response();
-    response.headers_mut().insert(
-        header::CONTENT_DISPOSITION,
-        HeaderValue::from_static("attachment; filename=jt808-report.json"),
+        HeaderValue::from_str(&app.cookie("", 0)).expect("session cookie"),
     );
     Ok(response)
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PasswordChange {
+    current_password: String,
+    new_password: String,
+}
+async fn change_password(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(input): Json<PasswordChange>,
+) -> WebResult<Response> {
+    app.0
+        .host
+        .accounts()
+        .change_password(&user, &input.current_password, &input.new_password)
+        .await?;
+    let mut response = Json(json!({"authenticated":false})).into_response();
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&app.cookie("", 0)).expect("session cookie"),
+    );
+    Ok(response)
+}
+async fn rpc(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(request): Json<ProjectCall>,
+) -> WebResult<Json<Value>> {
+    Ok(Json(app.0.host.call(&user, request).await?))
+}
+async fn call(
+    app: WebApplication,
+    user: AuthenticatedUser,
+    operation: &str,
+    input: Value,
+) -> WebResult<Json<Value>> {
+    let request = serde_json::from_value(json!({"operation":operation,"input":input}))
+        .map_err(|_| denied(StatusCode::UNPROCESSABLE_ENTITY, "invalid operation input"))?;
+    Ok(Json(app.0.host.call(&user, request).await?))
+}
+async fn capabilities(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+) -> WebResult<Json<Value>> {
+    call(app, user, "capabilities", json!({})).await
+}
+async fn codec_encode(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(input): Json<Value>,
+) -> WebResult<Json<Value>> {
+    call(app, user, "codecEncode", input).await
+}
+async fn codec_decode(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(input): Json<Value>,
+) -> WebResult<Json<Value>> {
+    call(app, user, "codecDecode", input).await
+}
+async fn codec_compare(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(input): Json<Value>,
+) -> WebResult<Json<Value>> {
+    call(app, user, "compare", input).await
+}
+async fn snapshot(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+) -> WebResult<Json<Value>> {
+    call(app, user, "snapshot", json!({})).await
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Page {
+    #[serde(default)]
+    offset: u32,
+    #[serde(default = "page_limit")]
+    limit: u32,
+}
+fn page_limit() -> u32 {
+    50
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Revision {
+    revision: Option<u32>,
+}
+async fn projects(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Query(page): Query<Page>,
+) -> WebResult<Json<Value>> {
+    call(
+        app,
+        user,
+        "projectList",
+        json!({"offset":page.offset,"limit":page.limit}),
+    )
+    .await
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewProject {
+    name: String,
+    description: String,
+    config: ProjectConfig,
+}
+async fn project_create(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(input): Json<NewProject>,
+) -> WebResult<Json<Value>> {
+    call(
+        app,
+        user,
+        "projectCreate",
+        json!({"name":input.name,"description":input.description,"config":input.config}),
+    )
+    .await
+}
+async fn project_get(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path(id): Path<String>,
+    Query(revision): Query<Revision>,
+) -> WebResult<Json<Value>> {
+    call(
+        app,
+        user,
+        "projectGet",
+        json!({"projectId":id,"revision":revision.revision}),
+    )
+    .await
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SaveProject {
+    expected_revision: u32,
+    name: String,
+    description: String,
+    config: ProjectConfig,
+}
+async fn project_save(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path(id): Path<String>,
+    Json(input): Json<SaveProject>,
+) -> WebResult<Json<Value>> {
+    call(app,user,"projectSave",json!({"projectId":id,"expectedRevision":input.expected_revision,"name":input.name,"description":input.description,"config":input.config})).await
+}
+async fn project_delete(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path(id): Path<String>,
+) -> WebResult<Json<Value>> {
+    call(app, user, "projectDelete", json!({"projectId":id})).await
+}
+async fn project_resource(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path((id, name)): Path<(String, String)>,
+    Query(revision): Query<Revision>,
+) -> WebResult<Response> {
+    let value = app
+        .0
+        .host
+        .call(
+            &user,
+            ProjectCall::ProjectResource {
+                project_id: id,
+                revision: revision.revision,
+                name,
+            },
+        )
+        .await?;
+    let content = value["content"]
+        .as_str()
+        .ok_or_else(|| {
+            denied(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "resource content unavailable",
+            )
+        })?
+        .to_owned();
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=jt808-scenario.json",
+            ),
+        ],
+        content,
+    )
+        .into_response())
+}
+async fn project_export(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path(id): Path<String>,
+) -> WebResult<Response> {
+    let exported = app
+        .0
+        .host
+        .call(&user, ProjectCall::ProjectExport { project_id: id })
+        .await?;
+    Ok((
+        [(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=jt808-project.json",
+        )],
+        Json(exported["document"].clone()),
+    )
+        .into_response())
+}
+async fn report(
+    State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path(id): Path<String>,
+) -> WebResult<Response> {
+    let report = app
+        .0
+        .host
+        .call(&user, ProjectCall::RunReport { run_id: id })
+        .await?;
+    Ok((
+        [(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=jt808-report.json",
+        )],
+        Json(report),
+    )
+        .into_response())
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct EventQuery {
     #[serde(default)]
     cursor: String,
+    generation: Option<String>,
 }
 async fn events(
     State(app): State<WebApplication>,
+    Extension(user): Extension<AuthenticatedUser>,
     headers: HeaderMap,
     Query(query): Query<EventQuery>,
 ) -> WebResult<Response> {
-    let key = app.authorize(&headers)?;
+    if query
+        .generation
+        .as_ref()
+        .is_some_and(|context| context != &user.session_context())
+    {
+        return Err(denied(
+            StatusCode::UNAUTHORIZED,
+            "browser session changed; sign in again",
+        ));
+    }
     let permit = app
         .0
         .subscriptions
@@ -423,37 +565,65 @@ async fn events(
                 "event subscription capacity reached",
             )
         })?;
+    let subscription = app.0.host.subscribe(&user).await?;
+    let invalidations = app.0.host.accounts().invalidations();
     let cursor = headers
         .get("last-event-id")
         .and_then(|h| h.to_str().ok())
         .filter(|s| !s.is_empty())
         .unwrap_or(&query.cursor)
         .to_owned();
-    let updates = app.0.registry.updates();
+    if cursor.len() > 256 {
+        return Err(denied(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "event cursor exceeds 256 bytes",
+        ));
+    }
     let stream = stream::unfold(
-        (app, key, cursor, updates, VecDeque::new(), permit),
-        |(app, key, mut cursor, mut updates, mut pending, _permit)| async move {
+        (
+            app,
+            user,
+            subscription,
+            cursor,
+            VecDeque::new(),
+            invalidations,
+            permit,
+        ),
+        |(app, user, mut subscription, mut cursor, mut pending, mut invalidations, permit)| async move {
             loop {
-                if !app.valid_session(&key) || app.0.registry.is_shutting_down().await {
+                if app.0.host.is_shutting_down()
+                    || app.0.host.accounts().session(&user).await.is_err()
+                {
                     return None;
                 }
                 if let Some(event) = pending.pop_front() {
-                    let event: jt808_host::HostEvent = event;
+                    let event: jt808_host::ProjectEvent = event;
                     cursor = event.cursor.clone();
                     let event = Event::default()
                         .id(&cursor)
                         .json_data(event)
-                        .expect("host event JSON");
+                        .expect("private event JSON");
                     return Some((
                         Ok::<_, Infallible>(event),
-                        (app, key, cursor, updates, pending, _permit),
+                        (
+                            app,
+                            user,
+                            subscription,
+                            cursor,
+                            pending,
+                            invalidations,
+                            permit,
+                        ),
                     ));
                 }
-                pending = app.0.registry.events_since(&cursor).await.into();
+                pending = match app.0.host.events_since(&user, &subscription, &cursor).await {
+                    Ok(events) => events.into(),
+                    Err(_) => return None,
+                };
                 if !pending.is_empty() {
                     continue;
                 }
-                tokio::select! {result=updates.changed()=>if result.is_err(){return None;},_ = tokio::time::sleep(Duration::from_secs(1))=>{}}
+                tokio::select! {result=subscription.changed()=>if result.is_err(){return None;},result=invalidations.changed()=>if result.is_err(){return None;},_=tokio::time::sleep(Duration::from_millis(250))=>{}}
             }
         },
     );

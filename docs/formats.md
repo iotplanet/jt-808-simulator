@@ -50,3 +50,26 @@ Web 在服务器工作区内保存配置和场景，按资源位置解析相同�
 [报告格式示例](../examples/reports/cancelled-format-example.json) 保存生效配置、组计划、环境、终端与步骤结果、累计计数、有界失败样本及观测丢弃。该文件标注仅为格式示例，没有实际联网结果。通过、失败、用户取消和进程中断分开表示；中断报告可包含最后保存时间和历史缺口。
 
 错误使用 `category`、`message`、可选 `path` 和 `rawHex`，方便 CLI、Desktop 和 Web 定位同一个配置、步骤或协议字段。公共文件不包含 Java 类名、参考服务凭据或模拟器访问密码。
+
+## 项目交换文档
+
+项目使用独立的 `formatVersion: 1`、`documentType: "project"` 封套，包含名称、说明及 `config`。`config` 保存原 profile、相对场景资源原文、执行/重连/恢复及观测保留策略和可选参考设置。完整的[混合百终端持续项目](../examples/projects/mixed-terminal-project.json)包含三版、TCP/UDP、20 位号码和字符串种子；它是配置示例，不代表已经完成长跑验收。
+
+项目导出不包含数据库身份、账号、会话、活动运行或运行意图。资源原文使用字符串存储，未修改的 JSON 文本及任意精度数字可精确保留。导入总是创建当前账号的新本地项目，默认停止、自动运行关闭；外来 owner、运行意图等字段会被拒绝，相对资源缺失或越界时不提交项目。
+
+普通导出及导入会移除已知凭据字面量（password/token/secret/bearer/apiKey/authenticationCode 等字段，包含相应命名变量），并提供具体资源提示；带内嵌账号或查询串的参考 URL 会移除并禁用参考能力。需要的值应在目标执行端检查后配置。用户自行在其他业务字符串或原始 Hex 中嵌入的数据属于场景内容，交换前仍需核对；宿主会话和参考 bearer 从不进入项目交换结构。
+
+旧 profile 导入保留有限时长语义及全部引用场景。独立 scenario 导入需要同时提供目标 profile，新资源绑定到该项目的 `scenarios/imported.json`。旧 RunReport 导入为一个停止项目及独立历史运行，保留原结果并标注“导入、未在本机执行”；原运行标识不成为本地身份，来源路径与宿主集成数据不会作为本地文件访问能力。
+
+## 导出为 CLI profile
+
+兼容导出返回 `profile`、相对路径到原文的 `resources`、`cliArguments` 和 `warnings`。将 profile 保存为 `jt808-profile.json`，按相对目录写出资源后，可直接使用 CLI：
+
+```sh
+jt808 load --profile jt808-profile.json --dry-run
+# 持续项目必须保留返回的额外参数：
+jt808 load --profile jt808-profile.json --continuous --dry-run
+jt808 load --profile jt808-profile.json --continuous --output report.json
+```
+
+有限项目将项目有限时长与有限重连次数写入 profile；持续项目明确返回 `--continuous`。profile v1 不能表达宿主重启、恢复入口、项目故障策略、观测保留和账号归属，这些策略在兼容结果中列为缺失。CLI 的 `--continuous` 同时选择持续重连，因此“有限时长 + 持续重连”及“持续时长 + 有限重连”无法通过现有旧文件完全表达，导出会明确提示差异。

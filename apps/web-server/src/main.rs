@@ -1,5 +1,8 @@
-use clap::Parser;
-use jt808_host::{HostLimits, HostRegistry, ReferenceRuntime, ReferenceSettings};
+use clap::{Parser, Subcommand};
+use jt808_host::{
+    AccountOptions, AccountService, HostLimits, LegacyClaimMode, LegacyMigrationService,
+    ProjectHost, ProjectHostOptions, ReferenceRuntime, ReferenceSettings, WorkspaceDatabase,
+};
 use jt808_web::{WebApplication, WebConfig};
 use std::{net::IpAddr, path::PathBuf, time::Duration};
 
@@ -20,6 +23,8 @@ struct Args {
     secure_cookie: bool,
     #[arg(long)]
     password_file: Option<PathBuf>,
+    #[arg(long)]
+    registration_open: bool,
     #[arg(long, default_value_t = 28800)]
     session_seconds: u64,
     #[arg(long, default_value_t = 8)]
@@ -34,6 +39,43 @@ struct Args {
     reference_config: Option<std::path::PathBuf>,
     #[arg(long)]
     capabilities: bool,
+    #[command(subcommand)]
+    maintenance: Option<Maintenance>,
+}
+
+#[derive(Subcommand)]
+enum Maintenance {
+    /// 本机维护：创建执行端账号，不启动 HTTP 或 808 连接
+    CreateUser {
+        #[arg(long)]
+        username: String,
+        #[arg(long)]
+        password_file: PathBuf,
+    },
+    /// 本机维护：重置本人或其他本机账号密码并撤销其会话
+    ResetPassword {
+        #[arg(long)]
+        username: String,
+        #[arg(long)]
+        password_file: PathBuf,
+    },
+    /// 本机维护：把无归属的旧 JSON 工作区认领给已有账号；不启动终端
+    ClaimLegacy {
+        #[arg(long)]
+        username: String,
+        #[arg(long)]
+        password_file: PathBuf,
+    },
+    /// 本机在线备份：一致数据库快照和已索引文件，输出到不存在的新目录
+    Backup {
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// 本机恢复：--data-dir 必须是不存在的新目录，默认禁用自动运行
+    Restore {
+        #[arg(long)]
+        backup: PathBuf,
+    },
 }
 
 #[tokio::main]
@@ -45,6 +87,76 @@ async fn main() {
 }
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
+    let maintenance = match args.maintenance {
+        Some(Maintenance::Backup { output }) => {
+            let manifest = jt808_host::backup_workspace(&args.data_dir, output).await?;
+            println!("{}", serde_json::to_string(&manifest)?);
+            return Ok(());
+        }
+        Some(Maintenance::Restore { backup }) => {
+            let manifest = jt808_host::restore_workspace(backup, &args.data_dir).await?;
+            println!("{}", serde_json::to_string(&manifest)?);
+            return Ok(());
+        }
+        operation => operation,
+    };
+    if let Some(operation) = maintenance {
+        let (username, password_file, action) = match operation {
+            Maintenance::CreateUser {
+                username,
+                password_file,
+            } => (username, password_file, 0),
+            Maintenance::ResetPassword {
+                username,
+                password_file,
+            } => (username, password_file, 1),
+            Maintenance::ClaimLegacy {
+                username,
+                password_file,
+            } => (username, password_file, 2),
+            Maintenance::Backup { .. } | Maintenance::Restore { .. } => {
+                unreachable!("handled local backup maintenance")
+            }
+        };
+        let password = std::fs::read_to_string(password_file)?
+            .trim_end_matches(['\r', '\n'])
+            .to_owned();
+        let database = WorkspaceDatabase::open(&args.data_dir, Default::default()).await?;
+        let accounts = AccountService::new(
+            database.clone(),
+            AccountOptions {
+                registration_open: false,
+                ..Default::default()
+            },
+        )
+        .await?;
+        let result = if action == 1 {
+            accounts
+                .reset_local_password(&username, &password)
+                .await
+                .map(|_| serde_json::json!({"ok":true}))
+        } else if action == 0 {
+            accounts
+                .create_local_user(&username, &password)
+                .await
+                .map(|_| serde_json::json!({"ok":true}))
+        } else {
+            async {
+                let session = accounts.login(&username, &password).await?;
+                let user = accounts.authenticate(&session.token).await?;
+                let result = LegacyMigrationService::local(&accounts)
+                    .await?
+                    .claim(&user, None)
+                    .await;
+                accounts.logout(&user).await?;
+                result.map(|receipt| serde_json::json!({"ok":true,"migration":receipt}))
+            }
+            .await
+        };
+        database.shutdown().await?;
+        println!("{}", result?);
+        return Ok(());
+    }
     let settings: ReferenceSettings = match args.reference_config {
         Some(path) => serde_json::from_str(&std::fs::read_to_string(path)?)?,
         None => Default::default(),
@@ -58,16 +170,20 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
-    let password = if let Some(path) = args.password_file {
-        std::fs::read_to_string(path)?
-            .trim_end_matches(['\r', '\n'])
-            .to_owned()
+    let former_password = if let Some(path) = args.password_file {
+        Some(
+            std::fs::read_to_string(path)?
+                .trim_end_matches(['\r', '\n'])
+                .to_owned(),
+        )
     } else {
-        std::env::var("JT808_WEB_PASSWORD")
-            .map_err(|_| "set JT808_WEB_PASSWORD or --password-file")?
+        std::env::var("JT808_WEB_PASSWORD").ok()
     };
-    if password.is_empty() {
-        return Err("configure a nonempty shared password".into());
+    if former_password
+        .as_ref()
+        .is_some_and(|p| p.is_empty() || p.len() > 4096)
+    {
+        return Err("former deployment password must contain 1..4096 bytes".into());
     }
     let limits = HostLimits {
         active_tasks: args.max_active_tasks,
@@ -76,7 +192,21 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         event_retention: args.event_retention,
         ..Default::default()
     };
-    let registry = HostRegistry::open(args.data_dir, reference, limits)?;
+    let host = ProjectHost::open(
+        args.data_dir,
+        ProjectHostOptions {
+            limits,
+            accounts: AccountOptions {
+                registration_open: args.registration_open,
+                session_ttl: Duration::from_secs(args.session_seconds),
+                ..Default::default()
+            },
+            legacy_claim: LegacyClaimMode::Web { former_password },
+            execution_location: "web-server".into(),
+            ..Default::default()
+        },
+    )
+    .await?;
     let origin = args.public_origin.unwrap_or_else(|| {
         format!(
             "http://{}:{}",
@@ -91,23 +221,22 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let config = WebConfig {
         public_origin: origin.clone(),
         secure_cookie: args.secure_cookie,
-        session_ttl: Duration::from_secs(args.session_seconds),
-        ..WebConfig::local(password, args.port, args.static_dir)
+        ..WebConfig::local(args.port, args.static_dir)
     };
-    let app = WebApplication::new(registry.clone(), config)?;
+    let app = WebApplication::new(host.clone(), config)?;
     let listener = tokio::net::TcpListener::bind((args.bind, args.port)).await?;
     eprintln!(
         "JT808 Web listening on {} · origin {origin} · 808/参考请求由服务器执行",
         listener.local_addr()?
     );
-    let shutdown_registry = registry.clone();
+    let shutdown_host = host.clone();
     axum::serve(listener, app.router(args.max_upload_bytes))
         .with_graceful_shutdown(async move {
             shutdown_signal().await;
-            let _ = shutdown_registry.shutdown().await;
+            let _ = shutdown_host.shutdown().await;
         })
         .await?;
-    registry.shutdown().await?;
+    host.shutdown().await?;
     Ok(())
 }
 async fn shutdown_signal() {

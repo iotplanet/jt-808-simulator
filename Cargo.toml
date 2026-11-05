@@ -41,3 +41,14 @@ tauri-build = "2"
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+# Keep CPU-intensive cryptographic kernels optimized during local development.
+# Password parameters and on-disk checksum verification match release builds.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+

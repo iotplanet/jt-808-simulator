@@ -148,7 +148,14 @@ pub struct RunPlan {
     pub groups: Vec<AllocatedGroup>,
 }
 pub fn plan_profile(profile: &Profile, limits: PlanLimits) -> Result<RunPlan> {
-    crate::config::validate_shape(profile)?;
+    plan_profile_with_deadline(profile, limits, crate::DeadlinePolicy::Finite)
+}
+pub fn plan_profile_with_deadline(
+    profile: &Profile,
+    limits: PlanLimits,
+    policy: crate::DeadlinePolicy,
+) -> Result<RunPlan> {
+    crate::config::validate_shape_with_deadline(profile, policy)?;
     if profile.groups.is_empty() {
         return Err(invalid("at least one group is required", "groups"));
     }

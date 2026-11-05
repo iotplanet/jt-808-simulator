@@ -30,10 +30,18 @@ pub enum ReconnectAuthentication {
     RegisterAgain,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReconnectLimit {
+    Finite(u32),
+    Continuous,
+}
+
 #[derive(Debug, Clone)]
 pub struct ClientLimits {
     pub business_retries: u32,
     pub reconnect_attempts: u32,
+    /// None preserves the legacy reconnect_attempts behavior without jitter.
+    pub reconnect_limit: Option<ReconnectLimit>,
     pub initial_backoff: Duration,
     pub max_backoff: Duration,
     pub shutdown_grace: Duration,
@@ -51,6 +59,7 @@ impl Default for ClientLimits {
         Self {
             business_retries: 0,
             reconnect_attempts: 3,
+            reconnect_limit: None,
             initial_backoff: Duration::from_secs(1),
             max_backoff: Duration::from_secs(30),
             shutdown_grace: Duration::from_secs(5),
@@ -740,17 +749,24 @@ impl Runner {
                     .config
                     .automatic_reconnect
                     .unwrap_or(self.config.mode == TerminalMode::Automatic)
-                || reconnects >= self.config.limits.reconnect_attempts
+                || match self.config.limits.reconnect_limit {
+                    Some(ReconnectLimit::Continuous) => false,
+                    Some(ReconnectLimit::Finite(limit)) => reconnects >= limit,
+                    None => reconnects >= self.config.limits.reconnect_attempts,
+                }
             {
                 self.transition(TerminalState::Failed, Some(error));
                 break;
             }
-            let attempt = reconnects + 1;
-            let delay = backoff_delay(
+            let attempt = reconnects.saturating_add(1);
+            let mut delay = backoff_delay(
                 self.config.limits.initial_backoff,
                 self.config.limits.max_backoff,
                 reconnects,
             );
+            if self.config.limits.reconnect_limit.is_some() {
+                delay = jitter_delay(delay, &self.config.id, attempt);
+            }
             self.transition(TerminalState::WaitingReconnect, Some(error));
             self.emit(TerminalEvent::ReconnectScheduled {
                 attempt,
@@ -961,6 +977,11 @@ impl Runner {
                         .at("request");
                         self.fail_pending(pending, error.clone(), RequestOutcome::Timeout);
                         if handshake {
+                            // A reachable socket can still point at an unavailable
+                            // JT808 service (especially UDP). Explicit reconnect
+                            // policies include missing handshake responses, while
+                            // the legacy default retains its fail-fast behavior.
+                            recoverable = self.config.limits.reconnect_limit.is_some();
                             fatal = Some(error);
                         }
                     }
@@ -1566,6 +1587,15 @@ fn backoff_delay(initial: Duration, maximum: Duration, exponent: u32) -> Duratio
     delay
 }
 
+// Stable per-terminal variation disperses a cohort while remaining reproducible.
+// Jitter reduces a capped delay by 0..20%, so it never exceeds the configured cap.
+fn jitter_delay(delay: Duration, id: &str, attempt: u32) -> Duration {
+    let hash = id.bytes().fold(u64::from(attempt), |h, b| {
+        h.wrapping_mul(0x100000001b3) ^ u64::from(b)
+    });
+    (delay - delay.mul_f64((hash % 201) as f64 / 1000.0)).max(Duration::from_nanos(1))
+}
+
 fn cancelled() -> SimulatorError {
     SimulatorError::new(ErrorCategory::Cancelled, "terminal was stopped")
 }
@@ -1573,6 +1603,23 @@ fn cancelled() -> SimulatorError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn continuous_jitter_stays_positive_below_cap_and_disperses_terminal_numbers() {
+        let cap = Duration::from_secs(30);
+        let values: std::collections::BTreeSet<_> = (0..100)
+            .map(|n| jitter_delay(cap, &format!("138{n:08}"), u32::MAX))
+            .collect();
+        assert!(values.len() > 10);
+        assert!(
+            values
+                .iter()
+                .all(|v| *v >= Duration::from_secs(24) && *v <= cap)
+        );
+        assert_eq!(
+            jitter_delay(Duration::from_nanos(1), "terminal", 1),
+            Duration::from_nanos(1)
+        );
+    }
     #[test]
     fn reconnect_backoff_doubles_to_cap_without_shift_or_duration_overflow() {
         let initial = Duration::from_secs(1);

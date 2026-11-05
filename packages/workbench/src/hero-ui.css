@@ -1,0 +1,50 @@
+@import "@heroui/styles";
+@source "./**/*.{ts,tsx}";
+
+/* Theme colors only. HeroUI owns radii, borders, shadows, sizing and states.
+   Keep its derived hover/focus/soft colors and light/dark shadow tokens intact. */
+:root {
+  --wb-background:#1c2026; --wb-panel:#232830; --wb-foreground:#d5d9e1; --wb-muted:#a0a8b6;
+  --wb-border:#303640; --wb-raised:#292e37; --wb-accent:#416bd5;
+  --wb-chrome:#14171c; --wb-sidebar:#1c2026; --wb-selected:#283a57;
+  --wb-send:#6bcde4; --wb-receive:#b4a1f5; --wb-success:#67d9a0; --wb-warning:#f0c66e; --wb-failure:#fb91a1;
+  --wb-input:var(--wb-panel);
+}
+:root[data-theme="light"] {
+  --wb-background:#fafbfc; --wb-panel:#f1f3f7; --wb-foreground:#303640; --wb-muted:#626b7a;
+  --wb-border:#e2e6ed; --wb-raised:#e9edf4; --wb-accent:#3568d4;
+  --wb-chrome:#e9ecf1; --wb-sidebar:#fafbfc; --wb-selected:#e4ebf8;
+}
+:root,:root.dark,:root.light {
+  --background:var(--wb-background); --foreground:var(--wb-foreground);
+  --surface:var(--wb-panel); --surface-secondary:var(--wb-raised);
+  --overlay:var(--surface); --field-background:var(--surface);
+  --field-foreground:var(--foreground); --muted:var(--wb-muted); --border:var(--wb-border);
+  --default:var(--wb-raised); --accent:var(--wb-accent);
+}
+:root.light { --surface:#fff; --surface-secondary:var(--wb-panel); }
+
+html,body,#root { height:100%; }
+body { margin:0; background:var(--background); color:var(--foreground); font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif; -webkit-font-smoothing:antialiased; }
+[hidden] { display:none!important; }
+pre,code,.mono,.code-editor { font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace; }
+.muted { color:var(--wb-muted); }
+.success { color:var(--wb-success); }
+.warning { color:var(--wb-warning); }
+.error,.failure { color:var(--wb-failure); }
+.send { color:var(--wb-send); }
+.receive { color:var(--wb-receive); }
+
+/* Content/layout constraints, deliberately independent of component skin. */
+.label:has(>.input,>.textarea,>.wb-select) { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.input,.wb-select { min-width:0; }
+.wb-select [data-slot=select-value] { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wb-select-popover { max-width:min(480px,calc(100vw - 24px)); }
+.wb-details>[data-slot=disclosure-heading] { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.wb-details [data-slot=disclosure-trigger] { display:inline-flex; align-items:center; gap:8px; }
+.wb-details [data-slot=disclosure-content] { min-width:0; }
+
+/* HeroUI 3.2.7 rounds only td corner cells. React Aria emits th for row
+   headers; give those the identical library radius without changing the skin. */
+.table-root--primary .table__body>tr:first-child>th:first-child { border-start-start-radius:min(32px,var(--radius-2xl)); }
+.table-root--primary .table__body>tr:last-child>th:first-child { border-end-start-radius:min(32px,var(--radius-2xl)); }

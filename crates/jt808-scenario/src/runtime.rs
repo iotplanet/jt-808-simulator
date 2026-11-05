@@ -34,6 +34,10 @@ pub enum ExecutionMode {
 #[derive(Debug, Clone)]
 pub struct ExecutionOptions {
     pub duration: Duration,
+    pub deadline_policy: crate::DeadlinePolicy,
+    /// Native built-ins can delegate reconnectable registration/authentication
+    /// to the client actor. Custom declarative scenes remain explicit by default.
+    pub automatic_handshake: bool,
     pub step_timeout: Duration,
     pub shutdown_grace: Duration,
     pub step_retention: usize,
@@ -50,6 +54,8 @@ impl Default for ExecutionOptions {
     fn default() -> Self {
         Self {
             duration: Duration::from_secs(60),
+            deadline_policy: crate::DeadlinePolicy::Finite,
+            automatic_handshake: false,
             step_timeout: Duration::from_secs(5),
             shutdown_grace: Duration::from_secs(5),
             step_retention: 1000,
@@ -263,6 +269,9 @@ pub struct ScenarioExecution {
 }
 pub trait ScenarioObserver: std::fmt::Debug + Send + Sync {
     fn started(&self, terminal_id: &str, control: ScenarioControl);
+    /// Synchronous observers must never wait for IO. Delivered independently of
+    /// the scenario's retained detail budget so failures remain observable.
+    fn step_finished(&self, _terminal_id: &str, _result: &StepResult) {}
 }
 impl ScenarioExecution {
     /// Preflighted data is fixed for this run; no sockets open until a connect step executes.
@@ -277,7 +286,7 @@ impl ScenarioExecution {
                 "scenario and terminal versions differ",
             ));
         }
-        config.initial_handshake = false;
+        config.initial_handshake = options.automatic_handshake;
         config.limits.shutdown_grace = options.shutdown_grace;
         config.validate()?;
         let generation = crate::generation::generation_variables(&prepared.variables)?;
@@ -295,11 +304,10 @@ impl ScenarioExecution {
             prepared.variables.insert(key, value);
         }
         let started = Instant::now();
-        let deadline = started
-            .checked_add(options.duration)
-            .ok_or_else(|| configuration("duration overflow"))?;
-        if options.duration.is_zero()
-            || options.step_timeout.is_zero()
+        let deadline = options
+            .deadline_policy
+            .deadline(started, options.duration)?;
+        if options.step_timeout.is_zero()
             || options.shutdown_grace.is_zero()
             || options.step_retention == 0
             || options.max_periodic_blocks == 0
@@ -408,7 +416,7 @@ struct Shared {
     tasks: Mutex<Vec<JoinHandle<()>>>,
     periodic_slots: Arc<Semaphore>,
     started: Instant,
-    deadline: Instant,
+    deadline: Option<Instant>,
     generation: crate::GenerationConfig,
     metrics: Mutex<jt808_client::ClientMetrics>,
 }
@@ -428,7 +436,7 @@ impl Shared {
         tokio::select! {
             biased;
             _ = stop.wait_for(|value| *value != Stop::Running) => Err(cancelled()),
-            _ = tokio::time::sleep_until(self.deadline) => { self.stop(Stop::Deadline); Err(cancelled()) },
+            _ = crate::deadline::wait_deadline(self.deadline) => { self.stop(Stop::Deadline); Err(cancelled()) },
             result = future => result,
         }
     }
@@ -494,11 +502,43 @@ impl Shared {
             control
         };
         drop(terminal);
-        if matches!(
-            control.snapshot().state,
-            TerminalState::Registered | TerminalState::Online
-        ) {
+        if !self.options.automatic_handshake
+            && matches!(
+                control.snapshot().state,
+                TerminalState::Registered | TerminalState::Online
+            )
+        {
             return Ok(());
+        }
+        if self.config.limits.reconnect_limit.is_some() {
+            let mut snapshots = control.snapshots();
+            loop {
+                let state = snapshots.borrow_and_update().clone();
+                let ready = if self.options.automatic_handshake {
+                    state.state == TerminalState::Online
+                } else {
+                    matches!(
+                        state.state,
+                        TerminalState::EndpointReady
+                            | TerminalState::Registered
+                            | TerminalState::Online
+                    )
+                };
+                if ready {
+                    return Ok(());
+                }
+                if matches!(state.state, TerminalState::Failed | TerminalState::Stopped) {
+                    return Err(state.error.unwrap_or_else(|| {
+                        SimulatorError::new(
+                            ErrorCategory::Network,
+                            "terminal ended before becoming ready",
+                        )
+                    }));
+                }
+                snapshots.changed().await.map_err(|_| {
+                    SimulatorError::new(ErrorCategory::Interrupted, "terminal state worker ended")
+                })?;
+            }
         }
         control
             .wait_state(
@@ -535,6 +575,9 @@ impl Shared {
         Ok(())
     }
     fn record(&self, result: StepResult) {
+        if let Some(observer) = &self.options.scenario_observer {
+            observer.step_finished(&self.config.id, &result);
+        }
         self.state.send_modify(|state| {
             state
                 .active_steps
@@ -684,8 +727,9 @@ async fn run(
         shared.stop(Stop::Failed);
     }
     if result.is_ok()
-        && !shared.periodic_slots.is_closed()
-        && shared.periodic_slots.available_permits() < shared.options.max_periodic_blocks
+        && (shared.options.deadline_policy == crate::DeadlinePolicy::Continuous
+            || (!shared.periodic_slots.is_closed()
+                && shared.periodic_slots.available_permits() < shared.options.max_periodic_blocks))
     {
         let _ = shared.guard(std::future::pending::<Result<()>>()).await;
     } else if result.is_ok() {
@@ -1184,7 +1228,11 @@ async fn periodic(
             }
         }
         iteration += 1;
-        next = next.checked_add(interval).unwrap_or(shared.deadline);
+        let Some(next_tick) = next.checked_add(interval) else {
+            shared.stop(Stop::Failed);
+            break;
+        };
+        next = next_tick;
         // Always move to a future deadline; elapsed ticks are visible and never replayed in a burst.
         let now = Instant::now();
         if next <= now {
@@ -1197,9 +1245,11 @@ async fn periodic(
                 (remainder / 1_000_000_000) as u64,
                 (remainder % 1_000_000_000) as u32,
             );
-            next = now
-                .checked_add(interval - remainder)
-                .unwrap_or(shared.deadline);
+            let Some(next_tick) = now.checked_add(interval - remainder) else {
+                shared.stop(Stop::Failed);
+                break;
+            };
+            next = next_tick;
         }
     }
 }

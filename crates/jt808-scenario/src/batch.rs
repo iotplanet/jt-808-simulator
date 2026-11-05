@@ -130,6 +130,8 @@ pub struct BatchOptions {
     pub scenario_observer: Option<Arc<dyn ScenarioObserver>>,
     pub mode: ExecutionMode,
     pub manual: bool,
+    pub deadline_policy: DeadlinePolicy,
+    pub reconnect_limit: Option<jt808_client::ReconnectLimit>,
 }
 impl BatchExecution {
     pub fn start(prepared: PreparedRun) -> Result<Self> {
@@ -161,15 +163,10 @@ impl BatchExecution {
         });
         let (stop, stop_rx) = watch::channel(Stop::Running);
         let (finished_tx, finished) = watch::channel(None);
-        if Instant::now()
-            .checked_add(prepared.effective.profile.duration.as_duration())
-            .is_none()
-        {
-            return Err(SimulatorError::new(
-                ErrorCategory::Configuration,
-                "run duration exceeds monotonic clock capacity",
-            ));
-        }
+        options.deadline_policy.deadline(
+            Instant::now(),
+            prepared.effective.profile.duration.as_duration(),
+        )?;
         runtime.spawn(run(
             prepared,
             state_tx,
@@ -199,6 +196,7 @@ struct Job {
     version: ProtocolVersion,
     group: String,
     scenario: Arc<Scenario>,
+    automatic_handshake: bool,
     planned: Duration,
     server: ServerAddress,
     resolved: Arc<tokio::sync::OnceCell<Result<std::net::SocketAddr>>>,
@@ -210,16 +208,34 @@ struct Completed {
     error: Option<SimulatorError>,
 }
 async fn run(
-    prepared: PreparedRun,
+    mut prepared: PreparedRun,
     state: watch::Sender<BatchSnapshot>,
     mut stop: watch::Receiver<Stop>,
     finished: watch::Sender<Option<Arc<RunReport>>>,
     _lifetime: watch::Sender<Stop>,
     options: BatchOptions,
 ) {
+    if options.reconnect_limit.is_some() && !options.manual {
+        for group in &mut prepared.groups {
+            if group.allocation.scenario.starts_with("builtin:") {
+                // Built-ins contain only a safe handshake followed by explicit
+                // periodic activities. The client owns handshake retries; no
+                // arbitrary user business is replayed on a network failure.
+                group.scenario.steps.retain(|step| {
+                    matches!(
+                        step.action,
+                        StepAction::Connect | StepAction::Periodic { .. }
+                    )
+                });
+            }
+        }
+    }
     let started = Instant::now();
     let profile = Arc::new(prepared.effective.profile.clone());
-    let deadline = started + profile.duration.as_duration();
+    let deadline = options
+        .deadline_policy
+        .deadline(started, profile.duration.as_duration())
+        .expect("prevalidated run duration");
     let event_budget = Arc::new(ObservationBudget::new(
         profile.limits.event_retention as usize,
     ));
@@ -310,6 +326,9 @@ async fn run(
                 version: group.allocation.version,
                 group: group.allocation.name.clone(),
                 scenario: scene.clone(),
+                automatic_handshake: options.reconnect_limit.is_some()
+                    && !options.manual
+                    && group.allocation.scenario.starts_with("builtin:"),
                 planned: offset,
                 server: server.clone(),
                 resolved: resolutions
@@ -322,7 +341,7 @@ async fn run(
     let mut active = JoinSet::new();
     let mut pending = jobs.into_iter().peekable();
     loop {
-        if *stop.borrow() != Stop::Running || Instant::now() >= deadline {
+        if *stop.borrow() != Stop::Running || deadline.is_some_and(|d| Instant::now() >= d) {
             for job in pending.by_ref() {
                 let outcome = match *stop.borrow() {
                     Stop::Cancelled => RunOutcome::Cancelled,
@@ -341,10 +360,7 @@ async fn run(
         if pending.peek().is_none() && active.is_empty() {
             break;
         }
-        let launch_at = pending
-            .peek()
-            .map(|job| started + job.planned)
-            .unwrap_or(deadline);
+        let launch_at = pending.peek().map(|job| started + job.planned);
         tokio::select! {
             biased;
             completed = active.join_next(), if !active.is_empty() => {
@@ -355,8 +371,9 @@ async fn run(
                 }
             }
             _ = async { let _ = stop.wait_for(|s| *s != Stop::Running).await; }, if *stop.borrow() == Stop::Running => {},
-            _ = tokio::time::sleep_until(launch_at), if pending.peek().is_some() => {
-                if *stop.borrow() == Stop::Running && Instant::now() < deadline {
+            _ = crate::deadline::wait_deadline(deadline), if pending.peek().is_some() => {},
+            _ = crate::deadline::wait_deadline(launch_at), if pending.peek().is_some() => {
+                if *stop.borrow() == Stop::Running && deadline.is_none_or(|d| Instant::now() < d) {
                     let job = pending.next().expect("pending launch");
                     report.terminal_counts.started += 1;
                     active.spawn(execute(job,profile.clone(),started,deadline,stop.clone(),(event_budget.clone(),failure_budget.clone(),options.clone())));
@@ -391,7 +408,7 @@ async fn execute(
     job: Job,
     profile: Arc<Profile>,
     started: Instant,
-    deadline: Instant,
+    deadline: Option<Instant>,
     mut stop: watch::Receiver<Stop>,
     budgets: (Arc<ObservationBudget>, Arc<ObservationBudget>, BatchOptions),
 ) -> Completed {
@@ -410,7 +427,8 @@ async fn execute(
         biased;
         _ = async { let _ = stop.wait_for(|s| *s != Stop::Running).await; } => None,
         value = job.resolved.get_or_init(|| async {
-            let timeout = deadline.min(Instant::now() + profile.limits.connect_timeout.as_duration());
+            let connect_deadline = Instant::now() + profile.limits.connect_timeout.as_duration();
+            let timeout = deadline.map_or(connect_deadline,|deadline| deadline.min(connect_deadline));
             tokio::time::timeout_at(timeout,tokio::net::lookup_host((job.server.host.as_str(),job.server.port))).await
                 .ok().and_then(|result|result.ok()).and_then(|mut addresses|addresses.next())
                 .ok_or_else(||SimulatorError::new(ErrorCategory::Network,format!("target resolution failed or timed out: {}",job.server.target())))
@@ -450,6 +468,7 @@ async fn execute(
         if budgets.2.manual {
             config.mode = jt808_client::TerminalMode::Manual;
         }
+        config.limits.reconnect_limit = budgets.2.reconnect_limit;
         let scene = prepare_scenario(
             &job.scenario,
             job.version,
@@ -459,9 +478,12 @@ async fn execute(
             scene,
             config,
             ExecutionOptions {
-                duration: deadline
-                    .saturating_duration_since(Instant::now())
-                    .max(Duration::from_nanos(1)),
+                duration: deadline.map_or(profile.duration.as_duration(), |d| {
+                    d.saturating_duration_since(Instant::now())
+                        .max(Duration::from_nanos(1))
+                }),
+                deadline_policy: budgets.2.deadline_policy,
+                automatic_handshake: job.automatic_handshake,
                 step_timeout: profile.limits.response_timeout.as_duration(),
                 shutdown_grace: profile.limits.shutdown_grace.as_duration(),
                 step_retention: profile.limits.event_retention as usize,

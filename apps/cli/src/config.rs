@@ -16,6 +16,7 @@ pub fn single(target: TargetArgs, scenario: Option<String>) -> Result<PreparedRu
         server: None,
     };
     prepare(LoadArgs {
+        continuous: target.continuous,
         profile: None,
         group: vec![group],
         transport: target.transport,
@@ -30,6 +31,11 @@ pub fn single(target: TargetArgs, scenario: Option<String>) -> Result<PreparedRu
 }
 
 pub fn prepare(args: LoadArgs) -> Result<PreparedRun> {
+    let policy = if args.continuous {
+        DeadlinePolicy::Continuous
+    } else {
+        DeadlinePolicy::Finite
+    };
     let overrides = ProfileOverrides {
         transport: args.transport.as_deref().map(|value| {
             if value == "tcp" {
@@ -46,7 +52,7 @@ pub fn prepare(args: LoadArgs) -> Result<PreparedRun> {
         groups: (!args.group.is_empty()).then_some(args.group),
     };
     let effective = if let Some(path) = args.profile {
-        load_profile(&path, overrides)?
+        load_profile_with_deadline(&path, overrides, policy)?
     } else {
         let profile = Profile {
             format_version: FormatVersion,
@@ -64,11 +70,12 @@ pub fn prepare(args: LoadArgs) -> Result<PreparedRun> {
         };
         let cwd = std::env::current_dir()
             .map_err(|error| SimulatorError::new(ErrorCategory::Io, error.to_string()))?;
-        let mut effective = resolve_profile(
+        let mut effective = resolve_profile_with_deadline(
             &serde_json::to_string(&profile).expect("profile serialization"),
             &cwd.join("profile.json"),
             &cwd,
             overrides,
+            policy,
         )?;
         effective.origins = effective
             .origins
@@ -86,11 +93,12 @@ pub fn prepare(args: LoadArgs) -> Result<PreparedRun> {
             .collect::<BTreeMap<_, _>>();
         effective
     };
-    prepare_run(
+    prepare_run_with_deadline(
         effective,
         PlanLimits {
             max_terminals: args.max_terminals,
         },
         &BuiltinScenarioOptions::default(),
+        policy,
     )
 }

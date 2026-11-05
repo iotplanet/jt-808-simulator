@@ -55,3 +55,15 @@ CLI 显式参数覆盖文件值；重复 `--group` 会整体替换文件分组�
 | 130 | 用户 SIGINT 中断；保存取消的部分运行报告 |
 
 Ctrl-C 停止新增终端，并在 `limits.shutdownGrace` 内收尾已有终端。正常到期也停止新增周期，已有请求只在有限收尾期限内等待。任一终端失败不取消其他终端。报告中 `outcome` 区分 passed/failed/cancelled/interrupted，进程恢复接口预留 interrupted，CLI 不会自动续跑旧连接。
+## 持续运行
+
+`load`、`terminal run` 和 `scenario run` 可以增加 `--continuous`。此时不使用 profile 中的有限截止时间，也不因场景根步骤结束而重新执行一次性业务；连接及显式周期活动保留到 Ctrl-C 或配置终止条件。`--continuous` 与显式 `--duration` 互斥，原 profile 文件无需改版。
+
+```sh
+jt808 load --profile examples/mixed-profile.json --continuous --dry-run
+jt808 load --profile examples/mixed-profile.json --continuous --output .local/continuous-report.json
+```
+
+预检输出中的 `executionPolicy` 说明持续期限及重连策略；`effectiveConfig.duration` 保留文件原文，持续模式不使用它作为截止时间。持续模式允许 ramp-up 超过该原时长，有限运行仍要求 ramp-up 短于时长。
+
+CLI 持续模式默认持续重连，退避间隔沿用 profile 的 initialBackoff/maxBackoff，按终端和尝试次数分散重试，间隔不超过最大值。Ctrl-C 取消调度及退避、回收端点、保存报告，退出码继续为 130；不加持续选项时原期限、重连次数及退出码保持。

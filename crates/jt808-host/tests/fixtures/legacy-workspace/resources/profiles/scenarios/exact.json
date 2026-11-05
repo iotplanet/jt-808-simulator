@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "name": "exact-source",
+  "variables": {"large": 18446744073709551615, "seed": "18446744073709551615"},
+  "steps": [
+    {"id": "connect", "type": "connect"},
+    {"id": "disconnect", "type": "disconnect"}
+  ]
+}

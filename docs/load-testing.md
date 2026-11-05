@@ -90,3 +90,15 @@ cargo run -p jt808-scenario --example mock_platform -- tcp 127.0.0.1:7611 30s
 第二个终端运行上面的 10 秒 CLI 命令。测试平台启动时输出其实际监听地址，也支持端口 0 由操作系统分配端口。真实外部平台可直接作为目标地址，不需要依赖 xtream-codec 的 HTTP API。独立固定字节与 Java 交叉验证分别属于 [样本/对照能力](comparison.md)。
 
 自动复现 50 TCP + 50 UDP 的 60 秒混合任务：先 `cargo build -p jt808-cli --locked` 及 `cargo build -p jt808-scenario --example mock_platform --locked`，再运行 `python3 scripts/verify-mixed-transport.py`。脚本只管理自己创建的两个临时测试端点，配置、报告、各端点计数及每秒 CPU/RSS 保存在 `artifacts/mixed-transport/`。
+## 长期 CLI 压测
+
+需要持续联调时，在现有混合 TCP/UDP profile 命令上增加 `--continuous`。号段、三版配置、按组目标覆盖及相对场景引用保持原语义；`--dry-run` 会展示持续策略且不会打开网络端点。
+
+```sh
+jt808 load --profile examples/mixed-profile.json --continuous --dry-run
+jt808 load --profile examples/mixed-profile.json --continuous --output .local/long-run.json
+```
+
+输出文件在运行结束/取消时保存，不是每条报文持续追加的文件。长期项目的滚动报文及异常上下文由宿主项目观测能力提供，CLI 仍使用有界报告详情；不能把累计计数当作全部报文已保留。测试前确认目标、号段和频率，Ctrl-C 后等待报告写入结束。
+
+自动重连成功后，仅恢复场景声明允许的周期活动，不追赶离线期间全部漏掉的 tick。周期错误、重连耗尽与人工取消分别记录。实际数天验收需保存实时时间和资源曲线，可控时钟测试仅用于边界验证。

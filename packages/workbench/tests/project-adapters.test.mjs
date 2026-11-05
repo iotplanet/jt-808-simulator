@@ -1,0 +1,60 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createProjectConnection,nativeProjectTransport} from '../src/project-adapters.ts';
+import {ProjectControls,recordProjectControl} from '../src/project-state.ts';
+const user=name=>({user:{id:name,username:name,createdAt:'now'},expiresAt:'later'});
+test('control receipts follow response members across group starts, independent stops and retried requests',()=>{
+ const start={id:'start-group',requestId:'start-both',createdAt:'now',members:[{projectId:'a',runId:'run-a',error:null},{projectId:'b',runId:'run-b',error:null}]};
+ const started=recordProjectControl({},'start',start);
+ const stopped=recordProjectControl(started,'stop',{id:'stop-group',requestId:'stop-b',createdAt:'later',members:[{projectId:'b',runId:'run-b',error:null}]});
+ assert.equal(stopped.a.operation,'start');assert.equal(stopped.a.group.requestId,'start-both');assert.equal(stopped.b.operation,'stop');assert.equal(started.b.operation,'start');assert.equal(stopped.c,undefined);
+ const retried=recordProjectControl(stopped,'start',start);
+ assert.equal(retried.a.group.requestId,'start-both');assert.equal(retried.b.group.requestId,'start-both');assert.equal(retried.c,undefined);
+ assert.deepEqual(retried.a.group.members,start.members);assert.equal(stopped.b.group.requestId,'stop-b');
+});
+for(const kind of ['web','desktop'])test(`${kind}: session generations fence late results, events and original control intents`,async()=>{
+ let listener;let resolve;let calls=[];let current='alice';
+ const transport={kind,endpoint:kind,
+  account:async(op,input)=>{if(op==='login'){current=input.username;return {generation:current+'-generation',session:user(current)};}if(op==='logout')return null;return null;},
+  request:async(g,op,input)=>{calls.push({g,op,input});if(op==='projectResource')return new Promise(r=>resolve=r);return {members:[]};},
+  events:(_g,_c,event)=>{listener=event;return()=>{};},openFile:async()=>null,saveFile:async()=>{},
+ };
+ const connection=createProjectConnection(transport);const alice=await connection.login('alice','password');const a=connection.bind(alice);
+ const pending=a.call('projectResource',{projectId:'private',name:'scene.json'});let received=[];a.subscribe('',e=>received.push(e),assert.fail);
+ const controls=new ProjectControls(a.scope);transport.request=async(g,op,input)=>{calls.push({g,op,input});throw {category:'network',message:'response lost'};};
+ await assert.rejects(controls.start(a,[{projectId:'private',revision:1}],'0'));const original=structuredClone(controls.pending.input);
+ transport.request=async(g,op,input)=>{calls.push({g,op,input});return {members:[]};};await controls.start(a,[{projectId:'different',revision:2}],'9');assert.deepEqual(calls.at(-1).input,original);
+ await connection.logout(alice);const bob=await connection.login('bob','password');const b=connection.bind(bob);
+ resolve({content:'alice secret'});await assert.rejects(pending,/会话已切换/);listener({cursor:'a:1',snapshot:{projects:['alice-secret']}});assert.deepEqual(received,[]);
+ await assert.rejects(a.call('snapshot',{}));await assert.rejects(controls.start(b,[],'0'),/不属于当前会话/);
+ assert.equal(await b.openFile(),null);assert.equal(calls.filter(c=>c.op==='projectImport').length,0);
+});
+test('native events require both the native generation and subscription identifier; cleanup cancels native subscription',async()=>{
+ const handlers=new Map();const invoked=[];
+ const bridge={invoke:async(command,args)=>{invoked.push({command,args});return null;},listen:async(name,handler)=>{handlers.set(name,handler);return()=>handlers.delete(name);},openFile:async()=>null,saveFile:async()=>{}};
+ const transport=nativeProjectTransport(bridge);let events=[];const stop=transport.events('a','',e=>events.push(e),assert.fail);
+ await new Promise(resolve=>setTimeout(resolve,0));const subscriptionId=invoked.find(i=>i.command==='host_subscribe').args.subscriptionId;
+ handlers.get('project-event')({generation:'b',subscriptionId,cursor:'secret'});handlers.get('project-event')({generation:'a',subscriptionId:'old',cursor:'secret'});assert.equal(events.length,0);
+ handlers.get('project-event')({generation:'a',subscriptionId,cursor:'own'});assert.equal(events[0].cursor,'own');stop();assert.equal(handlers.size,0);assert.equal(invoked.at(-1).command,'host_unsubscribe');
+});
+test('unknown project control survives reload in its session; known preflight failures do not remain unknown',async()=>{
+ const data=new Map();const storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const adapter={scope:'web/alice/session-1',call:async()=>{throw {category:'network',message:'lost response'};}};
+ const first=new ProjectControls(adapter.scope,storage);await assert.rejects(first.start(adapter,[{projectId:'p',revision:1}],'0'));const original=structuredClone(first.pending.input);
+ const reload=new ProjectControls(adapter.scope,storage);assert.deepEqual(reload.pending.input,original);
+ let seen;adapter.call=async(_op,input)=>{seen=input;return {members:[]};};await reload.start(adapter,[{projectId:'changed',revision:7}],'8');assert.deepEqual(seen,original);assert.equal(data.size,0);
+ const bob=new ProjectControls('web/bob/session-2',storage);assert.equal(bob.pending,null);
+ adapter.call=async()=>{throw {category:'capacity',message:'no capacity'};};await assert.rejects(reload.start(adapter,[],'0'));assert.equal(reload.pending,null);
+});
+test('Web and native project transports agree on project operations, ownership errors and file cancellation',async()=>{
+ const fixture=JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../../../examples/contracts/projects.json',import.meta.url),'utf8'));
+ const seen=[];const result=async(operation,input)=>{seen.push({operation,input});if(operation==='projectGet'&&input.projectId==='foreign')throw {category:'notFound',message:'resource not found'};return fixture.project;};
+ for(const native of [false,true]){
+  const transport=native?nativeProjectTransport({invoke:async(command,args)=>command==='account_call'?{generation:'native-context',session:fixture.session}:result(args.request.operation,args.request.input),listen:async()=>()=>{},openFile:async()=>null,saveFile:async()=>{}}):{kind:'web',endpoint:'web',account:async()=>({generation:'web-context',session:fixture.session}),request:(_g,op,input)=>result(op,input),events:()=>()=>{},openFile:async()=>null,saveFile:async()=>{}};
+  const connection=createProjectConnection(transport);const ctx=await connection.login('alice','test-password');const adapter=connection.bind(ctx);
+  assert.deepEqual(await adapter.call('projectGet',{projectId:'owned',revision:1}),fixture.project);
+  await assert.rejects(adapter.call('projectGet',{projectId:'foreign'}),e=>e.detail.category==='notFound'&&e.message==='resource not found');
+  assert.equal(await adapter.openFile(),null);
+ }
+ assert.deepEqual(seen[0],seen[2]);assert.deepEqual(seen[1],seen[3]);
+});

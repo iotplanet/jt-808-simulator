@@ -1,12 +1,18 @@
-import {useEffect,useRef,useState} from "react";
-import {Button} from "@heroui/react/button";
+import {Table} from '@heroui/react/table';
+import {Chip} from '@heroui/react/chip';
+import {Card} from '@heroui/react/card';
+import {Button,Input,Link,Select,SelectOption} from './ui';
+import {memo,useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {ArrowDownLeft,ArrowUpRight,ChevronLeft,ChevronRight,Pause,Play,Search} from "lucide-react";
 import type {Edition,HostAdapter,TaskSummary,TimelineEntry,WorkspaceSnapshot} from "./contracts";
 import {Empty,JsonView,LazyDetails} from "./components";
+import {CodeEditor} from "./code-editor";
 import {messageLabel,object,packetContent,terminalTraffic} from "./terminal-traffic";
 
 export const terminalStates:Record<string,string>={prepared:"已准备",connecting:"连接中",endpointReady:"端点就绪",registering:"注册中",registered:"已注册",authenticating:"鉴权中",online:"在线",reconnecting:"等待重连",waitingReconnect:"等待重连",stopping:"停止中",stopped:"已停止",failed:"失败",connected:"已连接",ready:"端点就绪"};
 const pageSize=20;
+const metricNumber=new Intl.NumberFormat('zh-CN');
+const packetTime=new Intl.DateTimeFormat('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3});
 type Packet=ReturnType<typeof packetContent>;
 type PacketResult={id:string;packet?:Packet;error?:string};
 
@@ -51,9 +57,9 @@ function PacketDetails({adapter,entry,version}:{adapter:HostAdapter;entry?:Timel
     <header className="monitor-section-heading"><h3>报文详情</h3>{entry&&<span className="mono">{messageLabel(entry.messageId)}</span>}</header>
     <div className="packet-detail-content">
       {!entry?<Empty>等待该终端的收发报文。</Empty>:!result?<p className="hint" role="status">正在读取报文详情…</p>:result.error?<p className="warning" role="status">{result.error}</p>:result.packet&&<>
-        <div className="packet-context"><span className={entry.direction==="send"?"send":"receive"}>{entry.direction==="send"?"终端 → 平台":"平台 → 终端"}</span><time>{new Date(entry.timestamp).toLocaleTimeString("zh-CN",{hour12:false})}</time>{result.packet.serial!==undefined&&<span>流水号 {result.packet.serial}</span>}{!result.packet.omitted&&<span>{result.packet.frames.length} 帧</span>}</div>
+        <div className="packet-context"><span className={entry.direction==="send"?"send":"receive"}>{entry.direction==="send"?"终端 → 平台":"平台 → 终端"}</span><time dateTime={entry.timestamp} title={entry.timestamp}>{packetTime.format(new Date(entry.timestamp))}</time>{result.packet.serial!==undefined&&<span>流水号 {result.packet.serial}</span>}{!result.packet.omitted&&<span>{result.packet.frames.length} 帧</span>}</div>
         <h4>原始 Hex</h4>
-        {result.packet.omitted?<p className="warning">该报文超过详情保留上限，原文已省略。</p>:result.packet.frames.length?<pre className="packet-wire mono" aria-label="报文原始 Hex">{result.packet.frames.join("\n")}</pre>:<p className="hint">该事件未保留原始字节。</p>}
+        {result.packet.omitted?<p className="warning">该报文超过详情保留上限，原文已省略。</p>:result.packet.frames.length?<CodeEditor label="报文原始 Hex" language="hex" value={result.packet.frames.join("\n")} readOnly rows={3}/>:<p className="hint">该事件未保留原始字节。</p>}
         {result.packet.error&&<p className="warning">解析失败：{result.packet.error}</p>}
         <h4>消息体</h4>{result.packet.body!==null?<div aria-label="报文解析内容"><JsonView value={result.packet.body}/></div>:<p className="hint">没有可用的结构化消息体。</p>}
         {result.packet.header!==null&&<LazyDetails summary="查看消息头"><JsonView value={result.packet.header}/></LazyDetails>}
@@ -69,29 +75,75 @@ function TerminalPackets({adapter,taskId,terminal,events,dropped}:{adapter:HostA
   const currentPage=Math.min(page,Math.max(0,Math.ceil(packets.length/30)-1));
   const selected=pinned??packets[0];
   return <section className="terminal-packets" aria-label="所选终端实时收发">
-    <header className="selected-terminal-heading"><div><h2 className="mono">{terminal.phoneNumber}</h2><span>JT/T 808 · {terminal.version}<span className={`tag ${terminal.state==="online"?"success":""}`}>{terminalStates[terminal.state]??terminal.state}</span></span></div><span className={`live-indicator ${paused?"warning":"success"}`}>{paused?"显示已暂停":"实时收发"}</span></header>
-    <div className="packet-toolbar"><select aria-label="报文方向" value={direction} onChange={event=>{setDirection(event.target.value);setPage(0);setPinned(undefined);}}><option value="all">全部收发</option><option value="send">仅发送</option><option value="receive">仅接收</option></select><Button size="sm" variant="ghost" onPress={()=>{setPaused(paused?undefined:events);setPage(0);}}>{paused?<Play size={12}/>:<Pause size={12}/>} {paused?"继续实时":"暂停显示"}</Button><Button size="sm" variant="ghost" isDisabled={!pinned&&currentPage===0&&!paused} onPress={()=>{setPinned(undefined);setPage(0);setPaused(undefined);}}>跟随最新</Button></div>
-    <div className="terminal-packet-list" role="region" aria-label="终端收发列表"><table><thead><tr><th>时间</th><th>方向</th><th>消息</th><th>状态</th></tr></thead><tbody>{packets.slice(currentPage*30,currentPage*30+30).map(entry=><tr key={entry.id} aria-selected={selected?.id===entry.id} className={selected?.id===entry.id?"selected":""} onClick={()=>setPinned(entry)}><td className="mono">{new Date(entry.timestamp).toLocaleTimeString("zh-CN",{hour12:false})}</td><td className={entry.direction==="send"?"send":"receive"}>{entry.direction==="send"?<ArrowUpRight size={12}/>:<ArrowDownLeft size={12}/>} {entry.direction==="send"?"发送":"接收"}</td><td><button className="packet-select" aria-label={`查看报文 ${entry.id}`} onClick={()=>setPinned(entry)}>{messageLabel(entry.messageId)}</button></td><td>{entry.status==="sent"?"已发送":entry.status==="received"?"已接收":entry.status}</td></tr>)}</tbody></table>{!packets.length&&<Empty>当前保留记录中没有该终端的{direction==="send"?"发送":direction==="receive"?"接收":"收发"}报文。</Empty>}</div>
-    <div className="packet-list-footer"><span>{pinned?"已固定所选报文":"跟随最新报文"} · 保留 {packets.length} 条</span><div><Button size="sm" variant="ghost" isIconOnly aria-label="上一页报文" isDisabled={currentPage===0} onPress={()=>setPage(currentPage-1)}><ChevronLeft size={13}/></Button><span>{currentPage+1} / {Math.max(1,Math.ceil(packets.length/30))}</span><Button size="sm" variant="ghost" isIconOnly aria-label="下一页报文" isDisabled={(currentPage+1)*30>=packets.length} onPress={()=>setPage(currentPage+1)}><ChevronRight size={13}/></Button></div></div>
+    <header className="selected-terminal-heading monitor-pane-heading"><div><h2 className="mono">{terminal.phoneNumber}</h2><span>JT/T 808 · {terminal.version}<Chip size="sm" variant="soft" color={terminal.state==="online"?"success":"default"}>{terminalStates[terminal.state]??terminal.state}</Chip></span></div><span className={`live-indicator ${paused?"warning":"success"}`}>{paused?"显示已暂停":"实时收发"}</span></header>
+    <div className="packet-toolbar monitor-pane-toolbar"><Select aria-label="报文方向" value={direction} onValueChange={value=>{setDirection(value);setPage(0);setPinned(undefined);}}><SelectOption value="all">全部收发</SelectOption><SelectOption value="send">仅发送</SelectOption><SelectOption value="receive">仅接收</SelectOption></Select><Button size="sm" variant="ghost" onPress={()=>{setPaused(paused?undefined:events);setPage(0);}}>{paused?<Play size={12}/>:<Pause size={12}/>} {paused?"继续实时":"暂停显示"}</Button><Button size="sm" variant="ghost" isDisabled={!pinned&&currentPage===0&&!paused} onPress={()=>{setPinned(undefined);setPage(0);setPaused(undefined);}}>跟随最新</Button></div>
+    <Table variant="primary" className="wb-table monitor-table terminal-packet-list" role="region" aria-label="终端收发列表">
+      <Table.ScrollContainer className="monitor-table-scroll"><Table.Content aria-label="终端收发报文" selectionMode="single" selectionBehavior="replace" selectedKeys={selected?new Set([selected.id]):new Set()} onSelectionChange={keys=>{if(keys!=="all"){const key=[...keys][0];const entry=packets.find(packet=>packet.id===key);if(entry)setPinned(entry);}}}>
+        <Table.Header><Table.Column id="time" isRowHeader>时间</Table.Column><Table.Column id="direction">方向</Table.Column><Table.Column id="message">消息</Table.Column><Table.Column id="status">状态</Table.Column></Table.Header>
+        <Table.Body renderEmptyState={()=><Empty>当前保留记录中没有该终端的{direction==="send"?"发送":direction==="receive"?"接收":"收发"}报文。</Empty>}>
+          {packets.slice(currentPage*30,currentPage*30+30).map(entry=><Table.Row key={entry.id} id={entry.id}>
+            <Table.Cell className="mono monitor-time-cell"><time dateTime={entry.timestamp} title={entry.timestamp}>{packetTime.format(new Date(entry.timestamp))}</time></Table.Cell>
+            <Table.Cell><span className={`monitor-direction ${entry.direction==="send"?"send":"receive"}`}>{entry.direction==="send"?<ArrowUpRight size={12}/>:<ArrowDownLeft size={12}/>} {entry.direction==="send"?"发送":"接收"}</span></Table.Cell>
+            <Table.Cell><Link className="packet-select monitor-message" aria-label={`查看报文 ${entry.id}`} onPress={()=>setPinned(entry)}><span title={messageLabel(entry.messageId)}>{messageLabel(entry.messageId)}</span></Link></Table.Cell>
+            <Table.Cell><Chip size="sm" variant="soft">{entry.status==="sent"?"已发送":entry.status==="received"?"已接收":entry.status}</Chip></Table.Cell>
+          </Table.Row>)}
+        </Table.Body>
+      </Table.Content></Table.ScrollContainer>
+      <Table.Footer className="monitor-table-footer"><span className="hint">{pinned?"已固定所选报文":"跟随最新报文"} · 保留 {packets.length} 条</span><div className="monitor-pagination"><Button size="sm" variant="ghost" isIconOnly aria-label="上一页报文" isDisabled={currentPage===0} onPress={()=>setPage(currentPage-1)}><ChevronLeft size={13}/></Button><span className="hint">{currentPage+1} / {Math.max(1,Math.ceil(packets.length/30))}</span><Button size="sm" variant="ghost" isIconOnly aria-label="下一页报文" isDisabled={(currentPage+1)*30>=packets.length} onPress={()=>setPage(currentPage+1)}><ChevronRight size={13}/></Button></div></Table.Footer>
+    </Table>
     <PacketDetails adapter={adapter} entry={selected} version={terminal.version}/>
     <div className="monitor-retention">仅显示执行端当前保留的终端收发；{dropped>0?"早期记录已有淘汰。":"历史按上限淘汰。"}{paused?"暂停只冻结此处显示，模拟仍在运行。":"累计指标不受详情淘汰影响。"}</div>
   </section>;
 }
 
-export function TerminalMonitor({adapter,task,snapshot}:{adapter:HostAdapter;task:TaskSummary;snapshot?:WorkspaceSnapshot}) {
+export function TerminalMonitor({adapter,task,snapshot,onTerminalSelect,focusTerminalId,focusRevision}:{adapter:HostAdapter;task:TaskSummary;snapshot?:WorkspaceSnapshot;onTerminalSelect?:(id:string)=>void;focusTerminalId?:string;focusRevision?:number}) {
   const [page,setPage]=useState(0);const [query,setQuery]=useState("");const [terminalId,setTerminalId]=useState<string>();
+  useEffect(()=>{if(focusTerminalId){setTerminalId(focusTerminalId);setQuery('');setPage(0);}},[focusTerminalId,focusRevision]);
   const value=object(task.snapshot);const traffic=object(object(object(value.metrics).total).traffic);
   const all:Record<string,any>[]=Array.isArray(value.terminals)?value.terminals:[];
-  const terminals=all.filter(terminal=>`${terminal.id} ${terminal.phoneNumber} ${terminal.version} ${terminal.state} ${terminalStates[terminal.state]??""}`.toLowerCase().includes(query.toLowerCase()));
+  const terminals=useMemo(()=>{const search=query.toLowerCase();return all.filter(terminal=>`${terminal.id} ${terminal.phoneNumber} ${terminal.version} ${terminal.state} ${terminalStates[terminal.state]??""}`.toLowerCase().includes(search));},[all,query]);
+  const chooseTerminal=useCallback((id:string)=>{setTerminalId(id);onTerminalSelect?.(id);},[onTerminalSelect]);
+  const changeQuery=useCallback((text:string)=>{setQuery(text);setPage(0);},[]);
   const selected=terminals.find(terminal=>terminal.id===terminalId)??terminals[0];
+  useEffect(()=>{if(selected?.id)onTerminalSelect?.(selected.id);},[selected?.id,onTerminalSelect]);
   const currentPage=Math.min(page,Math.max(0,Math.ceil(terminals.length/pageSize)-1));
+  const online=all.filter(terminal=>terminal.state==='online').length;
+  const metrics=[
+    {label:'在线终端',count:online,unit:'台',tag:task.state==='running'?'实时':'快照',danger:false,description:`已创建 ${metricNumber.format(all.length)} 台，当前在线 ${online} 台。`},
+    {label:'成功交互',count:traffic.successfulOperations,unit:'次',tag:'累计',danger:false,description:'本次运行累计已成功完成的交互。'},
+    {label:'确认位置点',count:traffic.confirmedPositionPoints,unit:'点',tag:'累计',danger:false,description:'本次运行累计已获平台确认的位置点。'},
+    {label:'失败操作',count:traffic.failedOperations,unit:'次',tag:'累计',danger:Number(traffic.failedOperations)>0,description:'本次运行累计失败操作，恢复后仍保留。'},
+  ];
   return <div className="terminal-monitor">
-    <div className="metrics-grid run-metrics">{[["在线终端",all.filter(terminal=>terminal.state==="online").length],["成功交互",traffic.successfulOperations],["确认位置点",traffic.confirmedPositionPoints],["失败操作",traffic.failedOperations]].map(([label,count])=><div className="metric-card" key={label}><span className="metric-label">{label}</span><strong className={`metric-value ${label==="失败操作"&&Number(count)>0?"failure":""}`}>{count??"—"}</strong></div>)}</div>
-    <div className="terminal-monitor-panes"><section className="terminal-state-pane" aria-label="模拟终端状态">
-      <header className="monitor-section-heading"><h2>模拟终端</h2><span>{all.length} / {task.terminalCount} 个已创建</span></header>
-      <div className="filters"><Search size={14}/><input aria-label="筛选实际终端" placeholder="号码、版本、状态" value={query} onChange={event=>{setQuery(event.target.value);setPage(0);}}/></div>
-      <div className="terminal-state-table table-scroll"><table><thead><tr><th>终端号码 / 版本</th><th>状态</th><th>待应答</th><th>重连</th><th>错误</th></tr></thead><tbody>{terminals.slice(currentPage*pageSize,currentPage*pageSize+pageSize).map(terminal=><tr key={terminal.id} aria-selected={selected?.id===terminal.id} className={selected?.id===terminal.id?"selected":""} onClick={()=>setTerminalId(terminal.id)}><td><button className="terminal-select mono" aria-label={`查看终端 ${terminal.phoneNumber}`} title={terminal.id} onClick={()=>setTerminalId(terminal.id)}>{terminal.phoneNumber}</button><small className="cell-secondary">{terminal.version}</small></td><td><span className={`tag ${terminal.state==="online"?"success":terminal.state==="failed"?"failure":""}`}>{terminalStates[terminal.state]??terminal.state}</span></td><td>{terminal.pendingRequests??0}</td><td>{terminal.reconnectAttempts??0}</td><td className="failure" title={object(terminal.error).message??String(terminal.error??"")}>{object(terminal.error).message??(typeof terminal.error==="string"?terminal.error:"—")}</td></tr>)}</tbody></table>{!terminals.length&&<Empty>{query?"当前筛选没有匹配的终端。":task.state==="running"?"终端正在准备，稍后会显示连接状态。":"此任务没有保留的终端状态。"}</Empty>}</div>
-      <div className="table-footer"><span>{terminals.length} 个已创建端点 · 第 {currentPage+1} 页</span><div><Button size="sm" variant="ghost" isDisabled={currentPage===0} onPress={()=>setPage(currentPage-1)}>上一页</Button><Button size="sm" variant="ghost" isDisabled={(currentPage+1)*pageSize>=terminals.length} onPress={()=>setPage(currentPage+1)}>下一页</Button></div></div>
-    </section>{selected?<TerminalPackets key={`${task.id}:${selected.id}`} adapter={adapter} taskId={task.id} terminal={selected} events={snapshot?.events??[]} dropped={snapshot?.droppedEvents??0}/>:<div className="terminal-packets"><Empty>终端创建后，点击左侧终端即可查看实时收发。</Empty></div>}</div>
+    <div className="run-metrics" role="group" aria-label="本次运行指标">{metrics.map(({label,count,unit,tag,danger,description})=>{const formatted=typeof count==='number'?metricNumber.format(count):'—';return <Card className="run-metric-card" key={label} role="group" aria-label={label} title={description}>
+      <Card.Header><span className="run-metric-label">{label}</span></Card.Header>
+      <Card.Content className="run-metric-content"><div className="run-metric-number"><strong className={`run-metric-value ${formatted.length>10?'run-metric-value-long':''} ${danger?'failure':''}`}>{formatted}</strong><span className="run-metric-unit">{unit}</span></div><Chip size="sm" variant="soft" color={danger?'danger':tag==='实时'?'success':'default'}>{tag}</Chip></Card.Content>
+    </Card>;})}</div>
+    <div className="terminal-monitor-panes"><TerminalStatePane allCount={all.length} terminalCount={task.terminalCount} taskState={task.state} {...{terminals,query,currentPage}} selectedId={selected?.id} onQuery={changeQuery} onSelect={chooseTerminal} onPage={setPage}/>{selected?<TerminalPackets key={`${task.id}:${selected.id}`} adapter={adapter} taskId={task.id} terminal={selected} events={snapshot?.events??[]} dropped={snapshot?.droppedEvents??0}/>:<div className="terminal-packets"><Empty>终端创建后，点击左侧终端即可查看实时收发。</Empty></div>}</div>
   </div>;
 }
+
+
+// Packet polling and detail loading must not rebuild the terminal collection.
+// Only a terminal snapshot, selection, filter or terminal page affects this pane.
+const TerminalStatePane=memo(function TerminalStatePane({allCount,terminalCount,taskState,terminals,query,currentPage,selectedId,onQuery,onSelect,onPage}:{allCount:number;terminalCount:number;taskState:TaskSummary['state'];terminals:Record<string,any>[];query:string;currentPage:number;selectedId?:string;onQuery:(text:string)=>void;onSelect:(id:string)=>void;onPage:(page:number)=>void}) {
+  const selection=useMemo(()=>new Set(selectedId?[selectedId]:[]),[selectedId]);
+  return <section className="terminal-state-pane" aria-label="模拟终端状态">
+      <header className="monitor-section-heading monitor-pane-heading"><div><h2>模拟终端</h2><p>{allCount} / {terminalCount} 个已创建 · 选择终端查看收发</p></div></header>
+      <div className="filters monitor-pane-toolbar"><Search size={14}/><Input aria-label="筛选实际终端" placeholder="号码、版本、状态" value={query} onChange={event=>onQuery(event.target.value)}/></div>
+      <Table variant="primary" className="wb-table monitor-table terminal-state-table">
+        <Table.ScrollContainer className="monitor-table-scroll"><Table.Content aria-label="模拟终端状态" selectionMode="single" selectionBehavior="replace" selectedKeys={selection} onSelectionChange={keys=>{if(keys!=="all"){const key=[...keys][0];if(key!==undefined)onSelect(String(key));}}}>
+          <Table.Header><Table.Column id="terminal" isRowHeader>终端号码 / 版本</Table.Column><Table.Column id="state">状态</Table.Column><Table.Column id="pending" className="monitor-count-cell">待应答</Table.Column><Table.Column id="reconnects" className="monitor-count-cell">重连</Table.Column><Table.Column id="error">错误</Table.Column></Table.Header>
+          <Table.Body renderEmptyState={()=><Empty>{query?"当前筛选没有匹配的终端。":taskState==="running"?"终端正在准备，稍后会显示连接状态。":"此任务没有保留的终端状态。"}</Empty>}>
+            {terminals.slice(currentPage*pageSize,currentPage*pageSize+pageSize).map(terminal=>{const error=object(terminal.error).message??(typeof terminal.error==="string"?terminal.error:"");return <Table.Row key={terminal.id} id={terminal.id}>
+              <Table.Cell><div className="terminal-identity" title={terminal.phoneNumber}><Link className="terminal-select mono" aria-label={`查看终端 ${terminal.phoneNumber}`} onPress={()=>onSelect(terminal.id)}>{terminal.phoneNumber}</Link><span className="terminal-edition">{terminal.version}</span></div></Table.Cell>
+              <Table.Cell><Chip size="sm" variant="soft" color={terminal.state==="online"?"success":terminal.state==="failed"?"danger":"default"}>{terminalStates[terminal.state]??terminal.state}</Chip></Table.Cell>
+              <Table.Cell className="monitor-count-cell">{terminal.pendingRequests??0}</Table.Cell><Table.Cell className="monitor-count-cell">{terminal.reconnectAttempts??0}</Table.Cell>
+              <Table.Cell><span className={`monitor-error ${error?"failure":"muted"}`} title={error||"无错误"}>{error||"—"}</span></Table.Cell>
+            </Table.Row>;})}
+          </Table.Body>
+        </Table.Content></Table.ScrollContainer>
+        <Table.Footer className="monitor-table-footer"><span className="hint">{terminals.length} 个终端 · 第 {currentPage+1} 页</span><div className="monitor-pagination"><Button size="sm" variant="ghost" isIconOnly aria-label="上一页终端" isDisabled={currentPage===0} onPress={()=>onPage(currentPage-1)}><ChevronLeft size={13}/></Button><Button size="sm" variant="ghost" isIconOnly aria-label="下一页终端" isDisabled={(currentPage+1)*pageSize>=terminals.length} onPress={()=>onPage(currentPage+1)}><ChevronRight size={13}/></Button></div></Table.Footer>
+      </Table>
+    </section>;
+});

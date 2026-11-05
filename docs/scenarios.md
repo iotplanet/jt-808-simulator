@@ -73,3 +73,12 @@ cargo test -p jt808-scenario --locked --offline
 ```
 
 `documented_scenarios.rs` 从实际 JSON 文件加载，在本项目临时 TCP/UDP 端点完成注册、鉴权及位置上报；`builtin_scenarios.rs` 覆盖三版及正常/盲区批量；`position_generation.rs` 使用固定坐标、日历和 SplitMix64 常量核对生成结果。`scenario_execution.rs`、`scenario_periodic.rs`、`scenario_control.rs` 分别验证作用域、关联与断言，慢服务端和失败策略，以及取消、逐步重新附着、失败隔离及重连边界。均不依赖参考 API。
+## 持续执行期限
+
+Rust 执行层提供 `DeadlinePolicy::Finite` 和 `DeadlinePolicy::Continuous`，与逐步/自动执行模式分别设置。持续模式没有截止时间；根步骤执行一次后保持连接并继续显式周期块，直到停止、进程中断或场景终止条件触发，不会隐式循环一次性业务。有限模式保留原时长与收尾语义。
+
+执行层使用可选截止时间，持续模式不依赖超大时长。可控时钟测试覆盖跨越五天、根步骤不重放、批量期限传递和显式取消；这些测试不代表真实运行了五天。CLI 通过 `--continuous` 使用相同策略，项目设置在对应入口接入。
+
+客户端新增有限/持续重连策略，显式策略会将 capped exponential backoff 按终端和次数减少 0 至 20% 以分散重试；旧有限 profile 的默认重连次数和间隔保留。持续重连不耗尽旧次数，人工停止立即取消退避。重新注册鉴权与 `resumeAfterReconnect` 规则保留，周期调度跳过漏 tick，不进行集中补发。
+
+显式重连策略下，内置场景把连接、注册和鉴权交给客户端，握手超时也会进入有界退避；第一次服务端离线不会被场景的单次连接等待提前终止。自定义场景仍显式描述自己的注册和业务步骤，恢复不自动重跑这些步骤；长期项目应单独声明恢复场景，详见 [项目恢复规则](projects.md#宿主重启后的新运行段)。

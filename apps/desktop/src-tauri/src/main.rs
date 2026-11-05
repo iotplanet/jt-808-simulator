@@ -1,113 +1,276 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use jt808_host::{HostCall, HostRegistry, ReferenceRuntime, ReferenceSettings};
-use jt808_protocol::{Result, SimulatorError};
+use jt808_host::{NativeProjectHost, ProjectCall, ProjectHost, ProjectHostOptions};
+use jt808_protocol::{ErrorCategory, Result, SimulatorError};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 use tauri::{Emitter, Manager};
 use tauri_plugin_fs::FsExt;
 
-#[tauri::command]
-fn local_profile_resources(
-    app: tauri::AppHandle,
-    path: std::path::PathBuf,
-    input: String,
-) -> Result<std::collections::BTreeMap<String, String>> {
-    if !app.fs_scope().is_allowed(&path) {
-        return Err(SimulatorError::new(
-            jt808_protocol::ErrorCategory::Configuration,
-            "choose the profile using the native file dialog",
-        ));
-    }
-    jt808_host::local_profile_resources(&path, &input, 10 * 1024 * 1024)
-}
+mod startup;
+use startup::NativeStartup;
 
+struct NativeState {
+    native: NativeStartup,
+    subscriptions: Mutex<BTreeMap<String, (String, tauri::async_runtime::JoinHandle<()>)>>,
+}
+#[derive(Deserialize)]
+#[serde(
+    tag = "operation",
+    content = "input",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum AccountCall {
+    Initialization {},
+    Session {},
+    Register {
+        username: String,
+        password: String,
+    },
+    Login {
+        username: String,
+        password: String,
+    },
+    Logout {
+        generation: String,
+    },
+    ChangePassword {
+        generation: String,
+        current_password: String,
+        new_password: String,
+    },
+}
+#[tauri::command]
+async fn account_call(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, NativeState>,
+    request: AccountCall,
+) -> Result<Value> {
+    let native = state.native.ready().await?;
+    let label = window.label();
+    match request {
+        AccountCall::Initialization {} => native.host().initialization().await,
+        AccountCall::Session {} => Ok(json!(native.session(label).await?)),
+        AccountCall::Register { username, password } => Ok(json!(
+            native
+                .host()
+                .accounts()
+                .register(&username, &password)
+                .await?
+        )),
+        AccountCall::Login { username, password } => {
+            Ok(json!(native.login(label, &username, &password).await?))
+        }
+        AccountCall::Logout { generation } => {
+            native.logout(label, &generation).await?;
+            Ok(Value::Null)
+        }
+        AccountCall::ChangePassword {
+            generation,
+            current_password,
+            new_password,
+        } => {
+            native
+                .change_password(label, &generation, &current_password, &new_password)
+                .await?;
+            Ok(Value::Null)
+        }
+    }
+}
 #[tauri::command]
 async fn host_call(
-    request: HostCall,
-    registry: tauri::State<'_, HostRegistry>,
-) -> Result<serde_json::Value> {
-    registry.call(request).await
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, NativeState>,
+    generation: String,
+    request: ProjectCall,
+) -> Result<Value> {
+    state
+        .native
+        .ready()
+        .await?
+        .call(window.label(), &generation, request)
+        .await
 }
 #[tauri::command]
 async fn host_subscribe(
-    cursor: String,
     window: tauri::WebviewWindow,
-    registry: tauri::State<'_, HostRegistry>,
+    state: tauri::State<'_, NativeState>,
+    generation: String,
+    subscription_id: String,
+    cursor: String,
 ) -> Result<()> {
-    for event in registry.events_since(&cursor).await {
-        window
-            .emit("host-event", &event)
-            .map_err(|e| SimulatorError::new(jt808_protocol::ErrorCategory::Io, e.to_string()))?;
+    let mut subscription = state
+        .native
+        .ready()
+        .await?
+        .subscribe(window.label(), &generation, subscription_id.clone())
+        .await?;
+    let label = window.label().to_owned();
+    let worker = tauri::async_runtime::spawn(async move {
+        let mut cursor = cursor;
+        loop {
+            let Ok(events) = subscription.events_since(&cursor).await else {
+                break;
+            };
+            for event in events {
+                cursor = event.event.cursor.clone();
+                if window.emit("project-event", &event).is_err() {
+                    return;
+                }
+            }
+            if subscription.changed().await.is_err() {
+                let _ = window.emit("project-session-invalid", &generation);
+                break;
+            }
+        }
+    });
+    if let Some((_, previous)) = state
+        .subscriptions
+        .lock()
+        .expect("subscriptions")
+        .insert(label, (subscription_id, worker))
+    {
+        previous.abort();
     }
     Ok(())
 }
 #[tauri::command]
-async fn preference_get(
-    key: String,
-    registry: tauri::State<'_, HostRegistry>,
-) -> Result<Option<String>> {
-    registry.preference(&key).await
+async fn host_unsubscribe(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, NativeState>,
+    subscription_id: String,
+) -> Result<()> {
+    let mut subscriptions = state.subscriptions.lock().expect("subscriptions");
+    if subscriptions
+        .get(window.label())
+        .is_some_and(|(id, _)| id == &subscription_id)
+    {
+        if let Some((_, worker)) = subscriptions.remove(window.label()) {
+            worker.abort();
+        }
+    }
+    Ok(())
+}
+fn file_error(message: &str) -> SimulatorError {
+    SimulatorError::new(ErrorCategory::Io, message)
 }
 #[tauri::command]
-async fn preference_set(
-    key: String,
-    value: String,
-    registry: tauri::State<'_, HostRegistry>,
-) -> Result<()> {
-    registry.set_preference(&key, &value).await
+async fn local_file_read(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, NativeState>,
+    generation: String,
+    path: PathBuf,
+) -> Result<Value> {
+    let native = state.native.ready().await?;
+    native.user(window.label(), &generation).await?;
+    if !app.fs_scope().is_allowed(&path) {
+        return Err(file_error("choose the file using the native file dialog"));
+    }
+    let document=tauri::async_runtime::spawn_blocking(move || {
+        let max=10*1024*1024;
+        if std::fs::metadata(&path).map_err(|_|file_error("selected file unavailable"))?.len()>max as u64 {return Err(file_error("selected file exceeds import limit"));}
+        let content=std::fs::read_to_string(&path).map_err(|_|file_error("cannot read selected JSON file"))?;
+        let value:Value=serde_json::from_str(&content).map_err(|_|file_error("selected file is not valid JSON"))?;
+        let resources=if value.get("groups").is_some(){jt808_host::local_profile_resources(&path,&content,max)?}else{BTreeMap::new()};
+        Ok(json!({"name":path.file_name().and_then(|n|n.to_str()).unwrap_or("project.json"),"content":content,"origin":"local","resources":resources}))
+    }).await.map_err(|_|file_error("native file read interrupted"))??;
+    native.user(window.label(), &generation).await?;
+    Ok(document)
 }
-
+#[tauri::command]
+async fn local_file_save(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, NativeState>,
+    generation: String,
+    path: PathBuf,
+    content: String,
+) -> Result<()> {
+    state
+        .native
+        .ready()
+        .await?
+        .user(window.label(), &generation)
+        .await?;
+    if !app.fs_scope().is_allowed(&path) {
+        return Err(file_error(
+            "choose the destination using the native save dialog",
+        ));
+    }
+    if content.len() > 10 * 1024 * 1024 {
+        return Err(file_error("export exceeds native file limit"));
+    }
+    std::fs::write(path, content).map_err(|_| file_error("cannot save selected file"))?;
+    Ok(())
+}
 fn main() {
-    let settings = std::env::var_os("JT808_REFERENCE_CONFIG")
-        .map(|path| std::fs::read_to_string(path).expect("read native reference settings"))
-        .map(|text| {
-            serde_json::from_str::<ReferenceSettings>(&text)
-                .expect("parse native reference settings")
-        })
-        .unwrap_or_default();
-    let bearer = std::env::var("JT808_XTREAM_BEARER").ok();
-    let reference = ReferenceRuntime::new(settings, bearer.as_deref(), "desktop-local")
-        .expect("configure native reference integration");
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .setup(move |app| {
+        .setup(|app| {
             let root = std::env::var_os("JT808_DESKTOP_DATA_DIR")
-                .map(std::path::PathBuf::from)
+                .map(PathBuf::from)
                 .unwrap_or(app.path().app_data_dir()?);
-            let registry = tauri::async_runtime::block_on(async {
-                HostRegistry::open(root, reference, Default::default())
-            })?;
-            let observer = registry.clone();
-            let handle = app.handle().clone();
-            app.manage(registry);
-            tauri::async_runtime::spawn(async move {
-                let mut updates = observer.updates();
-                let mut cursor = observer.overview().await.cursor;
-                while updates.changed().await.is_ok() {
-                    for event in observer.events_since(&cursor).await {
-                        cursor = event.cursor.clone();
-                        let _ = handle.emit("host-event", &event);
-                    }
-                    if observer.is_shutting_down().await {
-                        break;
-                    }
-                }
+            app.manage(NativeState {
+                native: NativeStartup::start(async move {
+                    ProjectHost::open(
+                        root,
+                        ProjectHostOptions {
+                            execution_location: "desktop-local".into(),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .map(NativeProjectHost::new)
+                }),
+                subscriptions: Mutex::new(BTreeMap::new()),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            account_call,
             host_call,
             host_subscribe,
-            preference_get,
-            preference_set,
-            local_profile_resources
+            host_unsubscribe,
+            local_file_read,
+            local_file_save
         ])
         .build(tauri::generate_context!())
         .expect("build JT808 desktop host");
-    app.run(|handle, event| {
-        if matches!(event, tauri::RunEvent::Exit) {
-            let registry = handle.state::<HostRegistry>().inner().clone();
-            let _ = tauri::async_runtime::block_on(registry.shutdown());
+    app.run(|handle, event| match event {
+        tauri::RunEvent::Exit => {
+            let state = handle.state::<NativeState>();
+            tauri::async_runtime::block_on(async {
+                if let Ok(native) = state.native.ready().await {
+                    let _ = native.host().shutdown().await;
+                }
+            });
         }
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } => {
+            let state = handle.state::<NativeState>();
+            if let Some((_, worker)) = state
+                .subscriptions
+                .lock()
+                .expect("subscriptions")
+                .remove(&label)
+            {
+                worker.abort();
+            }
+            let handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Ok(native) = handle.state::<NativeState>().native.ready().await {
+                    let _ = native.close_window(&label).await;
+                }
+            });
+        }
+        _ => {}
     });
 }

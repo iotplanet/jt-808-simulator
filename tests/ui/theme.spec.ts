@@ -183,16 +183,16 @@ test("terminal monitor isolates packets, freezes inspection, follows live update
   await terminals.getByRole("button",{name:"下一页",exact:true}).click();await expect(terminals.locator("tbody tr").first()).toContainText(fixture.terminals[20].phoneNumber);
   await terminals.getByRole("button",{name:"上一页",exact:true}).click();
   await page.getByRole("button",{name:"暂停显示",exact:true}).click();
-  await list.getByRole("button",{name:"查看报文 a-70",exact:true}).click();
+  await list.getByRole("link",{name:"查看报文 a-70",exact:true}).click();
   await expect(page.getByLabel("报文原始 Hex")).toHaveText("7Ea-707E");
   const emit=async()=>{
     fixture.state.events.push(fixture.entry("new"));
     await page.evaluate(state=>(window as any).__fixtureEvents.onmessage({data:JSON.stringify({type:"update",cursor:"fixture:1",eventsDelta:false,snapshot:{...state,cursor:"fixture:1"}})}),fixture.state);
   };
-  await emit();await expect(page.getByLabel("报文原始 Hex")).toHaveText("7Ea-707E");await expect(list.getByRole("button",{name:"查看报文 new",exact:true})).toHaveCount(0);
+  await emit();await expect(page.getByLabel("报文原始 Hex")).toHaveText("7Ea-707E");await expect(list.getByRole("link",{name:"查看报文 new",exact:true})).toHaveCount(0);
   await page.getByRole("button",{name:"跟随最新",exact:true}).click();await expect(page.getByLabel("报文解析内容")).toContainText('"fixture": "new"');
-  await page.getByRole("button",{name:`查看终端 ${fixture.terminals[1].phoneNumber}`,exact:true}).click();await expect(list.locator("tbody tr")).toHaveCount(1);await expect(page.getByLabel("报文解析内容")).toContainText('"fixture": "b"');
-  await page.getByRole("button",{name:`查看终端 ${fixture.terminals[0].phoneNumber}`,exact:true}).click();await expect(page.getByLabel("报文解析内容")).toContainText('"fixture": "new"');
+  await page.getByRole("link",{name:`查看终端 ${fixture.terminals[1].phoneNumber}`,exact:true}).click();await expect(list.locator("tbody tr")).toHaveCount(1);await expect(page.getByLabel("报文解析内容")).toContainText('"fixture": "b"');
+  await page.getByRole("link",{name:`查看终端 ${fixture.terminals[0].phoneNumber}`,exact:true}).click();await expect(page.getByLabel("报文解析内容")).toContainText('"fixture": "new"');
   await page.screenshot({path:"artifacts/ui/terminal-monitor-dark.png"});
   await page.getByRole("button",{name:"主题设置"}).click();await page.getByRole("menuitem",{name:"明亮浅色"}).click();await expect(page.getByRole("menu")).toBeHidden();
   await page.screenshot({path:"artifacts/ui/terminal-monitor-light.png"});
@@ -216,7 +216,7 @@ test("terminal monitor ignores late details and keeps raw bytes when decoding or
     else await route.fulfill({json:operation==="capabilities"?capability:fixture.state});
   });
   await page.goto("/");await page.getByRole("tab",{name:/终端监控/}).click();await expect.poll(()=>slowStarted).toBe(true);
-  const select=(index:number)=>page.getByRole("button",{name:`查看终端 ${fixture.terminals[index].phoneNumber}`,exact:true}).click();
+  const select=(index:number)=>page.getByRole("link",{name:`查看终端 ${fixture.terminals[index].phoneNumber}`,exact:true}).click();
   await select(1);await expect(page.getByLabel("报文原始 Hex")).toHaveText("7Eb7E");release();await page.waitForTimeout(100);await expect(page.getByLabel("报文原始 Hex")).toHaveText("7Eb7E");
   await select(2);await expect(page.getByLabel("报文原始 Hex")).toHaveText("7E02007E");await expect(page.getByText(/解析失败：.*fixture checksum mismatch/)).toBeVisible();
   await select(3);await expect(page.getByText("该报文超过详情保留上限，原文已省略。",{exact:true})).toBeVisible();await expect(page.getByLabel("报文原始 Hex")).toHaveCount(0);

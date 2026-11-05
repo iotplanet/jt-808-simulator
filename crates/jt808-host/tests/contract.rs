@@ -1,6 +1,37 @@
 use jt808_host::*;
 use jt808_protocol::*;
 use serde_json::Value;
+#[test]
+fn project_contracts_round_trip_shared_fixture_without_loss() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../../examples/contracts/projects.json")).unwrap();
+    fn round_trip<T: serde::de::DeserializeOwned + serde::Serialize>(value: &Value) {
+        let decoded: T = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), *value);
+    }
+    round_trip::<SessionSummary>(&fixture["session"]);
+    round_trip::<ProjectDetails>(&fixture["project"]);
+    round_trip::<RunGroupSummary>(&fixture["group"]);
+    round_trip::<ProjectDocument>(&fixture["document"]);
+    let document: ProjectDocument = serde_json::from_value(fixture["document"].clone()).unwrap();
+    assert_eq!(
+        document.config.profile.groups[0].range.start.to_string(),
+        "00000000000000000001"
+    );
+    assert_eq!(
+        document.config.profile.generation.seed.as_deref(),
+        Some("18446744073709551615")
+    );
+    let mut foreign = fixture["document"].clone();
+    foreign["ownerId"] = "another-user".into();
+    assert!(serde_json::from_value::<ProjectDocument>(foreign).is_err());
+    assert!(
+        serde_json::from_value::<RunDurationPolicy>(
+            serde_json::json!({"mode":"continuous","duration":"10s"})
+        )
+        .is_err()
+    );
+}
 #[tokio::test]
 async fn shared_typescript_fixture_executes_in_rust_and_keeps_error_contract() {
     let fixture: Value =
@@ -50,4 +81,47 @@ fn nested_batch_field_maps_to_actual_subpackets_and_escaped_wire() {
         .collect();
     assert!(encoded.windows(2).any(|w| w == [0x7D, 0x01]));
     assert_eq!(result.body, Some(message.body));
+}
+
+#[test]
+fn native_selected_profile_rejects_absolute_traversal_and_symlink_escapes() {
+    let root = std::env::temp_dir().join(format!("jt808-selected-files-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("selected")).unwrap();
+    std::fs::write(
+        root.join("outside.json"),
+        r#"{"formatVersion":1,"name":"outside","steps":[]}"#,
+    )
+    .unwrap();
+    let mut profile: Value =
+        serde_json::from_str(include_str!("../../../examples/mixed-profile.json")).unwrap();
+    for reference in [
+        "../outside.json".to_owned(),
+        root.join("outside.json").to_str().unwrap().to_owned(),
+        "scenes\\outside.json".to_owned(),
+    ] {
+        profile["scenario"] = reference.into();
+        assert!(
+            local_profile_resources(
+                &root.join("selected/profile.json"),
+                &profile.to_string(),
+                1024 * 1024
+            )
+            .is_err()
+        );
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.join("outside.json"), root.join("selected/link.json"))
+            .unwrap();
+        profile["scenario"] = "link.json".into();
+        assert!(
+            local_profile_resources(
+                &root.join("selected/profile.json"),
+                &profile.to_string(),
+                1024 * 1024
+            )
+            .is_err()
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }

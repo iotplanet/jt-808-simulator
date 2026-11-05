@@ -1,15 +1,54 @@
 //! Shared native application services; no GUI, HTTP listener or Java runtime is required.
+mod accounts;
+mod anomalies;
+mod backup;
 mod codec;
 mod contract;
+mod database;
+mod legacy_migration;
 mod local_files;
+mod metric_history;
+mod native_host;
+mod packet_journal;
+#[cfg(test)]
+mod process_crash_tests;
+mod project_events;
+mod project_exchange;
+mod project_host;
+mod project_model;
+mod project_observation;
+mod project_runs;
+mod projects;
 mod reference;
 mod registry;
+mod report_artifacts;
+mod retention;
 mod run;
 mod storage;
+pub use accounts::{AccountOptions, AccountService, AuthenticatedUser, LoginSession};
+pub use anomalies::{AnomalyBody, AnomalyContext, AnomalyPage, AnomalySummary};
+pub use backup::{BackupFile, BackupManifest, backup_workspace, restore_workspace};
 pub use codec::*;
 pub use contract::*;
+pub use database::{DatabaseHealth, DatabaseOptions, WorkspaceDatabase};
+pub use legacy_migration::*;
 pub use local_files::local_profile_resources;
+pub use metric_history::{MetricBucket, MetricHistory};
+pub use native_host::*;
+pub use packet_journal::{
+    PacketBody, PacketCursor, PacketGap, PacketPage, PacketPersistenceHealth, PacketQuery,
+};
+pub use project_events::{
+    ProjectEvent, ProjectEventOptions, ProjectSubscription, UserWorkspaceSnapshot,
+};
+pub use project_exchange::*;
+pub use project_host::*;
+pub use project_model::*;
+pub use project_observation::ProjectObservationStatus;
+pub use project_runs::*;
+pub use projects::ProjectService;
 pub use reference::*;
 pub use registry::*;
+pub use retention::RetentionStatus;
 pub use run::*;
 pub use storage::ResourceDocument;

@@ -1,0 +1,555 @@
+//! The single authenticated operation surface shared by HTTP and native IPC.
+use crate::storage::io_error;
+use crate::*;
+use jt808_protocol::{HexBytes, MessageBody, ProtocolVersion, Result};
+use jt808_testkit::{CodecMessage, ComparisonRequest};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+pub enum LegacyClaimMode {
+    Local,
+    Web { former_password: Option<String> },
+}
+pub struct ProjectHostOptions {
+    pub limits: HostLimits,
+    pub accounts: AccountOptions,
+    pub execution_location: String,
+    pub legacy_claim: LegacyClaimMode,
+    pub events: ProjectEventOptions,
+}
+impl Default for ProjectHostOptions {
+    fn default() -> Self {
+        Self {
+            limits: Default::default(),
+            accounts: Default::default(),
+            execution_location: "native-host".into(),
+            legacy_claim: LegacyClaimMode::Local,
+            events: Default::default(),
+        }
+    }
+}
+#[derive(Clone)]
+pub struct ProjectHost {
+    database: WorkspaceDatabase,
+    accounts: AccountService,
+    projects: ProjectService,
+    runs: ProjectRunService,
+    migration: LegacyMigrationService,
+    capabilities: ReferenceRuntime,
+    events: crate::project_events::ProjectEvents,
+    closing: Arc<AtomicBool>,
+    closed: Arc<tokio::sync::OnceCell<Result<()>>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(
+    tag = "operation",
+    content = "input",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ProjectCall {
+    Capabilities {},
+    Snapshot {},
+    CodecEncode {
+        message: CodecMessage,
+    },
+    CodecDecode {
+        hex: HexBytes,
+        version: Option<ProtocolVersion>,
+    },
+    Compare {
+        project_id: String,
+        request: ComparisonRequest,
+    },
+    ProjectList {
+        offset: u32,
+        limit: u32,
+    },
+    ProjectGet {
+        project_id: String,
+        revision: Option<u32>,
+    },
+    ProjectCreate {
+        name: String,
+        description: String,
+        config: ProjectConfig,
+    },
+    ProjectSave {
+        project_id: String,
+        expected_revision: u32,
+        name: String,
+        description: String,
+        config: ProjectConfig,
+    },
+    ProjectCopy {
+        project_id: String,
+        name: String,
+    },
+    ProjectDelete {
+        project_id: String,
+    },
+    ProjectAutoRun {
+        project_id: String,
+        enabled: bool,
+    },
+    ProjectIntent {
+        project_id: String,
+    },
+    ProjectRetention {
+        project_id: String,
+    },
+    ProjectImport(ProjectImportRequest),
+    ProjectExport {
+        project_id: String,
+    },
+    ProfileExport {
+        project_id: String,
+    },
+    ProjectResource {
+        project_id: String,
+        revision: Option<u32>,
+        name: String,
+    },
+    ProjectsPreview {
+        projects: Vec<ProjectSelection>,
+    },
+    ProjectsStart(StartProjectsRequest),
+    ProjectsStop(StopProjectsRequest),
+    RunGet {
+        run_id: String,
+    },
+    RunFrozen {
+        run_id: String,
+    },
+    RunHistory {
+        project_id: String,
+        offset: u32,
+        limit: u32,
+    },
+    RunGroup {
+        group_id: String,
+    },
+    RequestResult {
+        request_id: String,
+    },
+    RunMonitor {
+        run_id: String,
+    },
+    RunEvents {
+        run_id: String,
+        terminal_id: Option<String>,
+        offset: u32,
+        limit: u32,
+    },
+    RunEvent {
+        run_id: String,
+        event_id: String,
+    },
+    RunReport {
+        run_id: String,
+    },
+    RunPackets {
+        run_id: String,
+        query: PacketQuery,
+    },
+    RunPacket {
+        run_id: String,
+        event_id: String,
+    },
+    RunAnomalies {
+        run_id: String,
+        query: PacketQuery,
+    },
+    RunAnomaly {
+        run_id: String,
+        anomaly_id: String,
+    },
+    RunMetrics {
+        run_id: String,
+        query: PacketQuery,
+    },
+    RunScenario {
+        run_id: String,
+        terminal_id: String,
+        offset: u32,
+        limit: u32,
+    },
+    RunSend {
+        run_id: String,
+        terminal_id: String,
+        body: Option<MessageBody>,
+        raw_hex: Option<HexBytes>,
+    },
+    RunAdvance {
+        run_id: String,
+        terminal_id: String,
+        expected_path: String,
+    },
+    ReferenceSessions {
+        run_id: String,
+        terminal_id: String,
+        page: u32,
+        limit: u32,
+    },
+    ReferenceObserve {
+        run_id: String,
+        terminal_id: String,
+        enabled: bool,
+    },
+    LegacyClaim {
+        former_password: Option<String>,
+    },
+    LegacyReceipt {},
+    LegacyResource {
+        source_id: String,
+    },
+    LegacyTask {
+        run_id: String,
+    },
+    LegacyReport {
+        run_id: String,
+    },
+    LegacyRetry(StartRequest),
+}
+impl ProjectHost {
+    pub async fn open(root: impl AsRef<Path>, options: ProjectHostOptions) -> Result<Self> {
+        let database = WorkspaceDatabase::open(root, Default::default()).await?;
+        let initialized = async {
+            let accounts = AccountService::new(database.clone(), options.accounts).await?;
+            let migration = match options.legacy_claim {
+                LegacyClaimMode::Local => LegacyMigrationService::local(&accounts).await?,
+                LegacyClaimMode::Web {
+                    former_password: Some(password),
+                } => LegacyMigrationService::web(&accounts, &password).await?,
+                LegacyClaimMode::Web {
+                    former_password: None,
+                } => LegacyMigrationService::unavailable(&accounts).await?,
+            };
+            let capabilities =
+                ReferenceRuntime::new(Default::default(), None, &options.execution_location)?;
+            let projects = ProjectService::new(&accounts, options.limits.terminals);
+            let events =
+                crate::project_events::ProjectEvents::new(database.clone(), options.events)?;
+            let runs = ProjectRunService::open_at(
+                projects.clone(),
+                options.limits,
+                options.execution_location,
+            )
+            .await?;
+            Ok::<_, jt808_protocol::SimulatorError>((
+                accounts,
+                projects,
+                runs,
+                migration,
+                capabilities,
+                events,
+            ))
+        }
+        .await;
+        let (accounts, projects, runs, migration, capabilities, events) = match initialized {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = database.shutdown().await;
+                return Err(error);
+            }
+        };
+        Ok(Self {
+            database,
+            accounts,
+            projects,
+            runs,
+            migration,
+            capabilities,
+            events,
+            closing: Arc::new(AtomicBool::new(false)),
+            closed: Arc::new(tokio::sync::OnceCell::new()),
+        })
+    }
+    pub fn accounts(&self) -> &AccountService {
+        &self.accounts
+    }
+    pub fn projects(&self) -> &ProjectService {
+        &self.projects
+    }
+    pub fn runs(&self) -> &ProjectRunService {
+        &self.runs
+    }
+    pub async fn initialization(&self) -> Result<Value> {
+        Ok(
+            json!({"registrationOpen":self.accounts.registration_open(),"legacy":self.migration.initialization().await?}),
+        )
+    }
+    pub async fn call(&self, user: &AuthenticatedUser, request: ProjectCall) -> Result<Value> {
+        self.accounts.validate(user).await?;
+        let modifies = matches!(
+            &request,
+            ProjectCall::ProjectCreate { .. }
+                | ProjectCall::ProjectSave { .. }
+                | ProjectCall::ProjectCopy { .. }
+                | ProjectCall::ProjectDelete { .. }
+                | ProjectCall::ProjectAutoRun { .. }
+                | ProjectCall::ProjectImport(_)
+                | ProjectCall::ProjectsStart(_)
+                | ProjectCall::ProjectsStop(_)
+                | ProjectCall::LegacyClaim { .. }
+        );
+        let result = match request {
+            ProjectCall::Snapshot {} => value(self.snapshot(user).await?),
+            ProjectCall::Capabilities {} => {
+                stateless_call(HostCall::Capabilities {}, &self.capabilities).await
+            }
+            ProjectCall::CodecEncode { message } => value(inspect_encode(&message)?),
+            ProjectCall::CodecDecode { hex, version } => value(inspect_decode(&hex, version)?),
+            ProjectCall::Compare {
+                project_id,
+                request,
+            } => {
+                let config = self
+                    .projects
+                    .get(user, project_id, None)
+                    .await?
+                    .revision
+                    .config;
+                let reference = ReferenceRuntime::new(
+                    config.reference.unwrap_or_default(),
+                    None,
+                    "project-codec",
+                )?;
+                value(reference.compare(request).await?)
+            }
+            ProjectCall::ProjectList { offset, limit } => {
+                value(self.projects.list(user, offset, limit).await?)
+            }
+            ProjectCall::ProjectGet {
+                project_id,
+                revision,
+            } => value(self.projects.get(user, project_id, revision).await?),
+            ProjectCall::ProjectCreate {
+                name,
+                description,
+                config,
+            } => value(
+                self.projects
+                    .create(user, name, description, config)
+                    .await?,
+            ),
+            ProjectCall::ProjectSave {
+                project_id,
+                expected_revision,
+                name,
+                description,
+                config,
+            } => value(
+                self.projects
+                    .save(
+                        user,
+                        project_id,
+                        expected_revision,
+                        name,
+                        description,
+                        config,
+                    )
+                    .await?,
+            ),
+            ProjectCall::ProjectCopy { project_id, name } => {
+                value(self.projects.copy(user, project_id, name).await?)
+            }
+            ProjectCall::ProjectDelete { project_id } => {
+                self.projects.delete(user, project_id).await?;
+                Ok(Value::Null)
+            }
+            ProjectCall::ProjectAutoRun {
+                project_id,
+                enabled,
+            } => value(
+                self.projects
+                    .set_auto_run(user, project_id, enabled)
+                    .await?,
+            ),
+            ProjectCall::ProjectIntent { project_id } => {
+                value(self.projects.intent(user, project_id).await?)
+            }
+            ProjectCall::ProjectRetention { project_id } => {
+                value(self.runs.retention(user, project_id).await?)
+            }
+            ProjectCall::ProjectImport(request) => {
+                value(self.projects.import_document(user, request).await?)
+            }
+            ProjectCall::ProjectExport { project_id } => {
+                value(self.projects.export_project(user, project_id).await?)
+            }
+            ProjectCall::ProfileExport { project_id } => {
+                value(self.projects.export_profile(user, project_id).await?)
+            }
+            ProjectCall::ProjectResource {
+                project_id,
+                revision,
+                name,
+            } => {
+                let project = self.projects.get(user, project_id, revision).await?;
+                let content = project
+                    .revision
+                    .config
+                    .resources
+                    .get(&name)
+                    .ok_or_else(crate::projects::not_found)?;
+                Ok(json!({"name":name,"content":content,"origin":"server"}))
+            }
+            ProjectCall::ProjectsPreview { projects } => {
+                value(self.runs.preview(user, projects).await?)
+            }
+            ProjectCall::ProjectsStart(request) => value(self.runs.start(user, request).await?),
+            ProjectCall::ProjectsStop(request) => value(self.runs.stop(user, request).await?),
+            ProjectCall::RunGet { run_id } => value(self.runs.get(user, run_id).await?),
+            ProjectCall::RunFrozen { run_id } => value(self.runs.frozen(user, run_id).await?),
+            ProjectCall::RunHistory {
+                project_id,
+                offset,
+                limit,
+            } => value(self.runs.history(user, project_id, offset, limit).await?),
+            ProjectCall::RunGroup { group_id } => value(self.runs.group(user, group_id).await?),
+            ProjectCall::RequestResult { request_id } => {
+                value(self.runs.request_result(user, request_id).await?)
+            }
+            ProjectCall::RunMonitor { run_id } => value(self.runs.monitor(user, run_id).await?),
+            ProjectCall::RunEvents {
+                run_id,
+                terminal_id,
+                offset,
+                limit,
+            } => value(
+                self.runs
+                    .events(user, run_id, terminal_id, offset, limit)
+                    .await?,
+            ),
+            ProjectCall::RunEvent { run_id, event_id } => {
+                value(self.runs.event(user, run_id, event_id).await?)
+            }
+            ProjectCall::RunReport { run_id } => self.runs.report(user, run_id).await,
+            ProjectCall::RunPackets { run_id, query } => {
+                value(self.runs.packets(user, run_id, query).await?)
+            }
+            ProjectCall::RunPacket { run_id, event_id } => {
+                value(self.runs.packet(user, run_id, event_id).await?)
+            }
+            ProjectCall::RunAnomalies { run_id, query } => {
+                value(self.runs.anomalies(user, run_id, query).await?)
+            }
+            ProjectCall::RunAnomaly { run_id, anomaly_id } => {
+                value(self.runs.anomaly(user, run_id, anomaly_id).await?)
+            }
+            ProjectCall::RunMetrics { run_id, query } => {
+                value(self.runs.metrics(user, run_id, query).await?)
+            }
+            ProjectCall::RunScenario {
+                run_id,
+                terminal_id,
+                offset,
+                limit,
+            } => {
+                self.runs
+                    .scenario_page(user, run_id, terminal_id, offset, limit)
+                    .await
+            }
+            ProjectCall::RunSend {
+                run_id,
+                terminal_id,
+                body,
+                raw_hex,
+            } => {
+                self.runs
+                    .send(user, run_id, terminal_id, body, raw_hex)
+                    .await
+            }
+            ProjectCall::RunAdvance {
+                run_id,
+                terminal_id,
+                expected_path,
+            } => {
+                self.runs
+                    .advance(user, run_id, terminal_id, expected_path)
+                    .await?;
+                Ok(Value::Null)
+            }
+            ProjectCall::ReferenceSessions {
+                run_id,
+                terminal_id,
+                page,
+                limit,
+            } => {
+                self.runs
+                    .reference_sessions(user, run_id, terminal_id, page, limit)
+                    .await
+            }
+            ProjectCall::ReferenceObserve {
+                run_id,
+                terminal_id,
+                enabled,
+            } => {
+                self.runs
+                    .reference_observe(user, run_id, terminal_id, enabled)
+                    .await
+            }
+            ProjectCall::LegacyClaim { former_password } => {
+                value(self.migration.claim(user, former_password).await?)
+            }
+            ProjectCall::LegacyReceipt {} => value(self.migration.receipt(user).await?),
+            ProjectCall::LegacyResource { source_id } => {
+                value(self.migration.resource(user, source_id).await?)
+            }
+            ProjectCall::LegacyTask { run_id } => value(self.migration.task(user, run_id).await?),
+            ProjectCall::LegacyReport { run_id } => {
+                self.migration.original_report(user, run_id).await
+            }
+            ProjectCall::LegacyRetry(request) => value(self.migration.retry(user, request).await?),
+        };
+        if result.is_ok() && modifies {
+            self.events.notify(user.id());
+        }
+        result
+    }
+    pub async fn snapshot(&self, user: &AuthenticatedUser) -> Result<UserWorkspaceSnapshot> {
+        self.events.snapshot(user).await
+    }
+    pub async fn subscribe(&self, user: &AuthenticatedUser) -> Result<ProjectSubscription> {
+        self.events.subscribe(user).await
+    }
+    pub async fn events_since(
+        &self,
+        user: &AuthenticatedUser,
+        subscription: &ProjectSubscription,
+        cursor: &str,
+    ) -> Result<Vec<ProjectEvent>> {
+        self.events.since(user, subscription, cursor).await
+    }
+    pub async fn shutdown(&self) -> Result<()> {
+        self.closed
+            .get_or_init(|| async {
+                self.closing.store(true, Ordering::Release);
+                let result = self.runs.shutdown().await;
+                self.database.shutdown().await?;
+                result
+            })
+            .await
+            .clone()
+    }
+    pub fn is_shutting_down(&self) -> bool {
+        self.closing.load(Ordering::Acquire)
+    }
+}
+fn value(input: impl Serialize) -> Result<Value> {
+    serde_json::to_value(input).map_err(io_error)
+}
+
+#[cfg(test)]
+#[path = "project_host_tests.rs"]
+mod tests;

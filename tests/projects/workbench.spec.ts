@@ -1,0 +1,536 @@
+import {test,expect,type Page} from '@playwright/test';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {initialProject} from '../../packages/workbench/src/project-state';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+const origin='http://127.0.0.1:1426';
+async function rpc(page:Page,operation:string,input:unknown){const r=await page.request.post('/api/v1/rpc',{headers:{Origin:origin},data:{operation,input}});expect(r.ok(),await r.text()).toBeTruthy();return r.json();}
+async function register(page:Page,name:string){await page.goto('/');await page.getByRole('button',{name:'注册账号',exact:true}).click();await page.getByLabel('用户名',{exact:true}).fill(name);await page.getByLabel('密码',{exact:true}).fill('test-password');await page.getByRole('button',{name:'注册并登录',exact:true}).click();await expect(page.getByText('执行端已连接',{exact:true})).toBeVisible();}
+async function choose(page:Page,label:string,value:string){await page.getByRole('button',{name:new RegExp(`${label}$`)}).click();await page.getByRole('listbox').locator(`[data-value=${JSON.stringify(value)}]`).click();await expect(page.getByRole('listbox')).toHaveCount(0);}
+async function setChecked(page:Page,label:string,checked=true){const input=page.getByRole('checkbox',{name:label,exact:true});if(await input.isChecked()!==checked)await page.locator('[data-slot=checkbox]').filter({has:input}).locator('[data-slot=checkbox-content]').click();await expect(input).toBeChecked({checked});}
+async function expectFit(page:Page){const layout=await page.evaluate(()=>({viewport:innerWidth,width:document.documentElement.scrollWidth,overflow:Array.from(document.querySelectorAll('body *')).map(el=>({tag:el.tagName,cls:el.className,right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width})).filter(el=>el.width>0&&el.right>innerWidth+2).slice(0,12)}));expect(layout.width,JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);}
+function config(){const c=structuredClone(initialProject);c.profile.server.port=7626;c.profile.rampUp='0s';c.profile.groups[1].server={transport:'udp',port:7627};c.execution.duration={mode:'continuous'};return c;}
+test('real mixed three-edition 100 terminals, bounded monitor, drafts and independent project controls',async({page})=>{
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await register(page,`a-${Date.now()}`);
+ const a=await rpc(page,'projectCreate',{name:'混合百终端',description:'真实 TCP / UDP mock',config:config()});
+ const other=config();other.profile.groups=other.profile.groups.map((g,i)=>({...g,range:{start:i===2?'00000000025800000001':i===1?'023900000001':'023800000001',end:i===2?'00000000025800000040':i===1?'023900000030':'023800000030'}}));
+ const b=await rpc(page,'projectCreate',{name:'独立项目 B',description:'',config:other});
+ await page.getByRole('treeitem',{name:'混合百终端'}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();
+ await page.getByRole('button',{name:'编辑分组 3',exact:true}).click();await page.getByLabel('分组 3 起始号码',{exact:true}).fill('00000000015800000001');await page.getByLabel('编辑项目名称').fill('百终端草稿');
+ await page.getByRole('treeitem',{name:'独立项目 B'}).click();await page.getByRole('treeitem',{name:/混合百终端/}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.getByLabel('编辑项目名称')).toHaveValue('百终端草稿');
+ await page.getByRole('button',{name:'启动已保存修订',exact:true}).click();await expect(page.getByRole('heading',{name:'终端监控',exact:true})).toBeVisible();
+ const run=await expect.poll(async()=>{const p=await rpc(page,'projectGet',{projectId:a.summary.id});return p.summary.activeRun?.id;}).not.toBeUndefined();
+ const active=(await rpc(page,'projectGet',{projectId:a.summary.id})).summary.activeRun.id;
+ await expect.poll(async()=>{const m=await rpc(page,'runMonitor',{runId:active});return m.snapshot.terminals.filter((t:any)=>t.state==='online').length;}).toBe(100);
+ await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(20);
+ await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toBeVisible();
+ const editTimings:number[]=[];const timings=[];for(let i=0;i<5;i++){const start=Date.now();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.getByLabel('编辑项目名称')).toHaveValue('百终端草稿');timings.push(Date.now()-start);const editStart=Date.now();await page.getByLabel('编辑项目名称').fill(`百终端草稿 ${i}`);await expect(page.getByLabel('编辑项目名称')).toHaveValue(`百终端草稿 ${i}`);editTimings.push(Date.now()-editStart);await page.getByLabel('编辑项目名称').fill('百终端草稿');await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();}
+ await page.getByLabel('筛选实际终端').fill('00000000015800000001');await page.getByRole('link',{name:'查看终端 00000000015800000001',exact:true}).click();await expect(page.getByRole('heading',{name:'00000000015800000001',exact:true})).toBeVisible();
+ for(const theme of ['dark','light']){await choose(page,'主题',theme);await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-monitor.png`});}
+ await page.getByRole('treeitem',{name:'独立项目 B'}).click();await expect(page.getByText('独立项目 B',{exact:true}).first()).toBeVisible();expect((await rpc(page,'runGet',{runId:active})).lifecycle).toBe('running');
+ const startB=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'start-b',projects:[{projectId:b.summary.id,revision:1}]});expect(startB.members[0].runId).toBeTruthy();
+ await page.getByRole('treeitem',{name:'混合百终端'}).click();const stopStart=Date.now();await page.locator('.project-context').getByRole('button',{name:'停止',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'停止意图已提交'})).toBeVisible();const stopAcceptedMs=Date.now()-stopStart;await expect.poll(async()=>(await rpc(page,'runGet',{runId:active})).lifecycle).toBe('finished');expect((await rpc(page,'runGet',{runId:startB.members[0].runId})).lifecycle).toBe('running');
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-b',projectIds:[b.summary.id]});
+ await mkdir('artifacts/validation',{recursive:true});await writeFile('artifacts/validation/project-ui-timing.json',JSON.stringify({at:new Date().toISOString(),terminals:100,transport:['tcp','udp'],versions:['2011','2013','2019'],configurationSwitchMs:timings,editingMs:editTimings,stopAcceptedMs,terminalRows:20,packetPageLimit:30,errors},null,2));expect(errors).toEqual([]);
+});
+test('revision conflicts keep the draft, exports round-trip exact resources, logout isolates the next account',async({page})=>{
+ await register(page,`owner-${Date.now()}`);const c=config();c.resources['scenes/exact.json']='{"formatVersion":1,"name":"exact","variables":{"seed":18446744073709551615},"steps":[]}';
+ const a=await rpc(page,'projectCreate',{name:'我的项目',description:'',config:c});await page.getByRole('treeitem',{name:'我的项目'}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await page.getByLabel('编辑项目名称').fill('不能丢失的草稿');
+ await rpc(page,'projectSave',{projectId:a.summary.id,expectedRevision:1,name:'另一个窗口已保存',description:'',config:c});await page.getByRole('button',{name:/^保存/}).click();await expect(page.getByRole('alert')).toContainText('conflict');await expect(page.getByLabel('编辑项目名称')).toHaveValue('不能丢失的草稿');
+ const download=page.waitForEvent('download');await page.getByRole('button',{name:'导出',exact:true}).click();const document=JSON.parse(await readFile((await (await download).path())!,'utf8'));expect(document.config.profile.groups[2].range.start).toBe('00000000015800000001');expect(document.config.resources['scenes/exact.json']).toContain('18446744073709551615');expect(document).not.toHaveProperty('ownerId');
+ const imported=await rpc(page,'projectImport',{name:'复导入',content:JSON.stringify(document),resources:{},profile:null});expect(imported.project.summary.activeRun).toBeNull();expect(imported.project.summary.autoRunOnHostStart).toBe(false);
+ await page.getByLabel('退出登录',{exact:true}).click();await register(page,`other-${Date.now()}`);await expect(page.getByRole('treeitem')).toHaveCount(0);await expect(page.getByLabel('项目资源管理器')).not.toContainText('我的项目');
+});
+
+test('shared account UI changes password, expires other sessions and keeps running projects',async({browser,page})=>{
+ const username=`sessions-${Date.now()}`;await register(page,username);
+ const c=config();c.profile.groups=c.profile.groups.map(g=>({...g,count:1,range:{start:g.range.start,end:g.range.start}}));
+ const project=await rpc(page,'projectCreate',{name:'会话退出不停止',description:'',config:c});
+ const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'keep-running',projects:[{projectId:project.summary.id,revision:1}]});
+ const second=await browser.newContext();const peer=await second.newPage();await peer.goto(origin);await peer.getByLabel('用户名',{exact:true}).fill(username);await peer.getByLabel('密码',{exact:true}).fill('test-password');await peer.getByRole('button',{name:'登录工作台',exact:true}).click();await expect(peer.getByRole('treeitem',{name:'会话退出不停止'})).toBeVisible();
+ await page.getByRole('button',{name:username,exact:true}).click();await page.getByLabel('当前密码',{exact:true}).fill('test-password');await page.getByLabel('新密码',{exact:true}).fill('next-password');await page.getByRole('button',{name:'修改并重新登录',exact:true}).click();await expect(page.getByRole('button',{name:'登录工作台',exact:true})).toBeVisible();await expect(peer.getByRole('button',{name:'登录工作台',exact:true})).toBeVisible();
+ await page.getByLabel('用户名',{exact:true}).fill(username);await page.getByLabel('密码',{exact:true}).fill('next-password');await page.getByRole('button',{name:'登录工作台',exact:true}).click();await expect(page.getByRole('treeitem',{name:'会话退出不停止'})).toBeVisible();expect((await rpc(page,'runGet',{runId:started.members[0].runId})).lifecycle).toBe('running');
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-after-password',projectIds:[project.summary.id]});await second.close();
+});
+
+test('UI creates, copies and controls projects as a group; active delete is rejected',async({page})=>{
+ await register(page,`crud-${Date.now()}`);await page.getByLabel('新建项目',{exact:true}).click();await page.getByLabel('项目名称',{exact:true}).fill('界面创建');await page.getByRole('button',{name:'创建项目',exact:true}).click();await expect(page.getByLabel('编辑项目名称')).toHaveValue('界面创建');
+ await page.locator('.current-project').getByRole('button',{name:'项目概览',exact:true}).click();await page.getByRole('button',{name:'复制项目',exact:true}).click();await page.getByLabel('项目名称',{exact:true}).fill('界面副本');await page.getByRole('button',{name:'创建副本',exact:true}).click();await expect(page.getByRole('treeitem',{name:'界面副本'})).toBeVisible();
+ const projects=await rpc(page,'projectList',{offset:0,limit:50});
+ for(const [i,p]of projects.entries()){const c=config();c.profile.groups=[{name:'single',version:'2019',range:{start:`0000000000000000000${i+1}`,end:`0000000000000000000${i+1}`},count:1}];await rpc(page,'projectSave',{projectId:p.id,expectedRevision:1,name:p.name,description:'',config:c});}
+ await expect(page.locator('.project-tree-health').first()).toContainText('r2');
+ for(const p of projects)await setChecked(page,`选中项目 ${p.name}`);
+ await page.getByRole('button',{name:'预检选中项目',exact:true}).click();await expect(page.locator('.project-bottom').filter({hasText:'运行预检'})).toBeVisible();
+ await page.getByRole('button',{name:'启动已保存修订',exact:true}).click();await expect(page.getByRole('heading',{name:'终端监控',exact:true})).toBeVisible();
+ const active=(await rpc(page,'projectList',{offset:0,limit:50}));expect(active.every((p:any)=>p.activeRun)).toBe(true);
+ await page.locator('.current-project').getByRole('button',{name:'项目概览',exact:true}).click();await page.getByRole('button',{name:'删除',exact:true}).click();await page.getByRole('button',{name:'删除项目',exact:true}).click();await expect(page.getByRole('alert')).toContainText('conflict');await page.getByRole('button',{name:'取消',exact:true}).click();
+ await page.locator('.project-context').getByRole('button',{name:'停止',exact:true}).click();await expect.poll(async()=>(await rpc(page,'projectList',{offset:0,limit:50})).filter((p:any)=>p.activeRun).length).toBe(0);
+ await page.getByRole('button',{name:'删除',exact:true}).click();await page.getByRole('button',{name:'删除项目',exact:true}).click();await expect(page.getByRole('treeitem')).toHaveCount(1);
+});
+
+test('closed registration uses the common login layout and a foreign tab cannot fill the old account cache',async({page,context})=>{
+ await page.route('**/api/v1/initialization',route=>route.fulfill({json:{registrationOpen:false,legacy:'empty'}}));await page.goto('/');await expect(page.getByText('注册由执行端关闭。',{exact:false})).toBeVisible();await expect(page.getByRole('button',{name:'注册账号',exact:true})).toHaveCount(0);await page.unroute('**/api/v1/initialization');
+ const owner=`tabs-a-${Date.now()}`;await register(page,owner);const p=await rpc(page,'projectCreate',{name:'A 私有项目',description:'',config:config()});await expect(page.getByRole('treeitem',{name:'A 私有项目'})).toBeVisible();
+ const tab=await context.newPage();await tab.goto(origin);await expect(tab.getByRole('treeitem',{name:'A 私有项目'})).toBeVisible();const replacement=`tabs-b-${Date.now()}`;await tab.request.post('/api/v1/account/register',{headers:{Origin:origin},data:{username:replacement,password:'test-password'}});await tab.request.post('/api/v1/session',{headers:{Origin:origin},data:{username:replacement,password:'test-password'}});
+ // Trigger an explicit request from the old page after its shared cookie changed.
+ await page.locator('.current-project').getByRole('button',{name:'报文工作台',exact:true}).click();await page.getByRole('button',{name:'编码',exact:true}).click();await expect(page.getByRole('button',{name:'登录工作台',exact:true})).toBeVisible();await expect(page.getByRole('treeitem')).toHaveCount(0);await tab.close();
+});
+
+test('project editors retain invalid inputs, codec drafts and frozen revisions; keyboard and narrow layout work',async({page})=>{
+ await register(page,`editors-${Date.now()}`);
+ const c=config();c.profile.groups=[{...c.profile.groups[2],count:1}];
+ const a=await rpc(page,'projectCreate',{name:'编辑器 A',description:'',config:c});
+ const b=await rpc(page,'projectCreate',{name:'编辑器 B',description:'',config:c});
+ await page.getByRole('treeitem',{name:'编辑器 A'}).click();
+ await page.keyboard.press('Alt+2');await expect(page.getByLabel('编辑项目名称')).toBeVisible();
+ await page.getByRole('tab',{name:'连接与生成',exact:true}).click();await page.getByLabel('连接限制 JSON',{exact:true}).fill('{ invalid draft');
+ await page.getByRole('treeitem',{name:'编辑器 B'}).click();await page.getByRole('treeitem',{name:'编辑器 A'}).click();await page.keyboard.press('Alt+2');await page.getByRole('tab',{name:'连接与生成',exact:true}).click();await expect(page.getByLabel('连接限制 JSON',{exact:true})).toHaveText('{ invalid draft');
+ await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('alert')).toContainText('JSON 尚未完整');await page.getByLabel('连接限制 JSON',{exact:true}).fill('{}');
+ await page.keyboard.press('Alt+3');await page.getByLabel('场景资源原文',{exact:true}).fill('{ incomplete scene');await page.keyboard.press('Alt+6');
+ await page.getByLabel('结构化消息',{exact:true}).fill('{ unfinished message');await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();await page.getByLabel('原始 Hex',{exact:true}).fill('7E 01 7D');
+ await page.getByRole('treeitem',{name:'编辑器 B'}).click();await page.keyboard.press('Alt+6');await expect(page.getByLabel('结构化消息',{exact:true})).not.toHaveText('{ unfinished message');
+ await page.getByRole('treeitem',{name:'编辑器 A'}).click();await page.keyboard.press('Alt+6');await expect(page.getByLabel('原始 Hex',{exact:true})).toHaveText('7E 01 7D');await page.getByRole('tab',{name:'结构化 JSON',exact:true}).click();await expect(page.getByLabel('结构化消息',{exact:true})).toHaveText('{ unfinished message');
+ await page.keyboard.press('Alt+3');await expect(page.getByLabel('场景资源原文',{exact:true})).toHaveText('{ incomplete scene');
+ await page.getByLabel('新建项目',{exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();await expect(page.getByLabel('项目名称',{exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
+ // Save through another window/API; the current run must retain revision 1.
+ const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'editor-freeze',projects:[{projectId:a.summary.id,revision:1}]});
+ const changed=structuredClone(c);changed.profile.server.port=7630;await rpc(page,'projectSave',{projectId:a.summary.id,expectedRevision:1,name:'编辑器 A',description:'new revision',config:changed});
+ await page.keyboard.press('Alt+1');await expect(page.locator('.project-context')).toContainText('活动 r1');await page.getByRole('button',{name:'对比最新修订与草稿',exact:true}).click();await expect(page.getByLabel('服务器最新配置',{exact:true})).toContainText('7630');await expect(page.getByLabel('本地草稿配置',{exact:true})).toContainText('7626');
+ expect((await rpc(page,'runFrozen',{runId:started.members[0].runId})).profile.server.port).toBe(7626);
+ await page.setViewportSize({width:800,height:720});await choose(page,'主题','system');await page.emulateMedia({colorScheme:'light'});await expect(page.locator('html')).toHaveAttribute('data-theme','light');await page.emulateMedia({colorScheme:'dark'});await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+ await expectFit(page);await expect(page.getByRole('button',{name:'启动已保存修订',exact:true})).toBeInViewport();
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-editor',projectIds:[a.summary.id]});
+});
+
+test('group preflight rejection leaves every project stopped and shows no accepted members',async({page})=>{
+ await register(page,`preflight-${Date.now()}`);const c=config();c.profile.groups=[{...c.profile.groups[2],count:1}];
+ for(const name of ['重复号码 A','重复号码 B'])await rpc(page,'projectCreate',{name,description:'',config:c});
+ for(const name of ['重复号码 A','重复号码 B'])await setChecked(page,`选中项目 ${name}`);
+ await page.getByRole('button',{name:'预检选中项目',exact:true}).click();await expect(page.getByRole('alert')).toBeVisible();
+ await page.getByRole('button',{name:'启动已保存修订',exact:true}).click();await expect(page.getByRole('alert')).toBeVisible();
+ expect((await rpc(page,'projectList',{offset:0,limit:50})).every((p:any)=>p.activeRun===null)).toBe(true);await expect(page.getByText(/^最近控制结果/)).toHaveCount(0);
+});
+
+test('terminal selection fences delayed bodies, pause freezes only display, and same phone projects stay scoped',async({page})=>{
+ await register(page,`traffic-${Date.now()}`);const c=config();c.profile.groups=[{...c.profile.groups[2],count:2}];
+ const a=await rpc(page,'projectCreate',{name:'TCP 实时',description:'',config:c});
+ const udp=structuredClone(c);udp.profile.server={transport:'udp',host:'127.0.0.1',port:7627};const b=await rpc(page,'projectCreate',{name:'UDP 同号',description:'',config:udp});
+ const group=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'traffic-both',projects:[{projectId:a.summary.id,revision:1},{projectId:b.summary.id,revision:1}]});const aRun=group.members[0].runId;const bRun=group.members[1].runId;
+ await page.getByRole('treeitem',{name:'TCP 实时'}).click();
+ let delayed=false;let released=false;let release!:()=>void;const gate=new Promise<void>(resolve=>release=()=>{released=true;resolve();});
+ await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();if(call.operation==='runPacket'&&!delayed){delayed=true;const response=await route.fetch();await gate;await route.fulfill({response});}else await route.continue();});
+ await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await expect.poll(()=>delayed).toBe(true);
+ await page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true}).click();await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();release();
+ await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toBeVisible();await expect(page.locator('.terminal-packet-list [data-selected="true"] .packet-select')).toHaveCount(1);await page.waitForTimeout(150);await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();expect(released).toBe(true);
+ await page.getByRole('button',{name:'暂停显示',exact:true}).click();const before=await page.getByLabel('终端收发列表').innerText();const sent=(await rpc(page,'runMonitor',{runId:aRun})).snapshot.metrics.total.traffic.sentMessages;
+ await expect.poll(async()=>(await rpc(page,'runMonitor',{runId:aRun})).snapshot.metrics.total.traffic.sentMessages).toBeGreaterThan(sent);expect(await page.getByLabel('终端收发列表').innerText()).toBe(before);
+ await page.getByRole('button',{name:'继续实时',exact:true}).click();await page.getByRole('button',{name:'时间筛选',exact:true}).click();const startPicker=page.locator('.monitor-date-picker').first();for(const [segment,value] of [['year','2026'],['month','11'],['day','01'],['hour','12'],['minute','00'],['second','00']]){const input=startPicker.locator(`[data-type="${segment}"]`);await input.click();await input.pressSequentially(value);}await expect(startPicker.locator('[data-type="year"]')).toHaveAttribute('aria-valuenow','2026');
+ await page.getByRole('treeitem',{name:'UDP 同号'}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await expect(page.locator('.project-run-strip')).toContainText(bRun);await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toBeVisible();
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-traffic',projectIds:[a.summary.id,b.summary.id]});
+});
+
+test('initialization claim UI imports real legacy files once into only the claiming account',async({page})=>{
+ await register(page,`claim-${Date.now()}`);await page.getByRole('button',{name:'认领旧数据',exact:true}).click();await page.getByLabel('原部署共享密码',{exact:true}).fill('legacy-test-password');await page.getByRole('button',{name:'认领到当前账号',exact:true}).click();await expect(page.getByRole('treeitem')).toHaveCount(1);
+ const projects=await rpc(page,'projectList',{offset:0,limit:50});expect(projects[0].activeRun).toBeNull();expect(projects[0].autoRunOnHostStart).toBe(false);const imported=await rpc(page,'projectGet',{projectId:projects[0].id});expect(imported.revision.config.profile.groups[2].range.start).toBe('00000000015800000001');
+ await page.reload();await expect(page.getByRole('treeitem')).toHaveCount(1);await expect(page.getByRole('button',{name:'认领旧数据',exact:true})).toHaveCount(0);await page.getByLabel('退出登录',{exact:true}).click();await register(page,`claim-other-${Date.now()}`);await expect(page.getByRole('treeitem')).toHaveCount(0);
+});
+
+test('CLI compatibility export downloads an actual mixed profile readable by the account-free CLI',async({page})=>{
+ await register(page,`cli-export-${Date.now()}`);await rpc(page,'projectCreate',{name:'CLI 交换',description:'',config:config()});await page.getByRole('treeitem',{name:'CLI 交换'}).click();
+ await page.getByRole('button',{name:'导出 CLI profile 与兼容提示',exact:true}).click();await expect(page.locator('.cli-export')).toContainText('--continuous');
+ const pending=page.waitForEvent('download');await page.getByRole('button',{name:'下载 CLI profile',exact:true}).click();const file=await pending;const path=(await file.path())!;const profile=JSON.parse(await readFile(path,'utf8'));expect(profile.groups[2].range.start).toBe('00000000015800000001');
+ const {stdout}=await promisify(execFile)('target/debug/jt808',['load','--profile',path,'--continuous','--dry-run']);const preview=JSON.parse(stdout);expect(preview.plan.totalTerminals).toBe(100);
+});
+
+test('anomaly navigation uses its terminal and time; retained gaps never invent packet details',async({page})=>{
+ await register(page,`anomaly-ui-${Date.now()}`);const c=config();c.profile.groups=[{...c.profile.groups[2],count:2}];const p=await rpc(page,'projectCreate',{name:'异常定位',description:'',config:c});const group=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'anomaly-run',projects:[{projectId:p.summary.id,revision:1}]});const runId=group.members[0].runId;
+ const state=await rpc(page,'runMonitor',{runId});const terminalId=state.snapshot.terminals[1].id;
+ // This UI contract fixture models already evicted evidence. Backend retention,
+ // corruption and actual anomaly capture have separate Rust integration tests.
+ await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();switch(call.operation){case 'runAnomalies':await route.fulfill({json:{entries:[{id:'retained-anomaly',terminalId,kind:'timeout',firstAt:'2026-11-04T01:02:03Z',lastAt:'2026-11-04T01:02:04Z',occurrences:2,retainedEvents:0,omittedEvents:4,truncated:true}],next:null,gaps:[]}});break;case 'runAnomaly':await route.fulfill({json:{state:'gap',reason:'anomalyRetention'}});break;case 'runPacket':await route.fulfill({json:{state:'gap',reason:'retention'}});break;default:await route.continue();}});
+ await page.getByRole('treeitem',{name:'异常定位'}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'无法读取报文详情'})).toBeVisible();await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toHaveCount(0);
+ await page.getByRole('tab',{name:'异常上下文',exact:true}).click();await page.getByRole('button',{name:terminalId,exact:true}).click();await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();await expect(page.locator('.monitor-date-picker').first().locator('[data-type="year"]')).toHaveAttribute('aria-valuenow','2026');
+ await page.getByRole('button',{name:'查看前后文',exact:true}).click();await expect(page.getByText('异常上下文不可用：anomalyRetention',{exact:true})).toBeVisible();await expect(page.getByText('已保留上下文',{exact:true})).toHaveCount(0);
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-anomaly',projectIds:[p.summary.id]});
+});
+
+test('file picker imports a second self-contained project while another project is selected',async({page})=>{
+ await register(page,`file-import-${Date.now()}`);const a=await rpc(page,'projectCreate',{name:'现有项目',description:'',config:config()});
+ await page.getByRole('treeitem',{name:'现有项目'}).click();
+ const doc={formatVersion:1,documentType:'project',name:'外部项目',description:'',config:config()};
+ const chooser=page.waitForEvent('filechooser');await page.getByLabel('导入项目',{exact:true}).click();
+ await (await chooser).setFiles({name:'second-project.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))});
+ await expect(page.getByRole('treeitem',{name:'second-project'})).toBeVisible();
+ const projects=await rpc(page,'projectList',{offset:0,limit:50});expect(projects).toHaveLength(2);expect(projects.every((p:any)=>p.activeRun===null&&p.autoRunOnHostStart===false)).toBe(true);
+ expect((await rpc(page,'projectGet',{projectId:a.summary.id})).revision.revision).toBe(1);
+ const imported=projects.find((p:any)=>p.name==='second-project');expect((await rpc(page,'projectGet',{projectId:imported.id})).revision.config.profile.groups[2].range.start).toBe('00000000015800000001');
+});
+
+test('ten thousand historical segments load only one page and recovery links remain visible',async({page})=>{
+ await register(page,`history-${Date.now()}`);const p=await rpc(page,'projectCreate',{name:'长期项目历史',description:'',config:config()});
+ const at=new Date().toISOString();const history=Array.from({length:10000},(_,i)=>({id:`history-${i}`,projectId:p.summary.id,revision:1,requestId:`request-${i}`,lifecycle:'finished',outcome:'interrupted',health:{state:'degraded',reasons:['host interrupted'],lastSentAt:null,lastReceivedAt:null,lastPersistedAt:at,droppedObservations:0},createdAt:at,updatedAt:at,deadlineAt:null,resumedFromRunId:i<9999?`history-${i+1}`:null}));
+ const requests:{offset:number;limit:number;bytes:number}[]=[];
+ await page.route('**/api/v1/rpc',async route=>{const {operation,input}=route.request().postDataJSON();if(operation!=='runHistory'){await route.fallback();return;}expect(input.limit).toBe(20);const rows=history.slice(input.offset,input.offset+input.limit);requests.push({...input,bytes:Buffer.byteLength(JSON.stringify(rows))});await route.fulfill({json:rows});});
+ await page.getByRole('treeitem',{name:'长期项目历史'}).click();await page.locator('.current-project').getByRole('button',{name:'运行历史',exact:true}).click();await expect(page.locator('.project-history tbody tr')).toHaveCount(20);await expect(page.locator('.project-history tbody tr').first()).toContainText('history-1');
+ await page.locator('.project-history').getByRole('button',{name:'下一页',exact:true}).click();await expect(page.locator('.project-history tbody tr').first()).toContainText('history-20');expect(requests.some(r=>r.offset===20)).toBe(true);expect(requests.every(r=>r.limit===20)).toBe(true);
+ const dom=await page.locator('*').count();expect(dom).toBeLessThan(1500);await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.getByLabel('编辑项目名称')).toHaveValue('长期项目历史');
+ await mkdir('artifacts/validation',{recursive:true});await writeFile('artifacts/validation/project-history-scale.json',JSON.stringify({historicalSegments:10000,renderedRows:20,dom,requests,source:'UI contract fixture; no claim of 10000 actual executions'},null,2));
+});
+
+test('monitor, expanded preflight JSON and control results never overlap after resize and scrolling',async({page})=>{
+ await register(page,`layout-${Date.now()}`);const p=await rpc(page,'projectCreate',{name:'布局回归百终端',description:'',config:config()});
+ await page.getByRole('treeitem',{name:'布局回归百终端'}).click();await page.getByRole('button',{name:'启动已保存修订',exact:true}).click();await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(20);
+ await page.getByRole('button',{name:'预检',exact:true}).click();const preview=page.locator('.project-main>.project-bottom').filter({hasText:'运行预检'});await expect(preview).toBeVisible();
+ await page.locator('.project-run-actions').getByRole('button',{name:'控制结果',exact:true}).click();
+ await page.locator('.project-control-result [data-slot=disclosure-trigger]').click();
+ await expect(page.locator('.project-main>.project-bottom').filter({hasText:'最近控制结果'})).toHaveCount(0);
+ for(const theme of ['dark','light']) {
+  await choose(page,'主题',theme);
+  for(const [width,height] of [[1440,960],[1440,600],[1440,1080],[800,900]]) {
+  await page.setViewportSize({width,height});
+  const measurements=await page.locator('.project-main').evaluate(main=>{
+   const children=Array.from(main.children);return children.map(el=>{const r=el.getBoundingClientRect();const content=el.querySelector('.terminal-monitor, .json-view')?.getBoundingClientRect();return {className:el.className,top:r.top,bottom:r.bottom,height:r.height,contentBottom:content?.bottom};});
+  });
+  for(let i=0;i<measurements.length;i++){const m=measurements[i];expect(m.contentBottom??m.bottom,JSON.stringify(measurements)).toBeLessThanOrEqual(m.bottom+1);if(i)expect(m.top,JSON.stringify(measurements)).toBeGreaterThanOrEqual(measurements[i-1].bottom-1);}
+  const panes=await page.locator('.terminal-monitor-panes').evaluate(el=>{const bounds=el.getBoundingClientRect();return {top:bounds.top,bottom:bounds.bottom,children:Array.from(el.children).map(child=>{const rect=child.getBoundingClientRect();return {top:rect.top,bottom:rect.bottom};})};});
+  for(const child of panes.children){expect(child.top).toBeGreaterThanOrEqual(panes.top-1);expect(child.bottom).toBeLessThanOrEqual(panes.bottom+1);}
+  const table=page.locator('.terminal-state-table .monitor-table-scroll');const tableScroll=await table.evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop;});expect(tableScroll).toBeGreaterThan(0);await table.evaluate(el=>{el.scrollTop=0;});
+  await preview.locator('[data-slot=disclosure-trigger]').scrollIntoViewIfNeeded();await expect(preview.locator('[data-slot=disclosure-trigger]')).toBeInViewport();
+  const hit=await preview.locator('[data-slot=disclosure-trigger]').evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+10,r.top+r.height/2));});expect(hit).toBe(true);
+  await page.locator('.project-main').evaluate(el=>{el.scrollTop=0;});await expect(page.getByRole('button',{name:'预检',exact:true})).toBeInViewport();
+  }
+  await page.setViewportSize({width:1440,height:960});
+  await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-expanded-preflight-${theme}.png`});
+ }
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'layout-stop',projectIds:[p.summary.id]});
+});
+
+test('monitor tool tabs preserve terminal and unfinished input, load on demand and stop hidden polling',async({page})=>{
+ await register(page,`tools-${Date.now()}`);
+ const c=config();c.profile.groups=[{...c.profile.groups[2],count:2}];
+ const project=await rpc(page,'projectCreate',{name:'终端工具页签',description:'',config:c});
+ const group=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'tool-tabs-start',projects:[{projectId:project.summary.id,revision:1}]});
+ const runId=group.members[0].runId;
+ const reads:Record<string,number>={};const deferred=['runScenario','runAnomalies','runMetrics','runFrozen','requestResult','runGroup'];let sent:any;
+ await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();if(deferred.includes(call.operation))reads[call.operation]=(reads[call.operation]??0)+1;if(call.operation==='runSend')sent=call.input;await route.continue();});
+ await page.getByRole('treeitem',{name:'终端工具页签',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();
+ await expect(page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true})).toBeVisible();
+ await expect.poll(async()=>(await rpc(page,'runMonitor',{runId})).snapshot.terminals.filter((t:any)=>t.state==='online').length).toBe(2);
+ // Mounting the lower tool strip must not scroll the terminal table away.
+ await expect.poll(()=>page.locator('.project-main').evaluate(el=>el.scrollTop)).toBe(0);
+ const tools=page.getByRole('region',{name:'终端工具区',exact:true});
+ const tabs=tools.getByRole('tablist',{name:'终端监控工具',exact:true});
+ await expect(tabs.getByRole('tab')).toHaveCount(6);await expect(tabs.getByRole('tab',{name:'手动交互',exact:true})).toHaveAttribute('aria-selected','true');
+ expect(deferred.every(name=>!reads[name])).toBe(true);
+ const draft='{"type":"heartbeat","unfinished":';await page.getByLabel('手动报文',{exact:true}).fill(draft);
+ await tabs.getByRole('tab',{name:'场景与参考',exact:true}).click();await expect.poll(()=>reads.runScenario??0).toBeGreaterThan(0);await expect(page.getByLabel('手动报文',{exact:true})).toHaveCount(0);
+ await tabs.getByRole('tab',{name:'异常上下文',exact:true}).click();await expect.poll(()=>reads.runAnomalies??0).toBeGreaterThan(0);
+ await tabs.getByRole('tab',{name:'保留与落盘',exact:true}).click();await expect(tools.getByRole('tabpanel')).toContainText('packetPersistence');
+ await tabs.getByRole('tab',{name:'指标历史',exact:true}).click();await expect.poll(()=>reads.runMetrics??0).toBeGreaterThan(0);
+ await tabs.getByRole('tab',{name:'冻结配置',exact:true}).click();await expect.poll(()=>reads.runFrozen??0).toBe(1);
+ const controlButton=page.locator('.project-run-actions').getByRole('button',{name:'控制结果',exact:true});await controlButton.click();await expect(page.locator('.project-control-panel')).toContainText('还没有此项目的启动或停止返回结果');expect(reads.requestResult??0).toBe(0);expect(reads.runGroup??0).toBe(0);await controlButton.click();
+ await expect(tabs.getByRole('tab',{selected:true})).toHaveCount(1);await expect(tools.getByRole('tabpanel')).toHaveCount(1);
+ await tabs.getByRole('tab',{name:'冻结配置',exact:true}).focus();await page.keyboard.press('Home');await expect(page.getByLabel('手动报文',{exact:true})).toHaveText(draft);
+ await setChecked(page,'原始 Hex（保持输入字节）');await page.getByLabel('手动报文',{exact:true}).fill('7E00');
+ await page.keyboard.press('Tab');await tabs.getByRole('tab',{name:'手动交互',exact:true}).focus();await page.keyboard.press('ArrowRight');await expect(tabs.getByRole('tab',{name:'场景与参考',exact:true})).toHaveAttribute('aria-selected','true');await page.keyboard.press('ArrowLeft');
+ await expect(page.getByLabel('原始 Hex（保持输入字节）',{exact:true})).toBeChecked();await expect(page.getByLabel('手动报文',{exact:true})).toHaveText('7E00');
+ const counts={...reads};await page.waitForTimeout(5200);expect(reads).toEqual(counts);
+ await page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true}).click();await expect(tools.locator('.monitor-tools-terminal')).toContainText('00000000015800000002');
+ await setChecked(page,'原始 Hex（保持输入字节）',false);await tools.getByRole('button',{name:'发送到所选终端',exact:true}).click();
+ await expect.poll(()=>sent?.body?.type).toBe('heartbeat');expect(sent.runId).toBe(runId);expect(sent.terminalId).toContain('00000000015800000002');
+ await expect(page.getByRole('status').filter({hasText:'发送已提交'})).toBeVisible();
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);
+  for(const width of [1440,800]){
+   await page.setViewportSize({width,height:1000});await tabs.getByRole('tab',{name:'手动交互',exact:true}).focus();await page.keyboard.press('End');
+   await expect.poll(()=>tabs.getByRole('tab',{name:'冻结配置',exact:true}).evaluate(tab=>{const t=tab.getBoundingClientRect(),container=tab.closest('[role="tablist"]')!.parentElement!.getBoundingClientRect();return t.left>=container.left-1&&t.right<=container.right+1;})).toBe(true);
+   await page.keyboard.press('Home');await expect(page.getByLabel('手动报文',{exact:true})).toHaveText('{"type":"heartbeat"}');
+   const bounds=await tools.evaluate(el=>{const r=el.getBoundingClientRect(),panel=el.querySelector('.monitor-tools-panel')!.getBoundingClientRect();return {width:document.documentElement.scrollWidth,viewport:innerWidth,panelBottom:panel.bottom,bottom:r.bottom};});expect(bounds.width).toBeLessThanOrEqual(bounds.viewport);expect(bounds.panelBottom).toBeLessThanOrEqual(bounds.bottom+1);
+  }
+  await page.setViewportSize({width:1440,height:1000});await tools.scrollIntoViewIfNeeded();await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-monitor-tools.png`});
+ }
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'tool-tabs-stop',projectIds:[project.summary.id]});
+});
+
+test('the project control button toggles receipts beside report download independently of terminal tools',async({page})=>{
+ await register(page,`control-tabs-${Date.now()}`);
+ const c=config();c.profile.groups=[{...c.profile.groups[2],count:2}];
+ const a=await rpc(page,'projectCreate',{name:'控制项目 A',description:'',config:c});
+ const other=structuredClone(c);other.profile.groups[0].range={start:'00000000025800000001',end:'00000000025800000002'};
+ const b=await rpc(page,'projectCreate',{name:'控制项目 B',description:'',config:other});
+ const responses:{operation:string;group:any}[]=[];
+ await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();if(!['projectsStart','projectsStop'].includes(call.operation)){await route.continue();return;}const response=await route.fetch();responses.push({operation:call.operation,group:await response.json()});await route.fulfill({response});});
+ const panel=page.locator('.project-control-panel');
+ async function openControl(name:string){await page.getByRole('treeitem',{name,exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();const button=page.locator('.project-run-actions').getByRole('button',{name:'控制结果',exact:true});if(await button.getAttribute('aria-expanded')!=='true')await button.click();await expect(button).toHaveAttribute('aria-expanded','true');}
+ await openControl('控制项目 A');await expect(panel).toContainText('还没有此项目的启动或停止返回结果');
+ await page.locator('.project-context').getByRole('button',{name:'停止',exact:true}).click();await expect(panel).toContainText('本次请求没有需要停止的活动运行');
+ await setChecked(page,'选中项目 控制项目 A');await setChecked(page,'选中项目 控制项目 B');
+ await page.locator('.explorer-context').getByRole('button',{name:'启动',exact:true}).click();
+ await expect.poll(()=>responses.filter(r=>r.operation==='projectsStart').length).toBe(1);
+ const started=responses.find(r=>r.operation==='projectsStart')!.group;expect(started.members).toHaveLength(2);
+ const runA=started.members.find((m:any)=>m.projectId===a.summary.id).runId,runB=started.members.find((m:any)=>m.projectId===b.summary.id).runId;
+ await openControl('控制项目 A');await expect(panel).toContainText(started.requestId);await expect(panel).toContainText(runA);await expect(panel).not.toContainText(runB);await expect(panel).toContainText('启动 · 已接受');
+ await expect(page.getByRole('tablist',{name:'终端监控工具',exact:true}).getByRole('tab')).toHaveCount(6);await expect(page.getByRole('tab',{name:'控制结果',exact:true})).toHaveCount(0);
+ const buttons=page.locator('.project-run-actions');await expect(buttons.getByRole('button',{name:'下载报告',exact:true})).toBeVisible();await expect(buttons.getByRole('button',{name:'控制结果',exact:true})).toBeVisible();
+ await page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true}).click();await expect(panel).toContainText(started.requestId);await expect(buttons.getByRole('button',{name:'控制结果',exact:true})).toHaveAttribute('aria-expanded','true');
+ await buttons.getByRole('button',{name:'控制结果',exact:true}).click();await expect(panel).toBeHidden();await buttons.getByRole('button',{name:'控制结果',exact:true}).click();await expect(panel).toContainText(started.requestId);
+ await openControl('控制项目 B');await expect(panel).toContainText(started.requestId);await expect(panel).toContainText(runB);await expect(panel).not.toContainText(runA);
+ await setChecked(page,'选中项目 控制项目 A',false);await setChecked(page,'选中项目 控制项目 B',false);
+ await page.locator('.project-context').getByRole('button',{name:'停止',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'停止意图已提交'})).toBeVisible();await openControl('控制项目 B');await expect(panel).toContainText('停止 · 已接受');
+ const stopped=responses.filter(r=>r.operation==='projectsStop').at(-1)!.group;await expect(panel).toContainText(stopped.requestId);
+ await openControl('控制项目 A');await expect(panel).toContainText(started.requestId);await expect(panel).not.toContainText(stopped.requestId);
+ await panel.locator('[data-slot=disclosure-trigger]').click();await expect(panel.locator('.json-view')).toContainText(a.summary.id);await expect(panel.locator('.json-view')).not.toContainText(b.summary.id);
+ await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.locator('.project-control-result')).toHaveCount(0);await expect(page.locator('.project-main>.project-bottom')).toHaveCount(0);
+ expect((await rpc(page,'runGet',{runId:runA})).lifecycle).toBe('running');
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'control-tabs-cleanup',projectIds:[a.summary.id]});
+});
+
+test('project branches expand independently of selection, tabs and group controls',async({page})=>{
+ await register(page,`branches-${Date.now()}`);
+ await rpc(page,'projectCreate',{name:'分支 A',description:'',config:config()});
+ await rpc(page,'projectCreate',{name:'分支 B',description:'',config:config()});
+ const a=page.getByRole('treeitem',{name:'分支 A',exact:true});
+ const b=page.getByRole('treeitem',{name:'分支 B',exact:true});
+ const aViews=page.getByRole('group',{name:'分支 A 的项目视图',exact:true});
+ const bViews=page.getByRole('group',{name:'分支 B 的项目视图',exact:true});
+ await a.click();await aViews.getByRole('button',{name:'终端配置',exact:true}).click();
+ await page.getByLabel('编辑项目名称').fill('A 的分支草稿');
+ const aTab=page.getByRole('tab',{name:'分支 A / 终端配置',exact:true});
+ const tabCount=await page.getByRole('tab').count();
+ await page.getByRole('button',{name:'展开项目 分支 B',exact:true}).click();
+ await expect(a).toHaveAttribute('aria-expanded','true');await expect(b).toHaveAttribute('aria-expanded','true');
+ await expect(aViews).toBeVisible();await expect(bViews).toBeVisible();
+ await expect(a).toHaveAttribute('aria-selected','true');await expect(aTab).toHaveAttribute('aria-selected','true');
+ await expect(page.getByRole('tab')).toHaveCount(tabCount);await expect(page.getByLabel('编辑项目名称')).toHaveValue('A 的分支草稿');
+ // A child of another expanded project must open that project's view.
+ await bViews.getByRole('button',{name:'终端配置',exact:true}).click();
+ await expect(page.getByLabel('编辑项目名称')).toHaveValue('分支 B');
+ await page.getByLabel('编辑项目名称').fill('B 的分支草稿');
+ await expect(aViews.locator('[aria-current="page"]')).toHaveCount(0);
+ await expect(bViews.locator('[aria-current="page"]')).toHaveText('终端配置');
+ await aTab.click();await expect(page.getByLabel('编辑项目名称')).toHaveValue('A 的分支草稿');
+ await expect(b).toHaveAttribute('aria-expanded','true');
+ await page.getByRole('button',{name:'收起项目 分支 A',exact:true}).click();
+ await expect(aViews).toBeHidden();await expect(bViews).toBeVisible();
+ await expect(aTab).toHaveAttribute('aria-selected','true');await expect(page.getByLabel('编辑项目名称')).toHaveValue('A 的分支草稿');
+ await page.getByRole('tab',{name:'分支 B / 终端配置',exact:true}).click();await aTab.click();
+ await expect(a).toHaveAttribute('aria-expanded','false');
+ // The disclosure control also works by keyboard without selecting a project.
+ await page.getByRole('button',{name:'展开项目 分支 A',exact:true}).focus();await page.keyboard.press('Enter');
+ await expect(aViews).toBeVisible();await expect(bViews).toBeVisible();
+ await setChecked(page,'选中项目 分支 B');
+ await expect(aTab).toHaveAttribute('aria-selected','true');await expect(b).toHaveAttribute('aria-expanded','true');
+ await page.getByRole('button',{name:'收起项目 分支 B',exact:true}).click();await b.click();
+ await expect(aViews).toBeVisible();await expect(bViews).toBeVisible();
+ await expect(b).toHaveAttribute('aria-selected','true');
+ await expect(page.getByRole('tab',{name:'分支 B / 项目概览',exact:true})).toHaveAttribute('aria-selected','true');
+ await bViews.getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.getByLabel('编辑项目名称')).toHaveValue('B 的分支草稿');
+ for(const theme of ['dark','light']){await choose(page,'主题',theme);await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-expanded-branches.png`});}
+});
+
+test('project view tabs deduplicate, preserve drafts and runs, close independently and support keyboard navigation',async({page})=>{
+ await register(page,`tabs-${Date.now()}`);
+ const c=config();c.profile.groups=c.profile.groups.map(g=>({...g,count:1,range:{start:g.range.start,end:g.range.start}}));
+ const a=await rpc(page,'projectCreate',{name:'联调项目 A',description:'标签与草稿',config:c});
+ await rpc(page,'projectCreate',{name:'联调项目 B',description:'',config:c});
+ const start=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'tabs-running',projects:[{projectId:a.summary.id,revision:1}]});
+ await page.getByRole('treeitem',{name:'联调项目 A',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await page.getByLabel('编辑项目名称').fill('A 的未保存草稿');
+ await page.getByRole('treeitem',{name:'联调项目 B',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();
+ const aTab=page.getByRole('tab',{name:'联调项目 A / 终端配置',exact:true});await aTab.click();await expect(page.getByLabel('编辑项目名称')).toHaveValue('A 的未保存草稿');
+ const projectTabs=page.getByRole('tablist',{name:'已打开的项目视图',exact:true}).getByRole('tab');
+ const count=await projectTabs.count();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(projectTabs).toHaveCount(count);
+ await page.getByRole('button',{name:'关闭标签：联调项目 B / 终端配置',exact:true}).click();await expect(aTab).toHaveAttribute('aria-selected','true');
+ await aTab.focus();await page.keyboard.press('Home');await expect(projectTabs.first()).toHaveAttribute('aria-selected','true');await page.keyboard.press('End');await expect(projectTabs.last()).toHaveAttribute('aria-selected','true');
+ while(await projectTabs.count())await page.locator('.project-tab-close').last().click();
+ await expect(projectTabs).toHaveCount(0);await expect(page.locator('#project-workspace')).toContainText('从左侧选择项目');
+ expect((await rpc(page,'runGet',{runId:start.members[0].runId})).lifecycle).toBe('running');
+ await page.getByRole('treeitem',{name:'联调项目 A',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.getByLabel('编辑项目名称')).toHaveValue('A 的未保存草稿');
+ await page.setViewportSize({width:1000,height:800});
+ for(const view of ['场景资源','终端监控','运行历史','报文工作台'])await page.locator('.current-project').getByRole('button',{name:view,exact:true}).click();
+ await expect.poll(()=>page.locator('.project-tab.selected .project-tab-close').evaluate(button=>{const close=button.getBoundingClientRect(),list=button.closest('[role="tablist"]')!.parentElement!.getBoundingClientRect();return close.left>=list.left&&close.right<=list.right+1;})).toBe(true);
+ await page.setViewportSize({width:1440,height:1000});
+ await aTab.click();await expect(page.getByLabel('编辑项目名称')).toHaveValue('A 的未保存草稿');
+ for(const theme of ['dark','light']){await choose(page,'主题',theme);await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-tabs.png`});}
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'tabs-stop',projectIds:[a.summary.id]});
+});
+
+
+test('configuration and resource tool tabs retain per-project drafts, exact source and reference navigation',async({page})=>{
+ await register(page,`page-tools-${Date.now()}`);
+ const c=config();const source='{\n  "formatVersion": 1, "name": "exact", "variables": {"seed":18446744073709551615}, "steps": []\n}';
+ c.resources['scenarios/main.json']=source;c.profile.scenario='scenarios/main.json';c.profile.groups=c.profile.groups.map(g=>({...g,count:1}));
+ const a=await rpc(page,'projectCreate',{name:'配置与资源页签 A',description:'分组与场景',config:c});
+ await rpc(page,'projectCreate',{name:'配置与资源页签 B',description:'独立设置',config:config()});
+ await page.getByRole('treeitem',{name:'配置与资源页签 A',exact:true}).click();await page.keyboard.press('Alt+2');
+ const configTabs=page.getByRole('tablist',{name:'终端配置工具',exact:true});await expect(configTabs.getByRole('tab')).toHaveCount(5);
+ await page.getByRole('button',{name:'编辑分组 1',exact:true}).click();await choose(page,'分组 1 传输','udp');await expect(page.locator('.project-group-table tbody tr').first().locator('.chip')).toHaveText('UDP');await choose(page,'分组 1 传输','');await expect(page.locator('.project-group-table tbody tr').first().locator('.chip')).toHaveText('TCP');await page.getByLabel('公共主机',{exact:true}).fill('localhost');
+ await configTabs.getByRole('tab',{name:'运行与恢复',exact:true}).click();await choose(page,'运行期限','finite');await page.getByRole('textbox',{name:'有限时长',exact:true}).fill('125s');
+ await configTabs.getByRole('tab',{name:'连接与生成',exact:true}).click();await page.getByLabel('连接限制 JSON',{exact:true}).fill('{ unfinished limits');
+ await configTabs.getByRole('tab',{name:'参考对照',exact:true}).click();await expect(configTabs.getByRole('tab',{name:'连接与生成',exact:true})).toHaveAttribute('data-invalid','true');
+ await configTabs.getByRole('tab',{name:'连接与生成',exact:true}).click();await expect(page.getByLabel('连接限制 JSON',{exact:true})).toHaveText('{ unfinished limits');await page.getByLabel('连接限制 JSON',{exact:true}).fill('{}');
+ await configTabs.getByRole('tab',{name:'观测保留',exact:true}).click();await page.getByLabel('近期报文秒数',{exact:true}).fill('1800');
+ await page.keyboard.press('Alt+3');const resourceTabs=page.getByRole('tablist',{name:'场景资源工具',exact:true});await expect(resourceTabs.getByRole('tab')).toHaveCount(3);await expect(page.getByLabel('场景资源原文',{exact:true})).toHaveText(source);
+ const unfinished=source+'\n{ incomplete';await page.getByLabel('场景资源原文',{exact:true}).fill(unfinished);await page.getByLabel('场景资源路径',{exact:true}).fill('scenarios/not-applied.json');
+ await resourceTabs.getByRole('tab',{name:'内置与规则',exact:true}).click();await resourceTabs.getByRole('tab',{name:'资源编辑',exact:true}).click();await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/not-applied.json');await expect(page.getByLabel('场景资源原文',{exact:true})).toHaveText(unfinished);
+ await page.getByRole('treeitem',{name:'配置与资源页签 B',exact:true}).click();await page.keyboard.press('Alt+3');await expect(page.getByLabel('场景资源原文',{exact:true})).not.toHaveText(unfinished);
+ await page.getByRole('tab',{name:'配置与资源页签 A / 场景资源',exact:true}).click();await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/not-applied.json');await expect(page.getByLabel('场景资源原文',{exact:true})).toHaveText(unfinished);
+ await resourceTabs.getByRole('tab',{name:'场景引用',exact:true}).click();await expect(page.locator('.project-resources tbody tr')).toHaveCount(4);await page.locator('.project-resources tbody tr').first().getByRole('button',{name:'scenarios/main.json',exact:true}).click();await expect(page.getByLabel('场景资源原文',{exact:true})).toHaveText(unfinished);
+ await page.getByLabel('场景资源原文',{exact:true}).fill(source);await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('status')).toContainText('已保存新修订');
+ const saved=await rpc(page,'projectGet',{projectId:a.summary.id});expect(saved.revision.config.resources['scenarios/main.json']).toBe(source);expect(saved.revision.config.profile.server.host).toBe('localhost');expect(saved.revision.config.execution.duration).toEqual({mode:'finite',duration:'125s'});expect(saved.revision.config.retention.recentSeconds).toBe(1800);
+ await page.keyboard.press('Alt+2');await expect(configTabs.getByRole('tab',{name:'观测保留',exact:true})).toHaveAttribute('aria-selected','true');await expect(page.getByLabel('近期报文秒数',{exact:true})).toHaveValue('1800');
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);
+  for(const width of [1440,800]){await page.setViewportSize({width,height:1000});await configTabs.getByRole('tab',{selected:true}).focus();await page.keyboard.press('End');await expect(page.getByLabel('项目参考设置 JSON',{exact:true})).toBeVisible();await page.keyboard.press('Home');await expect(page.getByLabel('公共主机',{exact:true})).toHaveValue('localhost');await expectFit(page);}
+  await page.setViewportSize({width:1440,height:1000});await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-config-tools.png`});await page.keyboard.press('Alt+3');await resourceTabs.getByRole('tab',{name:'场景引用',exact:true}).click();await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-resource-tools.png`});await page.keyboard.press('Alt+2');
+ }
+ // Explicitly discarding the draft also discards the unsaved resource path/text.
+ await page.keyboard.press('Alt+3');await resourceTabs.getByRole('tab',{name:'资源编辑',exact:true}).click();await page.getByLabel('场景资源路径',{exact:true}).fill('scenarios/discard-me.json');await page.keyboard.press('Alt+1');await page.getByRole('button',{name:'放弃草稿并载入最新修订',exact:true}).click();await page.keyboard.press('Alt+3');await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/main.json');await expect(page.getByLabel('场景资源原文',{exact:true})).toHaveText(source);
+});
+
+test('history tool tabs load only the selected run, preserve selection and export its real report',async({page})=>{
+ await register(page,`history-tools-${Date.now()}`);const c=config();c.profile.groups=[{...c.profile.groups[2],count:1}];
+ const project=await rpc(page,'projectCreate',{name:'历史详情页签',description:'真实运行报告',config:c});
+ const first=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'history-tools-first',projects:[{projectId:project.summary.id,revision:1}]});const firstId=first.members[0].runId;
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'history-tools-stop-first',projectIds:[project.summary.id]});await expect.poll(async()=>(await rpc(page,'runGet',{runId:firstId})).lifecycle).toBe('finished');
+ const second=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'history-tools-second',projects:[{projectId:project.summary.id,revision:1}]});const secondId=second.members[0].runId;
+ const reads:{operation:string;input:any}[]=[];await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();if(['runHistory','runFrozen','runReport','runGet'].includes(call.operation))reads.push(call);await route.continue();});
+ await page.getByRole('treeitem',{name:'历史详情页签',exact:true}).click();await page.keyboard.press('Alt+5');const tabs=page.getByRole('tablist',{name:'运行历史工具',exact:true});const history=page.locator('.project-history');const panel=history.getByRole('tabpanel');
+ await expect(history.locator('tbody tr')).toHaveCount(2);await expect(tabs.getByRole('tab')).toHaveCount(3);await expect(panel).toContainText(secondId);expect(reads.filter(r=>['runFrozen','runReport'].includes(r.operation))).toEqual([]);await tabs.getByRole('tab',{name:'运行报告',exact:true}).click();await expect(panel).toContainText('最终报告待生成');expect(reads.filter(r=>r.operation==='runReport')).toEqual([]);await tabs.getByRole('tab',{name:'运行摘要',exact:true}).click();
+ await page.getByRole('link',{name:`查看运行 ${firstId}`,exact:true}).click();await expect(panel).toContainText(firstId);await tabs.getByRole('tab',{name:'运行报告',exact:true}).click();await expect(panel.locator('.json-view')).toContainText(firstId);expect(reads.filter(r=>r.operation==='runReport').map(r=>r.input.runId)).toEqual([firstId]);
+ const download=page.waitForEvent('download');await panel.getByRole('button',{name:'下载报告',exact:true}).click();const report=JSON.parse(await readFile((await (await download).path())!,'utf8'));expect(report.runId).toBe(firstId);
+ await tabs.getByRole('tab',{name:'冻结配置',exact:true}).click();await expect(panel.locator('.json-view')).toContainText('7626');expect(reads.filter(r=>r.operation==='runFrozen').map(r=>r.input.runId)).toEqual([firstId]);
+ await page.getByRole('link',{name:`查看运行 ${secondId}`,exact:true}).click();await expect.poll(()=>reads.filter(r=>r.operation==='runFrozen').map(r=>r.input.runId)).toEqual([firstId,secondId]);await expect(history.locator('.history-run-context')).toContainText(secondId);
+ await tabs.getByRole('tab',{name:'运行摘要',exact:true}).click();await expect(panel).toContainText(secondId);
+ for(const theme of ['dark','light']){await choose(page,'主题',theme);for(const width of [1440,800]){await page.setViewportSize({width,height:1000});await tabs.getByRole('tab',{name:'运行摘要',exact:true}).focus();await page.keyboard.press('End');await expect(tabs.getByRole('tab',{name:'冻结配置',exact:true})).toHaveAttribute('aria-selected','true');await page.keyboard.press('Home');await expect(panel).toContainText(secondId);await expectFit(page);}await page.setViewportSize({width:1440,height:1000});await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-history-tools.png`});}
+ await page.keyboard.press('Alt+2');await page.waitForTimeout(100);const hiddenCounts=reads.length;await page.waitForTimeout(3300);expect(reads).toHaveLength(hiddenCounts);await page.getByRole('tab',{name:'历史详情页签 / 运行历史',exact:true}).click();await expect(panel).toContainText(secondId);await expect(tabs.getByRole('tab',{name:'运行摘要',exact:true})).toHaveAttribute('aria-selected','true');
+ await history.getByRole('button',{name:'打开终端监控',exact:true}).click();await expect(page.locator('.project-run-strip')).toContainText(secondId);await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(1);
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'history-tools-final-stop',projectIds:[project.summary.id]});
+});
+
+// Compare against the installed library's layered CSS, without any application
+// selectors. This catches both global legacy leaks and page-level skin overrides.
+test('HeroUI controls retain the library skin in both themes and long project tabs stay on one line',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await register(page,`heroui-skin-${Date.now()}`);
+ const name='迁移的长期运行测试项目 / TCP UDP 2011 2013 2019 / 很长的项目名称';
+ await rpc(page,'projectCreate',{name,description:'默认组件外观回归',config:config()});
+ await page.getByRole('treeitem',{name,exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();
+ const evidence=[];
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);await page.mouse.move(0,0);await page.locator('body').click({position:{x:1,y:1}});
+  const differences=await page.evaluate(async()=>{
+   const library=Array.from(document.styleSheets).flatMap(sheet=>Array.from(sheet.cssRules)).filter(rule=>/^@(layer|property)\b/.test(rule.cssText)).map(rule=>rule.cssText).join('\n');
+   if(!library.includes('.input'))throw new Error('Missing installed HeroUI component CSS');
+   const frame=document.createElement('iframe');frame.style.cssText=`position:fixed;left:0;top:0;width:${innerWidth}px;height:1000px;opacity:0;pointer-events:none;z-index:-1`;document.body.append(frame);
+   const ref=frame.contentDocument!;ref.open();ref.write('<!doctype html><html><head></head><body></body></html>');ref.close();
+   const style=ref.createElement('style');style.textContent=library;ref.head.append(style);
+   ref.documentElement.className=document.documentElement.className;ref.documentElement.dataset.theme=document.documentElement.dataset.theme;
+   const root=getComputedStyle(document.documentElement);
+   for(const token of ['background','foreground','surface','surface-secondary','overlay','field-background','field-foreground','muted','border','default','accent'])ref.documentElement.style.setProperty(`--${token}`,root.getPropertyValue(`--${token}`));
+   ref.body.style.fontFamily=getComputedStyle(document.body).fontFamily;
+   const props=['borderTopLeftRadius','borderBottomRightRadius','borderTopWidth','borderTopColor','backgroundColor','boxShadow','outlineStyle','outlineWidth','outlineColor','outlineOffset','paddingTop','paddingRight','paddingBottom','paddingLeft','fontSize','fontWeight','lineHeight','opacity','color'] as const;
+   const result:{component:string;state:string;actual:Record<string,string>;library:Record<string,string>}[]=[];
+   const samples:[string,string][]=[['input','input[aria-label="编辑项目名称"]'],['button','.project-section-toolbar .wb-button'],['select','.project-form-grid [data-slot="select-trigger"]'],['tab','.project-tool-tabs [role="tab"][aria-selected="true"]'],['indicator','.project-tool-tabs .tabs__indicator'],['column','.project-group-table thead th'],['cell','.project-group-table tbody td']];
+   function skin(el:Element){const css=el.ownerDocument.defaultView!.getComputedStyle(el);return Object.fromEntries(props.map(p=>[p,css[p]]));}
+   for(const [component,selector]of samples){
+    const actual=document.querySelector<HTMLElement>(selector)!;if(!actual)throw new Error(`Missing ${selector}`);
+    const source=actual.closest('.table-root, .tabs, .wb-select')??actual;
+    const clone=source.cloneNode(true) as HTMLElement;ref.body.append(clone);
+    const reference=source===actual?clone:clone.querySelector<HTMLElement>(selector.split(' ').at(-1)!)!;
+    const compare=(state:string)=>{const a=skin(actual),b=skin(reference);if(JSON.stringify(a)!==JSON.stringify(b))result.push({component,state,actual:a,library:b});};
+    compare('normal');
+    if(component==='input'){
+     (actual as HTMLInputElement).disabled=true;(reference as HTMLInputElement).disabled=true;compare('disabled');(actual as HTMLInputElement).disabled=false;(reference as HTMLInputElement).disabled=false;
+     actual.focus();const focused=skin(actual);reference.focus();const referenceFocused=skin(reference);if(JSON.stringify(focused)!==JSON.stringify(referenceFocused))result.push({component,state:'focused',actual:focused,library:referenceFocused});
+     actual.blur();reference.blur();
+    }
+    clone.remove();
+   }
+   frame.remove();return result;
+  });
+  expect(differences).toEqual([]);evidence.push({theme,compared:['input:normal/disabled/focused','button','select','tab','indicator','table:column/cell'],differences});
+  for(const width of [1440,800]){
+   await page.setViewportSize({width,height:1000});
+   await page.getByRole('tab',{name:`${name} / 终端配置`,exact:true}).click();
+   const tab=page.getByRole('tab',{name:`${name} / 终端配置`,exact:true});
+   await expect.poll(()=>tab.evaluate(el=>{const label=el.querySelector<HTMLElement>('.project-tab-name')!,close=el.querySelector('.project-tab-close')!;const l=label.getBoundingClientRect(),c=close.getBoundingClientRect(),t=el.getBoundingClientRect(),s=el.closest('[role="tablist"]')!.parentElement!.getBoundingClientRect();return getComputedStyle(label).whiteSpace==='nowrap'&&label.scrollWidth>label.clientWidth&&l.height<24&&l.top>=t.top&&l.bottom<=t.bottom&&c.right<=s.right+1;})).toBe(true);
+   await expectFit(page);
+  }
+  await page.setViewportSize({width:1440,height:1000});await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-heroui-default-${theme}.png`});
+ }
+ await mkdir('artifacts/validation',{recursive:true});await writeFile('artifacts/validation/heroui-default-skin.json',JSON.stringify({at:new Date().toISOString(),source:'Installed @heroui/styles layered CSS in an isolated iframe; application color tokens only',evidence},null,2));
+});
+
+test('group rows expand an adjacent editor and preserve phone strings, overrides, project identity and deletion',async({page})=>{
+ await register(page,`group-table-${Date.now()}`);
+ const c=config();c.resources['scenarios/location.json']='{"formatVersion":1,"name":"group","steps":[]}';
+ const a=await rpc(page,'projectCreate',{name:'分组表格 A',description:'摘要与编辑',config:c});
+ await rpc(page,'projectCreate',{name:'分组表格 B',description:'独立草稿',config:config()});
+ await page.getByRole('treeitem',{name:'分组表格 A',exact:true}).click();await page.keyboard.press('Alt+2');
+ const table=page.locator('.project-group-table');const rows=table.locator('.project-group-row');
+ await expect(rows).toHaveCount(3);await expect(table.locator('input')).toHaveCount(0);
+ await expect(table.locator('.table-root')).toHaveClass(/table-root--primary/);
+ await expect(rows.nth(2)).toContainText('00000000015800000001');
+ await expect(page.getByRole('button',{name:/^保存/})).toBeDisabled();
+ await rows.first().getByText('2011 TCP',{exact:true}).click();
+ await expect(rows.first().locator('xpath=following-sibling::tr[1]')).toHaveClass(/project-group-detail-row/);
+ await expect(table.locator('.project-group-detail-row')).toHaveCount(1);
+ await expect(table.locator('.project-group-detail-row > td')).toHaveAttribute('colspan','6');
+ await expect(page.getByLabel('分组 1 名称',{exact:true})).toHaveValue('2011 TCP');
+ await page.getByLabel('分组 1 名称',{exact:true}).click();await page.keyboard.press('ArrowRight');
+ await expect(page.locator('.project-group-editor')).toHaveAttribute('aria-label','编辑分组 1');
+ await page.getByRole('button',{name:'收起分组 1',exact:true}).click();await expect(page.locator('.project-group-editor')).toHaveCount(0);
+ await page.getByRole('button',{name:'编辑分组 3',exact:true}).click();
+ await expect(rows.nth(2)).toHaveAttribute('data-selected','true');
+ await expect(rows.nth(2).locator('xpath=following-sibling::tr[1]')).toHaveClass(/project-group-detail-row/);
+ await expect(page.getByLabel('分组 3 名称',{exact:true})).toBeFocused();
+ await expect(page.getByRole('button',{name:/^保存/})).toBeDisabled();
+ await page.getByLabel('分组 3 起始号码',{exact:true}).fill('00000000015800000007');
+ await page.getByLabel('分组 3 结束号码',{exact:true}).fill('00000000015800000010');
+ await page.getByLabel('分组 3 数量',{exact:true}).fill('4');
+ await choose(page,'分组 3 传输','udp');await page.getByLabel('分组 3 主机',{exact:true}).fill('10.1.2.3');await page.getByLabel('分组 3 端口',{exact:true}).fill('3730');
+ await page.getByLabel('分组 3 场景',{exact:true}).fill('scenarios/location.json');
+ await choose(page,'分组 3 传输','');await expect(rows.nth(2).locator('.chip')).toHaveText('TCP');await expect(page.getByLabel('分组 3 端口',{exact:true})).toHaveValue('3730');await choose(page,'分组 3 传输','udp');
+ await page.getByRole('treeitem',{name:'分组表格 B',exact:true}).click();await page.keyboard.press('Alt+2');await expect(page.locator('.project-group-editor')).toHaveCount(0);
+ await page.getByRole('tab',{name:'分组表格 A / 终端配置',exact:true}).click();await expect(page.getByLabel('分组 3 起始号码',{exact:true})).toHaveValue('00000000015800000007');
+ await page.getByRole('button',{name:'添加分组',exact:true}).click();await expect(page.getByLabel('分组 4 名称',{exact:true})).toBeFocused();await page.getByLabel('分组 4 名称',{exact:true}).fill('待删除分组');
+ await page.getByRole('button',{name:'删除分组 1',exact:true}).click();await expect(rows).toHaveCount(3);await expect(page.getByLabel('分组 3 名称',{exact:true})).toHaveValue('待删除分组');
+ await expect(rows.nth(2).locator('xpath=following-sibling::tr[1]')).toHaveClass(/project-group-detail-row/);
+ await page.getByRole('button',{name:'删除分组 3',exact:true}).click();await expect(rows).toHaveCount(2);await expect(page.locator('.project-group-editor')).toHaveCount(0);
+ await page.getByRole('button',{name:'编辑分组 2',exact:true}).click();await expect(page.getByLabel('分组 2 场景',{exact:true})).toHaveValue('scenarios/location.json');await page.getByRole('button',{name:'完成编辑',exact:true}).click();
+ await expect(page.locator('.project-group-editor')).toHaveCount(0);await expect(table.locator('input')).toHaveCount(0);
+ await page.getByRole('button',{name:/^保存/}).click();await expect(page.getByRole('status').filter({hasText:'已保存新修订'})).toBeVisible();
+ const saved=(await rpc(page,'projectGet',{projectId:a.summary.id})).revision.config.profile.groups;
+ expect(saved[0]).toEqual(c.profile.groups[1]);expect(saved[1]).toEqual({...c.profile.groups[2],count:4,range:{start:'00000000015800000007',end:'00000000015800000010'},server:{transport:'udp',host:'10.1.2.3',port:3730},scenario:'scenarios/location.json'});
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);
+  for(const width of [1440,800]){await page.setViewportSize({width,height:1000});await expectFit(page);await expect(rows.last()).toContainText('00000000015800000010');}
+  await page.setViewportSize({width:1440,height:1000});await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-group-table.png`});
+ }
+});
+
+test('a long group table opens the editor beside the clicked row and switches without losing draft edits',async({page})=>{
+ await register(page,`inline-groups-${Date.now()}`);
+ const c=config();c.profile.groups=Array.from({length:30},(_,i)=>({name:`分组-${i+1}`,version:'2019',range:{start:`000000000158${String(i+1).padStart(8,'0')}`,end:`000000000158${String(i+1).padStart(8,'0')}`},count:1}));
+ await rpc(page,'projectCreate',{name:'多分组行内编辑',description:'行下展开',config:c});
+ await page.getByRole('treeitem',{name:'多分组行内编辑',exact:true}).click();await page.keyboard.press('Alt+2');
+ const table=page.locator('.project-group-table'),rows=table.locator('.project-group-row'),editor=table.locator('.project-group-editor');
+ await expect(rows).toHaveCount(30);
+ await rows.first().getByText('分组-1',{exact:true}).click();await expect(editor).toHaveCount(1);
+ await expect(rows.first().locator('xpath=following-sibling::tr[1]')).toContainText('编辑分组 1');
+ await expect(page.getByLabel('分组 1 名称',{exact:true})).toBeInViewport();
+ await page.getByLabel('分组 1 名称',{exact:true}).fill('首行未保存修改');
+ await rows.nth(1).getByText('分组-2',{exact:true}).click();await expect(editor).toHaveCount(1);
+ await expect(rows.nth(1).locator('xpath=following-sibling::tr[1]')).toContainText('编辑分组 2');
+ await expect(rows.first().locator('xpath=following-sibling::tr[1]')).toHaveClass(/project-group-row/);
+ await expect(page.getByLabel('分组 2 名称',{exact:true})).toHaveValue('分组-2');
+ await page.getByRole('button',{name:'编辑分组 1',exact:true}).click();await expect(page.getByLabel('分组 1 名称',{exact:true})).toHaveValue('首行未保存修改');
+ await page.getByRole('button',{name:'完成编辑',exact:true}).click();await expect(editor).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'编辑分组 1',exact:true})).toBeFocused();
+ await page.getByRole('button',{name:'编辑分组 30',exact:true}).click();await expect(editor).toHaveCount(1);
+ await expect(rows.last().locator('xpath=following-sibling::tr[1]')).toContainText('编辑分组 30');
+ await expect(page.getByLabel('分组 30 名称',{exact:true})).toBeFocused();
+ await expect(page.getByLabel('分组 30 名称',{exact:true})).toBeInViewport();
+ await expect(page.getByRole('button',{name:'收起分组 30',exact:true})).toHaveAttribute('aria-expanded','true');
+ await expectFit(page);
+});
