@@ -429,9 +429,9 @@ test('project view tabs deduplicate, preserve drafts and runs, close independent
  const projectTabs=page.getByRole('tablist',{name:'已打开的项目视图',exact:true}).getByRole('tab').filter({has:page.locator('.project-tab-close')});
  const count=await projectTabs.count();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(projectTabs).toHaveCount(count);
  await page.getByRole('button',{name:'关闭标签：联调项目 B / 终端配置',exact:true}).click();await expect(aTab).toHaveAttribute('aria-selected','true');
- await aTab.focus();await page.keyboard.press('Home');await expect(page.getByRole('tab',{name:'公共资源',exact:true})).toHaveAttribute('aria-selected','true');await page.keyboard.press('End');await expect(projectTabs.last()).toHaveAttribute('aria-selected','true');
+ await aTab.focus();await page.keyboard.press('Home');await expect(page.getByRole('tab',{name:'首页仪表盘',exact:true})).toHaveAttribute('aria-selected','true');await page.keyboard.press('End');await expect(projectTabs.last()).toHaveAttribute('aria-selected','true');
  while(await projectTabs.count())await page.locator('.project-tab-close').last().click();
- await expect(projectTabs).toHaveCount(0);await expect(page.locator('#project-workspace')).toContainText('从左侧选择项目');
+ await expect(projectTabs).toHaveCount(0);await expect(page.getByRole('tab',{name:'首页仪表盘',exact:true})).toHaveAttribute('aria-selected','true');await expect(page.getByRole('main',{name:'首页仪表盘',exact:true})).toBeVisible();
  expect((await rpc(page,'runGet',{runId:start.members[0].runId})).lifecycle).toBe('running');
  await page.getByRole('treeitem',{name:'联调项目 A',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.getByLabel('公共主机')).toHaveValue('a-draft.example.test');
  await page.setViewportSize({width:1000,height:800});
@@ -1025,4 +1025,34 @@ test('project tree dragging persists manual order without selecting a project or
  await page.getByRole('button',{name:'项目排序',exact:true}).click();await page.getByRole('menuitem',{name:'名称 · 降序',exact:true}).click();await expect(page.getByRole('treeitem')).toHaveText([/拖动 D/,/拖动 C/,/拖动 B/,/拖动 A/]);
  await drag('拖动 A','拖动 C','before');await expect(page.getByRole('treeitem')).toHaveText([/拖动 D/,/拖动 A/,/拖动 C/,/拖动 B/]);expect(calls.at(-1).input.fromSort).toBe('nameDesc');
  await page.getByRole('button',{name:'项目排序',exact:true}).click();await page.getByRole('menuitem',{name:'名称 · 升序',exact:true}).click();await page.getByRole('button',{name:'项目排序',exact:true}).click();await page.getByRole('menuitem',{name:'手动排序 · 拖动调整',exact:true}).click();await expect(page.getByRole('treeitem')).toHaveText([/拖动 D/,/拖动 A/,/拖动 C/,/拖动 B/]);
+});
+
+test('home dashboard uses owned aggregates, real live counters and preserves project drafts',async({page})=>{
+ await register(page,`dashboard-${Date.now()}`);
+ const home=page.getByRole('main',{name:'首页仪表盘',exact:true});
+ await expect(page.getByRole('tab',{name:'首页仪表盘',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(home.getByText('从第一个模拟项目开始',{exact:true})).toBeVisible();
+ const project=await rpc(page,'projectCreate',{name:'仪表盘联调',description:'',config:config()});
+ await home.getByRole('button',{name:'刷新仪表盘',exact:true}).click();
+ await expect(home.getByRole('group',{name:'项目总览',exact:true})).toContainText('100 台已配置终端');
+ await home.getByRole('button',{name:'打开项目 仪表盘联调',exact:true}).click();
+ await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();
+ await page.getByLabel('公共主机').fill('unsaved.example.test');
+ const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'dashboard-run',projects:[{projectId:project.summary.id,revision:1}]});
+ try{
+  await expect.poll(async()=>(await rpc(page,'dashboard',{})).live.online).toBe(100);
+  await page.getByRole('tab',{name:'首页仪表盘',exact:true}).click();
+  await expect(home.getByRole('group',{name:'当前在线终端',exact:true}).locator('.dashboard-number')).toHaveText('100');
+  await expect(home.getByRole('group',{name:'累计发送帧',exact:true}).locator('.dashboard-number')).not.toHaveText('0');
+  await expect(home.getByText('正在建立实时曲线',{exact:true})).not.toBeVisible({timeout:12000});
+  await expect(home.locator('svg[role=group] [role=button]').first()).toBeVisible();
+  for(const theme of ['dark','light']){await choose(page,'主题',theme);for(const width of [1440,800]){await page.setViewportSize({width,height:1000});await expectFit(page);}await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-dashboard-${theme}.png`});}
+  await home.getByRole('button',{name:'监控项目 仪表盘联调',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'终端监控',exact:true})).toBeVisible();
+  await page.getByRole('tab',{name:'仪表盘联调 / 终端配置',exact:true}).click();
+  await expect(page.getByLabel('公共主机')).toHaveValue('unsaved.example.test');
+ }finally{
+  await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'dashboard-stop',projectIds:[project.summary.id]});
+ }
+ expect(started.members[0].runId).toBeTruthy();
 });

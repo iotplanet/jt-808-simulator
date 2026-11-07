@@ -414,6 +414,46 @@ impl ProjectRunService {
             Ok(serde_json::from_str::<AcceptedControl>(&text).map_err(io_error)?.group)
         }).await
     }
+    pub(crate) fn dashboard_live(
+        &self,
+        owner: &str,
+        ids: &BTreeSet<String>,
+    ) -> crate::DashboardLive {
+        // Clone bounded runtime handles before sampling; never keep the registry lock
+        // while reading terminal counters. Both owner and accepted DB run IDs must match.
+        let handles: Vec<_> = self
+            .active
+            .lock()
+            .expect("active runs")
+            .iter()
+            .filter(|(id, run)| run.owner == owner && ids.contains(*id))
+            .map(|(id, run)| (id.clone(), run.clone()))
+            .collect();
+        let mut live = crate::DashboardLive::default();
+        let mut traffic = jt808_client::TrafficCounts::default();
+        for (id, run) in handles {
+            let (counts, online, reconnecting, failed) = run.observation.dashboard_metrics();
+            live.run_ids.push(id);
+            live.terminals += run.terminals;
+            live.online += online;
+            live.reconnecting += reconnecting;
+            live.failed += failed;
+            traffic.merge(&counts);
+        }
+        live.traffic = serde_json::to_value(traffic)
+            .expect("traffic counts")
+            .as_object()
+            .expect("traffic object")
+            .iter()
+            .map(|(key, value)| {
+                (
+                    key.clone(),
+                    value.as_u64().expect("u64 counter").to_string(),
+                )
+            })
+            .collect();
+        live
+    }
     pub async fn monitor(
         &self,
         user: &AuthenticatedUser,

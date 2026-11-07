@@ -107,6 +107,7 @@ pub enum ProjectCall {
     },
     Capabilities {},
     Snapshot {},
+    Dashboard {},
     CodecEncode {
         message: CodecMessage,
     },
@@ -458,6 +459,9 @@ impl ProjectHost {
                     .1,
             ),
             ProjectCall::Snapshot {} => value(self.snapshot(user).await?),
+            ProjectCall::Dashboard {} => {
+                value(crate::dashboard::collect(&self.database, &self.runs, user).await?)
+            }
             ProjectCall::Capabilities {} => {
                 stateless_call(HostCall::Capabilities {}, &self.capabilities).await
             }

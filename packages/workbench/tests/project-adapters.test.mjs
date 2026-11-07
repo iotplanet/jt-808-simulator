@@ -108,3 +108,14 @@ test('Web and native tree moves send stable project anchors and the visible sort
   assert.deepEqual(seen,[{operation:'projectMove',input}]);
  }
 });
+
+test('dashboard reads share the authenticated Web/native RPC and fence late account data',async()=>{
+ for(const native of [false,true]){
+  let resolve;const requests=[];
+  const response=async(operation,input)=>{requests.push({operation,input});return new Promise(r=>resolve=r);};
+  const transport=native?nativeProjectTransport({invoke:async(command,args)=>command==='account_call'?{generation:args.request.input.username,session:user(args.request.input.username)}:response(args.request.operation,args.request.input),listen:async()=>()=>{},openFile:async()=>null,saveFile:async()=>{}}):{kind:'web',endpoint:'web',account:async(_op,input)=>({generation:input.username,session:user(input.username)}),request:(_g,op,input)=>response(op,input),events:()=>()=>{}};
+  const connection=createProjectConnection(transport),adapter=connection.bind(await connection.login('alice','password'));
+  const pending=adapter.call('dashboard',{});await connection.login('bob','password');resolve({projects:{total:99}});
+  await assert.rejects(pending,/会话已切换/);assert.deepEqual(requests,[{operation:'dashboard',input:{}}]);
+ }
+});

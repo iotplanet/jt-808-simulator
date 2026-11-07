@@ -264,6 +264,17 @@ async fn windows_keep_private_sessions_events_files_and_stale_generations() {
         json!([])
     );
     // Native generations are window scoped, even when two windows use the same account.
+    let dashboard = native
+        .call("left", &next.generation, ProjectCall::Dashboard {})
+        .await
+        .unwrap();
+    assert_eq!(dashboard["projects"]["total"], 0);
+    assert!(
+        native
+            .call("right", &next.generation, ProjectCall::Dashboard {})
+            .await
+            .is_err()
+    );
     assert!(
         native
             .call("right", &next.generation, ProjectCall::Snapshot {})

@@ -430,6 +430,23 @@ impl OperationObserver for TaskObservation {
     }
 }
 impl TaskObservation {
+    /// Home dashboard reads counters/states only, without scenarios or packet history.
+    pub(crate) fn dashboard_metrics(&self) -> (jt808_client::TrafficCounts, u64, u64, u64) {
+        use jt808_client::TerminalState;
+        let terminals = self.terminals.lock().expect("terminal observations");
+        let mut traffic = terminals.retired_metrics.total.traffic.clone();
+        let (mut online, mut reconnecting, mut failed) = (0, 0, 0);
+        for control in terminals.controls.values() {
+            traffic.merge(&control.metrics().total.traffic);
+            match control.snapshot().state {
+                TerminalState::Online => online += 1,
+                TerminalState::WaitingReconnect => reconnecting += 1,
+                TerminalState::Failed => failed += 1,
+                _ => {}
+            }
+        }
+        (traffic, online, reconnecting, failed)
+    }
     pub(crate) fn traffic(&self) -> BTreeMap<String, Value> {
         let terminals = self.terminals.lock().expect("terminal observations");
         terminals
