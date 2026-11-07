@@ -1,4 +1,5 @@
 import type {AnomalyBody,AnomalyPage,Capabilities,CodecInspection,CodecMessage,Edition,HostKind,Json,MetricHistory,PacketBody,PacketPage,PacketQuery,Profile,ProjectConfig,ProjectDetails,ProjectDocument,ProjectIntentState,ProjectRunMonitor,ProjectRunSummary,ProjectSummary,ResourceDocument,RetentionStatus,RunGroupSummary,ScenarioPage,SessionSummary,TimelineEntry,UserSummary,SharedResourceData,SharedResourceKind,SharedResourceDetails,SharedResourcePage,SharedResourceUsagePage,SharedResourceUpdatePreview,ResourceTarget} from './contracts.ts';
+import type {ProjectSort} from './project-tree-preferences.ts';
 export interface ProjectSelection {projectId:string;revision:number}
 export interface StartProjects {controlEpoch:string;requestId:string;projects:ProjectSelection[]}
 export interface StopProjects {controlEpoch:string;requestId:string;projectIds:string[]}
@@ -20,7 +21,8 @@ export interface ProjectOperations {
   capabilities:{input:{};output:Capabilities};snapshot:{input:{};output:UserWorkspaceSnapshot};
   codecEncode:{input:{message:CodecMessage};output:CodecInspection};codecDecode:{input:{hex:string;version?:Edition};output:CodecInspection};
   compare:{input:{projectId:string;request:Json};output:Json};
-  projectList:{input:{offset:number;limit:number};output:ProjectSummary[]};projectGet:{input:{projectId:string;revision?:number};output:ProjectDetails};
+  projectList:{input:{offset:number;limit:number;sort?:ProjectSort};output:ProjectSummary[]};projectGet:{input:{projectId:string;revision?:number};output:ProjectDetails};
+  projectMove:{input:{projectId:string;targetProjectId:string;placement:'before'|'after';fromSort:ProjectSort};output:null};
   projectCreate:{input:{name:string;description:string;config:ProjectConfig};output:ProjectDetails};
   projectSave:{input:{projectId:string;expectedRevision:number;name:string;description:string;config:ProjectConfig};output:ProjectDetails};
   projectCopy:{input:{projectId:string;name:string};output:ProjectDetails};projectDelete:{input:{projectId:string};output:null};
@@ -41,7 +43,7 @@ export interface ProjectOperations {
 }
 export type ProjectOperation=keyof ProjectOperations;
 export interface ProjectAdapter {
- readonly kind:HostKind;readonly scope:string;
+ readonly kind:HostKind;readonly scope:string;readonly preferenceScope?:string;
  call<K extends ProjectOperation>(operation:K,input:ProjectOperations[K]['input']):Promise<ProjectOperations[K]['output']>;
  subscribe(cursor:string,event:(event:ProjectEvent)=>void,error:(error:unknown)=>void):()=>void;
  openFile():Promise<ResourceDocument|null>;saveFile(name:string,content:string):Promise<void>;

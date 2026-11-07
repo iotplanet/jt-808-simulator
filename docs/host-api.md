@@ -23,7 +23,7 @@ HTTP POST `/api/v1/rpc` 的 JSON 是 `{operation,input}`。Desktop `host_call` �
 
 | 范围 | 操作 |
 | --- | --- |
-| 项目 | projectList / projectGet / projectCreate / projectSave / projectCopy / projectDelete |
+| 项目 | projectList / projectGet / projectCreate / projectSave / projectCopy / projectDelete / projectMove |
 | 策略与交换 | projectAutoRun / projectIntent / projectRetention / projectImport / projectExport / profileExport / projectResource |
 | 控制 | projectsPreview / projectsStart / projectsStop / requestResult / runGroup |
 | 运行 | runGet / runFrozen / runHistory / runMonitor / runReport |
@@ -33,6 +33,8 @@ HTTP POST `/api/v1/rpc` 的 JSON 是 `{operation,input}`。Desktop `host_call` �
 | 旧数据认领 | legacyClaim / legacyReceipt / legacyResource / legacyTask / legacyReport / legacyRetry |
 
 列表显式携带 offset/limit；上限由服务校验。projectSave 携带 expectedRevision。projectsStart 携带 `{controlEpoch,requestId,projects:[{projectId,revision}]}`；projectsStop 携带 `{controlEpoch,requestId,projectIds}`。从 projectRetention 取得当前 controlEpoch。结果未知必须原样重试，不得自动替换为当前代次/修订；历史幂等结果过期后旧代次拒绝产生新运行。
+
+projectList 可选 `sort`：`manual`、`createdAsc`（默认）、`createdDesc`、`updatedDesc`、`nameAsc`、`nameDesc`，排序后再分页。projectMove 接收 `{projectId,targetProjectId,placement:"before"|"after",fromSort}`，来源与目标必须均归当前认证用户。`fromSort` 为 `manual` 时调整已有手动顺序，其他排序时先以该排序重建顺序，再执行锚点移动；事务提交后返回 `null` 并发布本人工作区更新。调用不修改配置修订、项目修改时间或运行状态；相同锚点请求重复提交仍保持目标相邻关系。
 
 compare 必须提交 `{projectId,request:<公共 ComparisonRequest>}`，使用该项目的参考配置。没有全局 referenceConfigure、start/stop 或全局资源写入口。所有 ID 查询都带归属，外用户 ID 与不存在 ID 均返回同一 NotFound / HTTP 404。
 

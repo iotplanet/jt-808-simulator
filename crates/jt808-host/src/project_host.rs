@@ -121,10 +121,18 @@ pub enum ProjectCall {
     ProjectList {
         offset: u32,
         limit: u32,
+        #[serde(default)]
+        sort: ProjectSort,
     },
     ProjectGet {
         project_id: String,
         revision: Option<u32>,
+    },
+    ProjectMove {
+        project_id: String,
+        target_project_id: String,
+        placement: ProjectPlacement,
+        from_sort: ProjectSort,
     },
     ProjectCreate {
         name: String,
@@ -346,6 +354,7 @@ impl ProjectHost {
                 | ProjectCall::SharedResourceDelete { .. }
                 | ProjectCall::SharedResourceUpdatesApply { .. }
                 | ProjectCall::ProjectSave { .. }
+                | ProjectCall::ProjectMove { .. }
                 | ProjectCall::ProjectCopy { .. }
                 | ProjectCall::ProjectDelete { .. }
                 | ProjectCall::ProjectAutoRun { .. }
@@ -471,13 +480,26 @@ impl ProjectHost {
                 )?;
                 value(reference.compare(request).await?)
             }
-            ProjectCall::ProjectList { offset, limit } => {
-                value(self.projects.list(user, offset, limit).await?)
-            }
+            ProjectCall::ProjectList {
+                offset,
+                limit,
+                sort,
+            } => value(self.projects.list_sorted(user, offset, limit, sort).await?),
             ProjectCall::ProjectGet {
                 project_id,
                 revision,
             } => value(self.projects.get(user, project_id, revision).await?),
+            ProjectCall::ProjectMove {
+                project_id,
+                target_project_id,
+                placement,
+                from_sort,
+            } => {
+                self.projects
+                    .move_in_tree(user, project_id, target_project_id, placement, from_sort)
+                    .await?;
+                value(())
+            }
             ProjectCall::ProjectCreate {
                 name,
                 description,

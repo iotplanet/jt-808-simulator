@@ -15,6 +15,37 @@ use std::{
     path::{Component, Path},
 };
 
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProjectSort {
+    Manual,
+    #[default]
+    CreatedAsc,
+    CreatedDesc,
+    UpdatedDesc,
+    NameAsc,
+    NameDesc,
+}
+impl ProjectSort {
+    fn order_sql(self) -> &'static str {
+        match self {
+            Self::Manual => "o.position IS NULL,o.position,p.created_at,p.id",
+            Self::CreatedAsc => "p.created_at,p.id",
+            Self::CreatedDesc => "p.created_at DESC,p.id DESC",
+            Self::UpdatedDesc => "p.updated_at DESC,p.id DESC",
+            Self::NameAsc => "p.name COLLATE NOCASE,p.id",
+            Self::NameDesc => "p.name COLLATE NOCASE DESC,p.id DESC",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProjectPlacement {
+    Before,
+    After,
+}
+
 #[derive(Clone)]
 pub struct ProjectService {
     pub(crate) database: WorkspaceDatabase,
@@ -56,15 +87,77 @@ impl ProjectService {
         offset: u32,
         limit: u32,
     ) -> Result<Vec<ProjectSummary>> {
+        self.list_sorted(user, offset, limit, ProjectSort::default())
+            .await
+    }
+
+    pub async fn list_sorted(
+        &self,
+        user: &AuthenticatedUser,
+        offset: u32,
+        limit: u32,
+        sort: ProjectSort,
+    ) -> Result<Vec<ProjectSummary>> {
         if !(1..=100).contains(&limit) {
             return Err(invalid("page limit must be 1..100", "limit"));
         }
         let user = user.clone();
-        self.database.call(move |c| {
-            user.validate_on(c)?;
-            let mut statement = c.prepare("SELECT id FROM projects WHERE user_id=?1 ORDER BY created_at,id LIMIT ?2 OFFSET ?3").map_err(io_error)?;
-            let ids = statement.query_map(params![user.id(),limit,offset],|r| r.get::<_,String>(0)).map_err(io_error)?.collect::<std::result::Result<Vec<_>,_>>().map_err(io_error)?;
-            ids.into_iter().map(|id| summary(c,user.id(),&id)).collect()
+        self.database
+            .call(move |c| {
+                user.validate_on(c)?;
+                let order = sort.order_sql();
+                let sql = format!(
+                    "SELECT p.id FROM projects p LEFT JOIN project_tree_order o ON o.user_id=p.user_id AND o.project_id=p.id WHERE p.user_id=?1 ORDER BY {order} LIMIT ?2 OFFSET ?3"
+                );
+                let mut statement = c.prepare(&sql).map_err(io_error)?;
+                let ids = statement
+                    .query_map(params![user.id(), limit, offset], |r| r.get::<_, String>(0))
+                    .map_err(io_error)?
+                    .collect::<std::result::Result<Vec<_>, _>>()
+                    .map_err(io_error)?;
+                ids.into_iter()
+                    .map(|id| summary(c, user.id(), &id))
+                    .collect()
+            })
+            .await
+    }
+
+    /// Tree order is account-owned workspace data, outside immutable revisions.
+    /// Rebase from the visible sort in the same transaction as the anchored move.
+    pub async fn move_in_tree(
+        &self,
+        user: &AuthenticatedUser,
+        project_id: String,
+        target_project_id: String,
+        placement: ProjectPlacement,
+        from_sort: ProjectSort,
+    ) -> Result<()> {
+        let user = user.clone();
+        self.database.transaction(move |tx| {
+            user.validate_on(tx)?;
+            summary(tx,user.id(),&project_id)?;
+            summary(tx,user.id(),&target_project_id)?;
+            if project_id == target_project_id { return Ok(()); }
+            // Materialize before updating the same order table; do not read ranks
+            // which a previous row in this statement has already changed.
+            let order = from_sort.order_sql();
+            tx.execute(&format!("WITH ordered AS MATERIALIZED (SELECT p.id,ROW_NUMBER() OVER (ORDER BY {order})-1 AS position FROM projects p LEFT JOIN project_tree_order o ON o.user_id=p.user_id AND o.project_id=p.id WHERE p.user_id=?1) INSERT INTO project_tree_order(user_id,project_id,position) SELECT ?1,id,position FROM ordered WHERE true ON CONFLICT(user_id,project_id) DO UPDATE SET position=excluded.position"),[user.id()]).map_err(io_error)?;
+            let position = |id: &str| -> Result<i64> {
+                tx.query_row("SELECT position FROM project_tree_order WHERE user_id=?1 AND project_id=?2",params![user.id(),id],|row|row.get(0)).map_err(io_error)
+            };
+            let source = position(&project_id)?;
+            let target = position(&target_project_id)?;
+            let destination = match placement {
+                ProjectPlacement::Before => target - i64::from(source < target),
+                ProjectPlacement::After => target + i64::from(source > target),
+            };
+            if destination < source {
+                tx.execute("UPDATE project_tree_order SET position=position+1 WHERE user_id=?1 AND position>=?2 AND position<?3",params![user.id(),destination,source]).map_err(io_error)?;
+            } else if destination > source {
+                tx.execute("UPDATE project_tree_order SET position=position-1 WHERE user_id=?1 AND position>?2 AND position<=?3",params![user.id(),source,destination]).map_err(io_error)?;
+            }
+            tx.execute("UPDATE project_tree_order SET position=?1 WHERE user_id=?2 AND project_id=?3",params![destination,user.id(),project_id]).map_err(io_error)?;
+            Ok(())
         }).await
     }
 
@@ -386,6 +479,7 @@ pub(crate) fn create_on(
         params![id, owner, name, description, now],
     )
     .map_err(io_error)?;
+    c.execute("INSERT INTO project_tree_order(user_id,project_id,position) SELECT ?1,?2,COALESCE(MAX(position),-1)+1 FROM project_tree_order WHERE user_id=?1",params![owner,id]).map_err(io_error)?;
     c.execute(
         "INSERT INTO project_revisions VALUES (?1,?2,1,?3,?4)",
         params![
@@ -497,6 +591,142 @@ mod tests {
             serde_json::from_value(fixture["document"]["config"].clone()).unwrap();
         config.profile.groups[0].count = 1;
         config
+    }
+
+    #[tokio::test]
+    async fn project_sorting_is_global_stable_owned_and_applied_before_pagination() {
+        let root = std::env::temp_dir().join(format!("jt808-project-sort-{}", identity()));
+        let db = WorkspaceDatabase::open(&root, Default::default())
+            .await
+            .unwrap();
+        let accounts = AccountService::new(db.clone(), Default::default())
+            .await
+            .unwrap();
+        accounts.register("alice", "test-password").await.unwrap();
+        accounts.register("bob", "test-password").await.unwrap();
+        let alice = accounts
+            .authenticate(
+                &accounts
+                    .login("alice", "test-password")
+                    .await
+                    .unwrap()
+                    .token,
+            )
+            .await
+            .unwrap();
+        let bob = accounts
+            .authenticate(&accounts.login("bob", "test-password").await.unwrap().token)
+            .await
+            .unwrap();
+        let projects = ProjectService::new(&accounts, 1000);
+        let mut created = Vec::new();
+        for name in ["Zulu", "beta", "Alpha", "Beta", "中文项目"] {
+            created.push(
+                projects
+                    .create(&alice, name.into(), String::new(), config())
+                    .await
+                    .unwrap(),
+            );
+        }
+        projects
+            .create(&bob, "AAA foreign".into(), String::new(), config())
+            .await
+            .unwrap();
+        // Deterministic times avoid depending on clock resolution or test sleeps.
+        let ids: Vec<_> = created.iter().map(|p| p.summary.id.clone()).collect();
+        let fixed_ids = ids.clone();
+        db.transaction(move |tx| {
+            for (index, id) in fixed_ids.iter().enumerate() {
+                tx.execute(
+                    "UPDATE projects SET created_at=?1,updated_at=?1 WHERE id=?2",
+                    params![format!("2026-01-01T00:00:0{index}+00:00"), id],
+                )
+                .map_err(io_error)?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+        let default_ids: Vec<_> = projects
+            .list(&alice, 0, 100)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(default_ids, ids);
+        for sort in [
+            ProjectSort::CreatedAsc,
+            ProjectSort::CreatedDesc,
+            ProjectSort::UpdatedDesc,
+            ProjectSort::NameAsc,
+            ProjectSort::NameDesc,
+        ] {
+            let all = projects.list_sorted(&alice, 0, 100, sort).await.unwrap();
+            let mut paged = Vec::new();
+            for offset in [0, 2, 4] {
+                paged.extend(projects.list_sorted(&alice, offset, 2, sort).await.unwrap());
+            }
+            assert_eq!(
+                paged.iter().map(|p| &p.id).collect::<Vec<_>>(),
+                all.iter().map(|p| &p.id).collect::<Vec<_>>()
+            );
+            assert_eq!(all.len(), 5);
+            assert!(all.iter().all(|p| p.name != "AAA foreign"));
+        }
+        let asc = projects
+            .list_sorted(&alice, 0, 100, ProjectSort::NameAsc)
+            .await
+            .unwrap();
+        assert_eq!(asc.first().unwrap().name, "Alpha");
+        assert!(
+            asc[1].name.eq_ignore_ascii_case("beta") && asc[2].name.eq_ignore_ascii_case("beta")
+        );
+        assert!(asc[1].id < asc[2].id);
+        let original = created.remove(0);
+        projects
+            .save(
+                &alice,
+                original.summary.id.clone(),
+                1,
+                "A renamed".into(),
+                String::new(),
+                original.revision.config,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            projects
+                .list_sorted(&alice, 0, 1, ProjectSort::UpdatedDesc)
+                .await
+                .unwrap()[0]
+                .id,
+            original.summary.id
+        );
+        assert_eq!(
+            projects
+                .list_sorted(&alice, 0, 1, ProjectSort::NameAsc)
+                .await
+                .unwrap()[0]
+                .name,
+            "A renamed"
+        );
+        let old: crate::ProjectCall = serde_json::from_value(
+            serde_json::json!({"operation":"projectList","input":{"offset":0,"limit":50}}),
+        )
+        .unwrap();
+        assert!(matches!(
+            old,
+            crate::ProjectCall::ProjectList {
+                sort: ProjectSort::CreatedAsc,
+                ..
+            }
+        ));
+        assert!(serde_json::from_value::<crate::ProjectCall>(serde_json::json!({"operation":"projectList","input":{"offset":0,"limit":50,"sort":"name; DROP TABLE projects"}})).is_err());
+        drop(projects);
+        drop(accounts);
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]
@@ -665,3 +895,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "project_tree_order_tests.rs"]
+mod tree_order_tests;

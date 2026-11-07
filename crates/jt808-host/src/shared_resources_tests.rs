@@ -448,7 +448,7 @@ async fn schema_six_upgrade_keeps_existing_projects_and_adds_empty_account_libra
             .unwrap()
     };
     let c = Connection::open(&path).unwrap();
-    c.execute_batch("DROP TRIGGER immutable_shared_resource_revision; DROP TABLE shared_resource_revisions; DROP TABLE shared_resources; PRAGMA user_version=6;").unwrap();
+    c.execute_batch("DROP TRIGGER immutable_shared_resource_revision; DROP TABLE shared_resource_revisions; DROP TABLE shared_resources; DROP TABLE project_tree_order; PRAGMA user_version=6;").unwrap();
     drop(c);
     let db = WorkspaceDatabase::open(&root, Default::default())
         .await

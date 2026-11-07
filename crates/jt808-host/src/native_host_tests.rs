@@ -255,7 +255,8 @@ async fn windows_keep_private_sessions_events_files_and_stale_generations() {
                 &next.generation,
                 ProjectCall::ProjectList {
                     offset: 0,
-                    limit: 10
+                    limit: 10,
+                    sort: ProjectSort::default()
                 }
             )
             .await

@@ -3,6 +3,17 @@ import assert from 'node:assert/strict';
 import {createProjectConnection,nativeProjectTransport} from '../src/project-adapters.ts';
 import {ProjectControls,recordProjectControl} from '../src/project-state.ts';
 const user=name=>({user:{id:name,username:name,createdAt:'now'},expiresAt:'later'});
+test('persistent UI scope survives login generations but remains endpoint and account specific',async()=>{
+ let generation=0;
+ const transport={kind:'web',endpoint:'https://example.test',account:async(_op,input)=>({generation:String(++generation),session:user(input.username)}),request:async()=>null,events:()=>()=>{}};
+ const connection=createProjectConnection(transport);
+ const first=connection.bind(await connection.login('alice','password'));
+ const again=connection.bind(await connection.login('alice','password'));
+ assert.notEqual(first.scope,again.scope);assert.equal(first.preferenceScope,again.preferenceScope);
+ const bob=connection.bind(await connection.login('bob','password'));assert.notEqual(again.preferenceScope,bob.preferenceScope);
+ const other=createProjectConnection({...transport,endpoint:'desktop-local'});
+ assert.notEqual(first.preferenceScope,other.bind(await other.login('alice','password')).preferenceScope);
+});
 test('control receipts follow response members across group starts, independent stops and retried requests',()=>{
  const start={id:'start-group',requestId:'start-both',createdAt:'now',members:[{projectId:'a',runId:'run-a',error:null},{projectId:'b',runId:'run-b',error:null}]};
  const started=recordProjectControl({},'start',start);
@@ -83,4 +94,17 @@ test('shared resource operations retain fixed source and project revisions throu
  assert.deepEqual(payloads[0],payloads[1]);assert.deepEqual(payloads[0],operations.map(([operation,input])=>({operation,input})));
  assert.match(payloads[1][2].input.data.content,/18446744073709551615/);
  assert.deepEqual(payloads[1].at(-1).input.projects,[{projectId:'project-a',revision:5},{projectId:'project-b',revision:8}]);
+});
+
+
+test('Web and native tree moves send stable project anchors and the visible sort unchanged',async()=>{
+ const input={projectId:'project-a',targetProjectId:'project-b',placement:'after',fromSort:'nameDesc'};
+ for(const native of [false,true]){
+  const seen=[];
+  const bridge={invoke:async(command,args)=>{if(command==='account_call')return {generation:'native',session:user('alice')};seen.push(args.request);return null;},listen:async()=>()=>{},openFile:async()=>null,saveFile:async()=>{}};
+  const transport=native?nativeProjectTransport(bridge):{kind:'web',endpoint:'https://example.test',account:async()=>({generation:'web',session:user('alice')}),request:async(_g,operation,input)=>{seen.push({operation,input});return null;},events:()=>()=>{},openFile:async()=>null,saveFile:async()=>{}};
+  const connection=createProjectConnection(transport),adapter=connection.bind(await connection.login('alice','password'));
+  assert.equal(await adapter.call('projectMove',input),null);
+  assert.deepEqual(seen,[{operation:'projectMove',input}]);
+ }
 });

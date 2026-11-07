@@ -41,7 +41,7 @@ export function createProjectConnection(transport:ProjectTransport):AccountConne
   async changePassword(ctx,password,next){fence.assert(ctx.generation);await transport.account('changePassword',{generation:ctx.generation,currentPassword:password,newPassword:next});clearPrivate(ctx);fence.clear(ctx.generation);if(current?.generation===ctx.generation)current=null;},
   bind(ctx):ProjectAdapter {
    const generation=ctx.generation;const scope=`${transport.endpoint}/${ctx.session.user.id}/${generation}`;
-   return {kind:transport.kind,scope,
+   return {kind:transport.kind,scope,preferenceScope:JSON.stringify([transport.endpoint,ctx.session.user.id]),
     async call<K extends ProjectOperation>(operation:K,input:ProjectOperations[K]['input']):Promise<ProjectOperations[K]['output']>{
      fence.assert(generation);try{const result=await transport.request(generation,operation,input);fence.assert(generation);return result as ProjectOperations[K]['output'];}catch(error){fence.assert(generation);throw hostError(error);}
     },

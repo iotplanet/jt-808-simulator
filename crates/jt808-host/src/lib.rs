@@ -50,7 +50,7 @@ pub use project_host::*;
 pub use project_model::*;
 pub use project_observation::ProjectObservationStatus;
 pub use project_runs::*;
-pub use projects::ProjectService;
+pub use projects::{ProjectPlacement, ProjectService, ProjectSort};
 pub use reference::*;
 pub use registry::*;
 pub use retention::RetentionStatus;

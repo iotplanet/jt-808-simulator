@@ -358,7 +358,8 @@ async fn authenticated_operation_surface_rejects_owner_fields_and_foreign_subres
             &alice,
             ProjectCall::ProjectList {
                 offset: 0,
-                limit: 10
+                limit: 10,
+                sort: ProjectSort::default()
             }
         )
         .await
@@ -371,7 +372,8 @@ async fn authenticated_operation_surface_rejects_owner_fields_and_foreign_subres
             &bob,
             ProjectCall::ProjectList {
                 offset: 0,
-                limit: 10
+                limit: 10,
+                sort: ProjectSort::default()
             }
         )
         .await
