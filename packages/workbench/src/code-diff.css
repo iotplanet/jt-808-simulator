@@ -1,0 +1,39 @@
+.code-diff {
+ --diff-removed:#f4878b; --diff-added:#81c99b;
+ --diff-removed-line:#ed546a14; --diff-added-line:#43bb8314;
+ --diff-removed-text:#ed546a3d; --diff-added-text:#43bb833d;
+ min-width:0; margin:12px 0; overflow:hidden;
+ border:1px solid var(--wb-border); border-radius:6px;
+ background:var(--editor-background); color:var(--wb-foreground);
+}
+:root[data-theme="light"] .code-diff {
+ --diff-removed:#bd3048; --diff-added:#23794b;
+ --diff-removed-line:#ffeef0; --diff-added-line:#e8f6ed;
+ --diff-removed-text:#f7a9b480; --diff-added-text:#a1dfb380;
+}
+.code-diff-heading { flex-wrap:wrap; }
+.code-diff-count { color:var(--wb-muted); font-size:11px; margin:0 6px; white-space:nowrap; }
+.code-diff-pane-headings { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); border-bottom:1px solid var(--editor-guide); font:11px/30px var(--editor-font); }
+.code-diff-pane-headings>span { display:flex; align-items:center; gap:6px; min-width:0; padding:0 10px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.code-diff-pane-headings>span:first-child { color:var(--diff-removed); background:var(--diff-removed-line); border-right:1px solid var(--editor-guide); }
+.code-diff-pane-headings>span:last-child { color:var(--diff-added); background:var(--diff-added-line); }
+.code-diff-pane-headings svg { flex-shrink:0; }
+.code-diff-body { min-width:0; min-height:142px; max-height:70vh; overflow:hidden; resize:vertical; }
+.code-diff-engine { height:100%; }
+.code-diff .cm-mergeView { height:100%; overflow:auto; scrollbar-width:thin; }
+.code-diff .cm-mergeViewEditor { min-width:0; }
+.code-diff .cm-mergeViewEditor:first-child { border-right:1px solid var(--editor-guide); }
+.code-diff .cm-editor { min-width:0; }
+.code-diff .cm-scroller { scrollbar-width:thin; }
+.code-diff .cm-editor.cm-merge-a .cm-changedLine { background:var(--diff-removed-line); }
+.code-diff .cm-editor.cm-merge-b .cm-changedLine { background:var(--diff-added-line); }
+.code-diff .cm-editor.cm-merge-a .cm-changedText { background:var(--diff-removed-text); border-radius:2px; }
+.code-diff .cm-editor.cm-merge-b .cm-changedText { background:var(--diff-added-text); border-radius:2px; }
+.code-diff .cm-editor.cm-merge-a .cm-changedLineGutter { background:var(--diff-removed); }
+.code-diff .cm-editor.cm-merge-b .cm-changedLineGutter { background:var(--diff-added); }
+.code-diff-status { flex-wrap:wrap; gap:5px 14px; }
+.code-diff-status>span { display:inline-flex; align-items:center; gap:3px; }
+.code-diff-removed { color:var(--diff-removed); }
+.code-diff-added { color:var(--diff-added); }
+.code-diff-readonly { margin-left:auto; }
+.code-diff-loading { padding:20px; color:var(--wb-muted); font-size:12px; }

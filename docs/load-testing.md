@@ -63,7 +63,7 @@ cargo run -p jt808-cli -- load --host 127.0.0.1 --duration 60s --ramp-up 0s \
 | confirmedPositionPoints | 成功应答确认的原始逻辑操作点数，重传不重复确认 |
 | skipped | 背压或错过周期而跳过的计划发送操作；不会补发突发流量 |
 | decodeErrors / unmatchedResponses | 解码错误 / 无法匹配的应答，另列 duplicateResponses 和 lateResponses |
-| rawBuffers / noResponseOperations | 原始发送缓冲区数 / 不要求应答的操作数；原始故障字节不冒充可确认的结构化帧 |
+| rawBuffers / noResponseOperations | 原始发送缓冲区数 / 不要求应答的操作数；原始故障字节不计为可确认的结构化帧 |
 
 例如 20 个位置点分为 3 帧、发送一次，增加 1 个 sentMessages、1 个 sentAttempts、3 个 sentFrames、20 个 sentPositionPoints。完整重传后变为 1、2、6、40，最终成功应答只增加 20 个 confirmedPositionPoints。无效接收数据、部分写入或取消前尚未处理的流量无法可靠归属某条消息时，额外计入 byMessageId 的 unattributed 项；总量仍持续累计。传输字节是应用与操作系统之间的字节，不估算 TCP/IP 头部、链路层或 TCP 重传。
 

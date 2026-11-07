@@ -863,10 +863,12 @@ impl HostRegistry {
                     steps: vec![
                         Step {
                             id: "connect".into(),
+                            alias: String::new(),
                             action: StepAction::Connect,
                         },
                         Step {
                             id: "hold".into(),
+                            alias: String::new(),
                             action: StepAction::Delay {
                                 duration: profile.duration.clone(),
                             },

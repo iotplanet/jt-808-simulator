@@ -1,4 +1,4 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Locator,type Page} from '@playwright/test';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {initialProject} from '../../packages/workbench/src/project-state';
 import {execFile} from 'node:child_process';
@@ -8,6 +8,20 @@ async function rpc(page:Page,operation:string,input:unknown){const r=await page.
 async function register(page:Page,name:string){await page.goto('/');await page.getByRole('button',{name:'注册账号',exact:true}).click();await page.getByLabel('用户名',{exact:true}).fill(name);await page.getByLabel('密码',{exact:true}).fill('test-password');await page.getByRole('button',{name:'注册并登录',exact:true}).click();await expect(page.getByText('执行端已连接',{exact:true})).toBeVisible();}
 async function choose(page:Page,label:string,value:string){await page.getByRole('button',{name:new RegExp(`${label}$`)}).click();await page.getByRole('listbox').locator(`[data-value=${JSON.stringify(value)}]`).click();await expect(page.getByRole('listbox')).toHaveCount(0);}
 async function setChecked(page:Page,label:string,checked=true){const input=page.getByRole('checkbox',{name:label,exact:true});if(await input.isChecked()!==checked)await page.locator('[data-slot=checkbox]').filter({has:input}).locator('[data-slot=checkbox-content]').click();await expect(input).toBeChecked({checked});}
+async function sceneSource(page:Page,label='场景资源原文'){await page.getByRole('tablist',{name:`${label}编辑方式`,exact:true}).getByRole('tab',{name:'JSON 源码',exact:true}).click();return page.getByLabel(label,{exact:true});}
+async function dragScenarioStep(page:Page,id:string,target:Locator,edge:'before'|'after'|'inside'='inside'){
+ const handle=page.getByLabel(`拖动步骤 ${id}`,{exact:true});await handle.scrollIntoViewIfNeeded();
+ const source=await handle.boundingBox();expect(source).not.toBeNull();
+ await page.mouse.move(source!.x+source!.width/2,source!.y+source!.height/2);await page.mouse.down();
+ try{
+  await page.mouse.move(source!.x+source!.width/2+8,source!.y+source!.height/2);
+  await expect(page.locator('.scenario-drag-preview')).toBeVisible();
+  await target.scrollIntoViewIfNeeded();const destination=await target.boundingBox();expect(destination).not.toBeNull();
+  await page.mouse.move(destination!.x+destination!.width/2,destination!.y+destination!.height*(edge==='before'?.25:edge==='after'?.75:.5),{steps:12});
+  await expect(target).toHaveClass(new RegExp(edge==='inside'?'is-drop-target':`is-drop-${edge}`));
+ }finally{await page.mouse.up();}
+ await expect(page.locator('.scenario-drag-preview')).toHaveCount(0);
+}
 async function expectFit(page:Page){const layout=await page.evaluate(()=>({viewport:innerWidth,width:document.documentElement.scrollWidth,overflow:Array.from(document.querySelectorAll('body *')).map(el=>({tag:el.tagName,cls:el.className,right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width})).filter(el=>el.width>0&&el.right>innerWidth+2).slice(0,12)}));expect(layout.width,JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);}
 function config(){const c=structuredClone(initialProject);c.profile.server.port=7626;c.profile.rampUp='0s';c.profile.groups[1].server={transport:'udp',port:7627};c.execution.duration={mode:'continuous'};return c;}
 test('real mixed three-edition 100 terminals, bounded monitor, drafts and independent project controls',async({page})=>{
@@ -86,11 +100,11 @@ test('project editors retain invalid inputs, codec drafts and frozen revisions; 
  await page.getByRole('tab',{name:'连接与生成',exact:true}).click();await page.getByLabel('连接限制 JSON',{exact:true}).fill('{ invalid draft');
  await page.getByRole('treeitem',{name:'编辑器 B'}).click();await page.getByRole('treeitem',{name:'编辑器 A'}).click();await page.keyboard.press('Alt+2');await page.getByRole('tab',{name:'连接与生成',exact:true}).click();await expect(page.getByLabel('连接限制 JSON',{exact:true})).toHaveText('{ invalid draft');
  await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('alert')).toContainText('JSON 尚未完整');await page.getByLabel('连接限制 JSON',{exact:true}).fill('{}');
- await page.keyboard.press('Alt+3');await page.getByLabel('场景资源原文',{exact:true}).fill('{ incomplete scene');await page.keyboard.press('Alt+6');
+ await page.keyboard.press('Alt+3');await (await sceneSource(page)).fill('{ incomplete scene');await page.keyboard.press('Alt+6');
  await page.getByLabel('结构化消息',{exact:true}).fill('{ unfinished message');await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();await page.getByLabel('原始 Hex',{exact:true}).fill('7E 01 7D');
  await page.getByRole('treeitem',{name:'编辑器 B'}).click();await page.keyboard.press('Alt+6');await expect(page.getByLabel('结构化消息',{exact:true})).not.toHaveText('{ unfinished message');
  await page.getByRole('treeitem',{name:'编辑器 A'}).click();await page.keyboard.press('Alt+6');await expect(page.getByLabel('原始 Hex',{exact:true})).toHaveText('7E 01 7D');await page.getByRole('tab',{name:'结构化 JSON',exact:true}).click();await expect(page.getByLabel('结构化消息',{exact:true})).toHaveText('{ unfinished message');
- await page.keyboard.press('Alt+3');await expect(page.getByLabel('场景资源原文',{exact:true})).toHaveText('{ incomplete scene');
+ await page.keyboard.press('Alt+3');await expect((await sceneSource(page))).toHaveText('{ incomplete scene');
  await page.getByLabel('新建项目',{exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();await expect(page.getByLabel('项目名称',{exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
  // Save through another window/API; the current run must retain revision 1.
  const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'editor-freeze',projects:[{projectId:a.summary.id,revision:1}]});
@@ -304,6 +318,9 @@ test('monitor visual tools explain checkpoints and retained evidence without req
  await expect(tools).toContainText('此快照未提供可查询的步骤明细，不代表场景没有执行');
  await expect(tools.locator('.json-view')).toHaveCount(0);
  showSteps=true;await tools.getByRole('button',{name:'loop[3].assert',exact:true}).click();await expect(tools.locator('.monitor-data-detail-row')).toContainText('步骤详情 · loop[3].assert');await expect(tools.locator('.monitor-data-detail-row')).toContainText('实际');
+ const stepRow=tools.getByRole('grid',{name:'场景执行步骤',exact:true}).locator('.expandable-table-row').first();
+ await stepRow.getByRole('gridcell').first().click();await expect(tools.locator('.monitor-data-detail-row')).toHaveCount(0);
+ await stepRow.getByRole('gridcell').first().click();await expect(tools.locator('.monitor-data-detail-row')).toContainText('步骤详情 · loop[3].assert');
  await tools.getByRole('button',{name:'查询参考会话',exact:true}).click();await expect(tools.getByRole('grid',{name:'参考服务会话',exact:true})).toContainText('VERSION_2019');expect(referencePage).toBe(0);
  await tools.getByRole('tablist',{name:'场景与参考显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();await expect(tools.locator('.json-view')).toContainText('completedSteps');
  await tabs.getByRole('tab',{name:'指标历史',exact:true}).click();
@@ -314,6 +331,12 @@ test('monitor visual tools explain checkpoints and retained evidence without req
  await tabs.getByRole('tab',{name:'冻结配置',exact:true}).click();await expect(tools.getByRole('grid',{name:'冻结终端分组',exact:true})).toContainText('00000000015800000001');await expect(tools).toContainText('启动时快照 · 只读');await expect(tools.locator('.json-view')).toHaveCount(0);
  await tools.getByRole('tablist',{name:'冻结配置显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();await expect(tools.locator('.json-view')).toContainText('recentSeconds');
  await tabs.getByRole('tab',{name:'异常上下文',exact:true}).click();await tools.getByRole('button',{name:'查看前后文',exact:true}).click();await expect(tools).toContainText('上下文不完整');await tools.getByRole('button',{name:'查看事件',exact:true}).click();await expect(tools.locator('.monitor-wire code')).toHaveText('7E007E');expect(evidencePacketReads).toBe(0);await expect(tools.locator('.json-view')).toHaveCount(0);
+ const evidenceRow=tools.getByRole('grid',{name:'异常证据事件',exact:true}).locator('.expandable-table-row').first();
+ await evidenceRow.getByRole('gridcell').first().click();await expect(tools.locator('.monitor-wire code')).toHaveCount(0);
+ await evidenceRow.getByRole('gridcell').first().click();await expect(tools.locator('.monitor-wire code')).toHaveText('7E007E');
+ const anomalyRow=tools.getByRole('grid',{name:'异常上下文',exact:true}).locator('.expandable-table-row').first();
+ await anomalyRow.getByRole('gridcell').first().click();await expect(tools.getByRole('grid',{name:'异常证据事件',exact:true})).toHaveCount(0);
+ await anomalyRow.getByRole('gridcell').first().click();await expect(tools.getByRole('grid',{name:'异常证据事件',exact:true})).toBeVisible();
  await tools.getByRole('tablist',{name:'异常上下文显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();await expect(tools.getByRole('region',{name:'所选异常原始数据编辑器',exact:true})).toContainText('requestTimeout');
  await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'visual-tools-stop',projectIds:[p.summary.id]});
 });
@@ -403,10 +426,10 @@ test('project view tabs deduplicate, preserve drafts and runs, close independent
  await page.getByRole('treeitem',{name:'联调项目 A',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await page.getByLabel('编辑项目名称').fill('A 的未保存草稿');
  await page.getByRole('treeitem',{name:'联调项目 B',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();
  const aTab=page.getByRole('tab',{name:'联调项目 A / 终端配置',exact:true});await aTab.click();await expect(page.getByLabel('编辑项目名称')).toHaveValue('A 的未保存草稿');
- const projectTabs=page.getByRole('tablist',{name:'已打开的项目视图',exact:true}).getByRole('tab');
+ const projectTabs=page.getByRole('tablist',{name:'已打开的项目视图',exact:true}).getByRole('tab').filter({has:page.locator('.project-tab-close')});
  const count=await projectTabs.count();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(projectTabs).toHaveCount(count);
  await page.getByRole('button',{name:'关闭标签：联调项目 B / 终端配置',exact:true}).click();await expect(aTab).toHaveAttribute('aria-selected','true');
- await aTab.focus();await page.keyboard.press('Home');await expect(projectTabs.first()).toHaveAttribute('aria-selected','true');await page.keyboard.press('End');await expect(projectTabs.last()).toHaveAttribute('aria-selected','true');
+ await aTab.focus();await page.keyboard.press('Home');await expect(page.getByRole('tab',{name:'公共资源',exact:true})).toHaveAttribute('aria-selected','true');await page.keyboard.press('End');await expect(projectTabs.last()).toHaveAttribute('aria-selected','true');
  while(await projectTabs.count())await page.locator('.project-tab-close').last().click();
  await expect(projectTabs).toHaveCount(0);await expect(page.locator('#project-workspace')).toContainText('从左侧选择项目');
  expect((await rpc(page,'runGet',{runId:start.members[0].runId})).lifecycle).toBe('running');
@@ -435,13 +458,13 @@ test('configuration and resource tool tabs retain per-project drafts, exact sour
  await configTabs.getByRole('tab',{name:'参考对照',exact:true}).click();await expect(configTabs.getByRole('tab',{name:'连接与生成',exact:true})).toHaveAttribute('data-invalid','true');
  await configTabs.getByRole('tab',{name:'连接与生成',exact:true}).click();await expect(page.getByLabel('连接限制 JSON',{exact:true})).toHaveText('{ unfinished limits');await page.getByLabel('连接限制 JSON',{exact:true}).fill('{}');
  await configTabs.getByRole('tab',{name:'观测保留',exact:true}).click();await page.getByLabel('近期报文秒数',{exact:true}).fill('1800');
- await page.keyboard.press('Alt+3');const resourceTabs=page.getByRole('tablist',{name:'场景资源工具',exact:true});await expect(resourceTabs.getByRole('tab')).toHaveCount(3);await expect(page.getByLabel('场景资源原文',{exact:true})).toHaveText(source);
- const unfinished=source+'\n{ incomplete';await page.getByLabel('场景资源原文',{exact:true}).fill(unfinished);await page.getByLabel('场景资源路径',{exact:true}).fill('scenarios/not-applied.json');
- await resourceTabs.getByRole('tab',{name:'内置与规则',exact:true}).click();await resourceTabs.getByRole('tab',{name:'资源编辑',exact:true}).click();await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/not-applied.json');await expect(page.getByLabel('场景资源原文',{exact:true})).toHaveText(unfinished);
- await page.getByRole('treeitem',{name:'配置与资源页签 B',exact:true}).click();await page.keyboard.press('Alt+3');await expect(page.getByLabel('场景资源原文',{exact:true})).not.toHaveText(unfinished);
- await page.getByRole('tab',{name:'配置与资源页签 A / 场景资源',exact:true}).click();await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/not-applied.json');await expect(page.getByLabel('场景资源原文',{exact:true})).toHaveText(unfinished);
- await resourceTabs.getByRole('tab',{name:'场景引用',exact:true}).click();await expect(page.locator('.project-resources tbody tr')).toHaveCount(4);await page.locator('.project-resources tbody tr').first().getByRole('button',{name:'scenarios/main.json',exact:true}).click();await expect(page.getByLabel('场景资源原文',{exact:true})).toHaveText(unfinished);
- await page.getByLabel('场景资源原文',{exact:true}).fill(source);await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('status')).toContainText('已保存新修订');
+ await page.keyboard.press('Alt+3');const resourceTabs=page.getByRole('tablist',{name:'场景资源工具',exact:true});await expect(resourceTabs.getByRole('tab')).toHaveCount(4);await expect((await sceneSource(page))).toHaveText(source);
+ const unfinished=source+'\n{ incomplete';await (await sceneSource(page)).fill(unfinished);await page.getByLabel('场景资源路径',{exact:true}).fill('scenarios/not-applied.json');
+ await resourceTabs.getByRole('tab',{name:'内置与规则',exact:true}).click();await resourceTabs.getByRole('tab',{name:'资源编辑',exact:true}).click();await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/not-applied.json');await expect((await sceneSource(page))).toHaveText(unfinished);
+ await page.getByRole('treeitem',{name:'配置与资源页签 B',exact:true}).click();await page.keyboard.press('Alt+3');await expect((await sceneSource(page))).not.toHaveText(unfinished);
+ await page.getByRole('tab',{name:'配置与资源页签 A / 场景资源',exact:true}).click();await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/not-applied.json');await expect((await sceneSource(page))).toHaveText(unfinished);
+ await resourceTabs.getByRole('tab',{name:'场景引用',exact:true}).click();await expect(page.locator('.project-resources tbody tr')).toHaveCount(4);await page.locator('.project-resources tbody tr').first().getByRole('button',{name:'scenarios/main.json',exact:true}).click();await expect((await sceneSource(page))).toHaveText(unfinished);
+ await (await sceneSource(page)).fill(source);await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('status')).toContainText('已保存新修订');
  const saved=await rpc(page,'projectGet',{projectId:a.summary.id});expect(saved.revision.config.resources['scenarios/main.json']).toBe(source);expect(saved.revision.config.profile.server.host).toBe('localhost');expect(saved.revision.config.execution.duration).toEqual({mode:'finite',duration:'125s'});expect(saved.revision.config.retention.recentSeconds).toBe(1800);
  await page.keyboard.press('Alt+2');await expect(configTabs.getByRole('tab',{name:'观测保留',exact:true})).toHaveAttribute('aria-selected','true');await expect(page.getByLabel('近期报文秒数',{exact:true})).toHaveValue('1800');
  for(const theme of ['dark','light']){
@@ -450,7 +473,7 @@ test('configuration and resource tool tabs retain per-project drafts, exact sour
   await page.setViewportSize({width:1440,height:1000});await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-config-tools.png`});await page.keyboard.press('Alt+3');await resourceTabs.getByRole('tab',{name:'场景引用',exact:true}).click();await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-resource-tools.png`});await page.keyboard.press('Alt+2');
  }
  // Explicitly discarding the draft also discards the unsaved resource path/text.
- await page.keyboard.press('Alt+3');await resourceTabs.getByRole('tab',{name:'资源编辑',exact:true}).click();await page.getByLabel('场景资源路径',{exact:true}).fill('scenarios/discard-me.json');await page.keyboard.press('Alt+1');await page.getByRole('button',{name:'放弃草稿并载入最新修订',exact:true}).click();await page.keyboard.press('Alt+3');await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/main.json');await expect(page.getByLabel('场景资源原文',{exact:true})).toHaveText(source);
+ await page.keyboard.press('Alt+3');await resourceTabs.getByRole('tab',{name:'资源编辑',exact:true}).click();await page.getByLabel('场景资源路径',{exact:true}).fill('scenarios/discard-me.json');await page.keyboard.press('Alt+1');await page.getByRole('button',{name:'放弃草稿并载入最新修订',exact:true}).click();await page.keyboard.press('Alt+3');await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/main.json');await expect((await sceneSource(page))).toHaveText(source);
 });
 
 test('history tool tabs load only the selected run, preserve selection and export its real report',async({page})=>{
@@ -545,9 +568,11 @@ test('group rows expand an adjacent editor and preserve phone strings, overrides
  await expect(page.getByLabel('分组 1 名称',{exact:true})).toHaveValue('2011 TCP');
  await page.getByLabel('分组 1 名称',{exact:true}).click();await page.keyboard.press('ArrowRight');
  await expect(page.locator('.project-group-editor')).toHaveAttribute('aria-label','编辑分组 1');
+ await rows.first().getByText('2011 TCP',{exact:true}).click();await expect(page.locator('.project-group-editor')).toHaveCount(0);
+ await rows.first().getByText('2011 TCP',{exact:true}).click();await expect(page.locator('.project-group-editor')).toHaveCount(1);
  await page.getByRole('button',{name:'收起分组 1',exact:true}).click();await expect(page.locator('.project-group-editor')).toHaveCount(0);
  await page.getByRole('button',{name:'编辑分组 3',exact:true}).click();
- await expect(rows.nth(2)).toHaveAttribute('data-selected','true');
+ await expect(rows.nth(2)).toHaveAttribute('data-detail-expanded','true');
  await expect(rows.nth(2).locator('xpath=following-sibling::tr[1]')).toHaveClass(/project-group-detail-row/);
  await expect(page.getByLabel('分组 3 名称',{exact:true})).toBeFocused();
  await expect(page.getByRole('button',{name:/^保存/})).toBeDisabled();
@@ -555,7 +580,7 @@ test('group rows expand an adjacent editor and preserve phone strings, overrides
  await page.getByLabel('分组 3 结束号码',{exact:true}).fill('00000000015800000010');
  await page.getByLabel('分组 3 数量',{exact:true}).fill('4');
  await choose(page,'分组 3 传输','udp');await page.getByLabel('分组 3 主机',{exact:true}).fill('10.1.2.3');await page.getByLabel('分组 3 端口',{exact:true}).fill('3730');
- await page.getByLabel('分组 3 场景',{exact:true}).fill('scenarios/location.json');
+ await choose(page,'分组 3 场景','scenarios/location.json');
  await choose(page,'分组 3 传输','');await expect(rows.nth(2).locator('.chip')).toHaveText('TCP');await expect(page.getByLabel('分组 3 端口',{exact:true})).toHaveValue('3730');await choose(page,'分组 3 传输','udp');
  await page.getByRole('treeitem',{name:'分组表格 B',exact:true}).click();await page.keyboard.press('Alt+2');await expect(page.locator('.project-group-editor')).toHaveCount(0);
  await page.getByRole('tab',{name:'分组表格 A / 终端配置',exact:true}).click();await expect(page.getByLabel('分组 3 起始号码',{exact:true})).toHaveValue('00000000015800000007');
@@ -563,7 +588,7 @@ test('group rows expand an adjacent editor and preserve phone strings, overrides
  await page.getByRole('button',{name:'删除分组 1',exact:true}).click();await expect(rows).toHaveCount(3);await expect(page.getByLabel('分组 3 名称',{exact:true})).toHaveValue('待删除分组');
  await expect(rows.nth(2).locator('xpath=following-sibling::tr[1]')).toHaveClass(/project-group-detail-row/);
  await page.getByRole('button',{name:'删除分组 3',exact:true}).click();await expect(rows).toHaveCount(2);await expect(page.locator('.project-group-editor')).toHaveCount(0);
- await page.getByRole('button',{name:'编辑分组 2',exact:true}).click();await expect(page.getByLabel('分组 2 场景',{exact:true})).toHaveValue('scenarios/location.json');await page.getByRole('button',{name:'完成编辑',exact:true}).click();
+ await page.getByRole('button',{name:'编辑分组 2',exact:true}).click();await expect(page.getByRole('button',{name:'分组 2 场景',exact:true})).toContainText('group');await expect(page.locator('.project-group-editor .scenario-reference')).toHaveText('scenarios/location.json');await page.getByRole('button',{name:'完成编辑',exact:true}).click();
  await expect(page.locator('.project-group-editor')).toHaveCount(0);await expect(table.locator('input')).toHaveCount(0);
  await page.getByRole('button',{name:/^保存/}).click();await expect(page.getByRole('status').filter({hasText:'已保存新修订'})).toBeVisible();
  const saved=(await rpc(page,'projectGet',{projectId:a.summary.id})).revision.config.profile.groups;
@@ -586,6 +611,8 @@ test('a long group table opens the editor beside the clicked row and switches wi
  await expect(rows.first().locator('xpath=following-sibling::tr[1]')).toContainText('编辑分组 1');
  await expect(page.getByLabel('分组 1 名称',{exact:true})).toBeInViewport();
  await page.getByLabel('分组 1 名称',{exact:true}).fill('首行未保存修改');
+ await rows.first().getByText('首行未保存修改',{exact:true}).click();await expect(editor).toHaveCount(0);
+ await rows.first().getByText('首行未保存修改',{exact:true}).click();await expect(page.getByLabel('分组 1 名称',{exact:true})).toHaveValue('首行未保存修改');
  await rows.nth(1).getByText('分组-2',{exact:true}).click();await expect(editor).toHaveCount(1);
  await expect(rows.nth(1).locator('xpath=following-sibling::tr[1]')).toContainText('编辑分组 2');
  await expect(rows.first().locator('xpath=following-sibling::tr[1]')).toHaveClass(/project-group-row/);
@@ -598,5 +625,346 @@ test('a long group table opens the editor beside the clicked row and switches wi
  await expect(page.getByLabel('分组 30 名称',{exact:true})).toBeFocused();
  await expect(page.getByLabel('分组 30 名称',{exact:true})).toBeInViewport();
  await expect(page.getByRole('button',{name:'收起分组 30',exact:true})).toHaveAttribute('aria-expanded','true');
+ await expectFit(page);
+});
+
+
+test('scenario picker explains built-ins, respects inherited editions and links exact project resources',async({page})=>{
+ await register(page,`scenario-picker-${Date.now()}`);
+ const c=config();
+ const source='{ "formatVersion": 1, "name": "自定义位置", "variables": {"seed":18446744073709551615}, "steps": [] }';
+ c.resources['scenarios/location.json']=source;
+ const p=await rpc(page,'projectCreate',{name:'场景选择验证',description:'可发现的场景',config:c});
+ await page.getByRole('treeitem',{name:'场景选择验证',exact:true}).click();await page.keyboard.press('Alt+2');
+ const common=page.locator('.project-scenario-settings');
+ await expect(common.getByRole('button',{name:'公共场景',exact:true})).toContainText('注册、鉴权与位置上报');
+ await expect(common).toContainText('每秒上报 1 个位置点');
+ await expect(page.getByRole('button',{name:/^保存/})).toBeDisabled();
+ await common.getByRole('button',{name:'公共场景',exact:true}).click();
+ const batch=page.getByRole('listbox').locator('[data-value="builtin:batch-location-normal"]');
+ await expect(batch).toHaveAttribute('aria-disabled','true');await expect(batch).toContainText('2011 不支持 0x0704');
+ await expect(page.getByRole('listbox').getByRole('group',{name:'项目场景',exact:true})).toContainText('自定义位置');
+ await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:/^保存/})).toBeDisabled();
+ // Once 2011 has its own single-position scene, the inherited public scene may use 0x0704.
+ await page.getByRole('button',{name:'编辑分组 1',exact:true}).click();
+ await choose(page,'分组 1 场景','builtin:register-location');
+ await page.getByRole('button',{name:'完成编辑',exact:true}).click();
+ await choose(page,'公共场景','builtin:batch-location-normal');
+ await expect(common).toContainText('每批 10 点');
+ const rows=page.locator('.project-group-row');await expect(rows.first()).toContainText('注册、鉴权与位置上报');await expect(rows.nth(1)).toContainText('批量位置上报');
+ await page.getByRole('button',{name:'编辑分组 2',exact:true}).click();
+ await expect(page.getByRole('button',{name:'分组 2 场景',exact:true})).toContainText('继承 · 批量位置上报');
+ await choose(page,'分组 2 场景','scenarios/location.json');
+ await page.locator('.project-group-editor').getByRole('button',{name:'编辑此场景',exact:true}).click();
+ await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/location.json');
+ await expect((await sceneSource(page))).toHaveText(source);
+ await page.getByRole('tab',{name:'场景选择验证 / 终端配置',exact:true}).click();
+ await choose(page,'分组 2 场景','inherit');
+ await page.getByRole('button',{name:'完成编辑',exact:true}).click();
+ await page.getByRole('button',{name:/^保存/}).click();await expect(page.getByRole('status').filter({hasText:'已保存新修订'})).toBeVisible();
+ const saved=(await rpc(page,'projectGet',{projectId:p.summary.id})).revision.config;
+ expect(saved.profile.scenario).toBe('builtin:batch-location-normal');expect(saved.profile.groups[0].scenario).toBe('builtin:register-location');expect(saved.profile.groups[1].scenario).toBeUndefined();expect(saved.resources['scenarios/location.json']).toBe(source);
+});
+
+test('scenario templates create editable resources without hand-written JSON and keep per-project form drafts',async({page})=>{
+ await register(page,`scenario-authoring-${Date.now()}`);
+ const c=config();c.resources['scenarios/location.json']='{"formatVersion":1,"name":"原有资源","variables":{"exact":18446744073709551615},"steps":[]}';
+ const a=await rpc(page,'projectCreate',{name:'模板项目 A',description:'',config:c});
+ await rpc(page,'projectCreate',{name:'模板项目 B',description:'',config:config()});
+ await page.getByRole('treeitem',{name:'模板项目 A',exact:true}).click();await page.keyboard.press('Alt+3');
+ await page.getByRole('button',{name:'新建场景',exact:true}).click();
+ await expect(page.getByRole('tab',{name:'可视化编排',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(page.getByRole('form',{name:'从模板新建场景'})).toHaveCount(0);
+ await expect(page.locator('.scenario-step-item')).toHaveCount(0);
+ await page.getByRole('button',{name:'添加步骤',exact:true}).click();
+ await expect(page.getByRole('button',{name:'编辑步骤 connect',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'从模板开始',exact:true}).click();
+ await page.getByRole('button',{name:'返回可视化编排',exact:true}).click();
+ await expect(page.getByRole('button',{name:'编辑步骤 connect',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'从模板开始',exact:true}).click();
+ await expect(page.getByLabel('新场景资源路径',{exact:true})).toHaveValue('scenarios/location-2.json');
+ await choose(page,'场景模板','batch-location-blind');
+ await expect(page.getByRole('checkbox',{name:'同时设为公共场景',exact:true})).toBeDisabled();
+ await expect(page.getByRole('form',{name:'从模板新建场景'})).toContainText('继承公共场景的分组包含 2011');
+ await choose(page,'场景模板','register-location');
+ await page.getByLabel('场景名称',{exact:true}).fill('我的位置上报');await page.getByLabel('位置上报间隔',{exact:true}).fill('2s');
+ await page.getByLabel('起始纬度（度）',{exact:true}).fill('-33.123456');
+ await page.getByRole('button',{name:'编写指南',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'步骤速查 · 当前支持 12 种'})).toBeVisible();
+ await choose(page,'步骤类型速查','extract');await expect(page.getByLabel('步骤字段说明',{exact:true})).toContainText('authenticationCode');
+ await page.getByRole('tab',{name:'资源编辑',exact:true}).click();
+ await expect(page.getByLabel('场景名称',{exact:true})).toHaveValue('我的位置上报');
+ await page.getByRole('treeitem',{name:'模板项目 B',exact:true}).click();await page.keyboard.press('Alt+3');await expect(page.getByRole('form',{name:'从模板新建场景'})).toHaveCount(0);
+ await page.getByRole('tab',{name:'模板项目 A / 场景资源',exact:true}).click();await expect(page.getByLabel('位置上报间隔',{exact:true})).toHaveValue('2s');
+ await setChecked(page,'同时设为公共场景');await page.getByRole('button',{name:'预览生成的 JSON',exact:true}).click();
+ await expect(page.getByLabel('模板生成预览编辑器',{exact:true})).toContainText('我的位置上报');
+ await page.getByRole('button',{name:'创建并进入编排',exact:true}).click();
+ await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/location-2.json');
+ await expect(page.getByLabel('场景基础格式检查',{exact:true})).toContainText('基础格式检查通过');
+ await page.getByRole('button',{name:/^保存/}).click();await expect(page.getByRole('status').filter({hasText:'已保存新修订'})).toBeVisible();
+ const saved=(await rpc(page,'projectGet',{projectId:a.summary.id})).revision.config;
+ expect(saved.resources['scenarios/location.json']).toBe(c.resources['scenarios/location.json']);expect(saved.profile.scenario).toBe('scenarios/location-2.json');
+ const generated=JSON.parse(saved.resources['scenarios/location-2.json']);expect(generated.name).toBe('我的位置上报');
+ const locations=generated.steps.find((step:any)=>step.id==='locations');expect(locations.interval).toBe('2s');
+ expect(locations.steps[0].config.base.latitude).toBe(33123456);expect(locations.steps[0].config.base.status).toBe(7);
+});
+
+test('account library creates servers and template scenes, binds projects and explicitly updates pinned versions',async({page})=>{
+ await register(page,`library-${Date.now()}`);
+ await page.getByRole('tab',{name:'公共资源',exact:true}).click();
+ await page.getByRole('button',{name:'新建服务器',exact:true}).click();
+ await page.getByLabel('资源名称',{exact:true}).fill('联调环境');
+ await page.getByLabel('TCP 端口',{exact:true}).fill('7626');
+ await page.getByLabel('UDP 端口',{exact:true}).fill('7627');
+ await page.getByRole('button',{name:'保存公共资源',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'联调环境 · v1',exact:true})).toBeVisible();
+ const server=(await rpc(page,'sharedResourceList',{kind:'server',offset:0,limit:20})).entries[0];
+ await page.getByRole('tab',{name:'场景库',exact:true}).click();
+ await page.getByRole('button',{name:'新建场景',exact:true}).click();
+ await page.getByLabel('资源名称',{exact:true}).fill('公共定位');
+ await expect(page.getByRole('tab',{name:'可视化编排',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(page.getByRole('form',{name:'从模板新建场景'})).toHaveCount(0);
+ await page.getByRole('button',{name:'从模板开始',exact:true}).click();
+ await expect(page.getByLabel('同时设为公共场景',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'生成并进入编排',exact:true}).click();
+ await page.getByRole('button',{name:'保存公共资源',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'公共定位 · v1',exact:true})).toBeVisible();
+ const scene=(await rpc(page,'sharedResourceList',{kind:'scenario',offset:0,limit:20})).entries[0];
+ const a=await rpc(page,'projectCreate',{name:'资源使用 A',description:'',config:config()});
+ const b=await rpc(page,'projectCreate',{name:'资源使用 B',description:'',config:config()});
+ await page.getByRole('treeitem',{name:'资源使用 A',exact:true}).click();
+ await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();
+ const serverSettings=page.getByRole('region',{name:'公共服务器配置',exact:true});
+ await expect(serverSettings.getByLabel('公共主机',{exact:true})).toBeVisible();
+ await expect(serverSettings.getByRole('button',{name:'公共场景',exact:true})).toHaveCount(0);
+ await serverSettings.getByRole('button',{name:'引用公共服务器',exact:true}).click();
+ const drawer=page.getByRole('dialog',{name:'引用公共服务器',exact:true});
+ await expect(drawer).toBeVisible();await page.keyboard.press('Escape');await expect(drawer).toHaveCount(0);
+ await expect(serverSettings.getByRole('button',{name:'引用公共服务器',exact:true})).toBeFocused();
+ await serverSettings.getByRole('button',{name:'引用公共服务器',exact:true}).click();
+ const serverChoices=drawer.getByRole('grid',{name:'选择公共服务器',exact:true});
+ const serverRow=serverChoices.getByRole('row').filter({hasText:'联调环境'});
+ await expect(serverRow).toContainText('127.0.0.1');await expect(serverRow).toContainText('7626');await expect(serverRow).toContainText('7627');
+ await serverRow.getByRole('gridcell').nth(1).click();await expect(serverRow).toHaveAttribute('aria-selected','true');
+ await expect(drawer.getByRole('region',{name:'所选公共资源预览',exact:true})).toContainText('7627');
+ await expect(drawer.getByRole('textbox',{name:'选用前的项目内容',exact:true})).toHaveCount(0);
+ await drawer.getByRole('button',{name:'查看配置差异',exact:true}).click();
+ await expect(drawer.getByRole('textbox',{name:'选用前的项目内容',exact:true})).toBeVisible();
+ await expect(drawer.locator('.cm-mergeView')).toHaveCount(1);
+ await expect(drawer.getByRole('textbox',{name:'选用前的项目内容',exact:true})).toHaveAttribute('aria-readonly','true');
+ await expect(drawer.locator('.cm-merge-a .cm-changedLine').first()).toBeVisible();
+ await expect(drawer.locator('.cm-merge-b .cm-changedLine').first()).toBeVisible();
+ await drawer.getByRole('button',{name:'配置差异：下一处差异',exact:true}).click();
+ await expect(drawer.locator('.code-diff-count')).toContainText('1 /');
+ await drawer.getByRole('button',{name:'配置差异：自动换行',exact:true}).click();
+ await expect(drawer.locator('.code-diff')).toHaveAttribute('data-wrap','true');
+ await drawer.getByRole('button',{name:'查看配置差异',exact:true}).click();
+ await expect(drawer.getByRole('textbox',{name:'选用前的项目内容',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'将 v1 引用写入项目草稿',exact:true}).click();
+ await expect(drawer).toHaveCount(0);
+ await expect(page.getByLabel('公共主机',{exact:true})).toBeDisabled();
+ await choose(page,'公共场景',`shared:${scene.id}`);
+ await expect(page.getByRole('button',{name:'公共场景',exact:true})).toContainText('公共定位 · v1');
+ await page.locator('.workspace-tabbar').getByRole('button',{name:/^保存/}).click();
+ await expect(page.locator('.workspace-tabbar').getByRole('button',{name:/^保存/})).toBeDisabled();
+ const savedA=await rpc(page,'projectGet',{projectId:a.summary.id});
+ expect(savedA.revision.config.resourceBindings.some((binding:any)=>binding.resourceId===scene.id)).toBe(true);
+ expect(savedA.revision.config.profile.groups[1].server.port).toBe(7627);
+ let bc=await rpc(page,'sharedResourceApply',{resourceId:server.id,revision:1,target:{type:'commonServer'},config:b.revision.config});
+ bc=await rpc(page,'sharedResourceApply',{resourceId:scene.id,revision:1,target:{type:'scenario',path:'scenarios/shared.json'},config:bc});bc.profile.scenario='scenarios/shared.json';
+ await rpc(page,'projectSave',{projectId:b.summary.id,expectedRevision:1,name:b.summary.name,description:'',config:bc});
+ // Source navigation must open this exact server, independently of the last library category.
+ await page.getByRole('button',{name:'查看来源',exact:true}).first().click();
+ await expect(page.getByRole('heading',{name:'联调环境 · v1',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'编辑资源',exact:true}).click();
+ await page.getByLabel('TCP 端口',{exact:true}).fill('8626');await page.getByLabel('UDP 端口',{exact:true}).fill('8627');
+ await page.getByRole('button',{name:'保存为 v2',exact:true}).click();
+ expect((await rpc(page,'projectGet',{projectId:a.summary.id})).revision.config.profile.server.port).toBe(7626);
+ await setChecked(page,'更新项目 资源使用 A');await setChecked(page,'更新项目 资源使用 B');
+ await page.getByRole('button',{name:'预览选中项目更新到 v2',exact:true}).click();
+ const preview=page.getByRole('region',{name:'公共资源更新预览',exact:true});await expect(preview).toContainText('r2 → r3');
+ await preview.getByRole('button',{name:'确认保存 2 个项目的新修订',exact:true}).click();
+ for(const id of [a.summary.id,b.summary.id]){const updated=await rpc(page,'projectGet',{projectId:id});expect(updated.summary.revision).toBe(3);expect(updated.revision.config.profile.server.port).toBe(8626);expect(updated.revision.config.profile.groups[1].server.port).toBe(8627);}
+ await page.getByRole('tab',{name:'资源使用 A / 终端配置',exact:true}).click();
+ await page.getByRole('button',{name:'解除引用',exact:true}).first().click();
+ await expect(page.getByLabel('公共主机',{exact:true})).toBeEnabled();await expect(page.getByLabel('公共端口',{exact:true})).toHaveValue('8626');
+ await page.getByLabel('编辑项目名称',{exact:true}).fill('A 的未保存修改');
+ await page.getByRole('tab',{name:'公共资源',exact:true}).click();
+ await expect(page.getByRole('checkbox',{name:'更新项目 资源使用 A',exact:true})).toBeDisabled();
+ await page.getByRole('tab',{name:'资源使用 A / 终端配置',exact:true}).click();await expect(page.getByLabel('编辑项目名称',{exact:true})).toHaveValue('A 的未保存修改');
+});
+
+test('saved public resources expose project updates before editing or saving the source',async({page})=>{
+ await register(page,`library-usage-${Date.now()}`);
+ const resource=await rpc(page,'sharedResourceCreate',{name:'直接更新引用',description:'',data:{kind:'server',host:'127.0.0.1',tcpPort:7626,udpPort:7627}});
+ let c=config();c=await rpc(page,'sharedResourceApply',{resourceId:resource.id,revision:1,target:{type:'commonServer'},config:c});
+ const project=await rpc(page,'projectCreate',{name:'待更新项目',description:'',config:c});
+ await rpc(page,'sharedResourceSave',{resourceId:resource.id,expectedRevision:1,name:resource.name,description:'',data:{kind:'server',host:'127.0.0.1',tcpPort:8626,udpPort:8627}});
+ await page.getByRole('tab',{name:'公共资源',exact:true}).click();await page.getByRole('button',{name:'展开编辑资源 直接更新引用',exact:true}).click();
+ const editor=page.getByRole('region',{name:'公共资源编辑',exact:true});
+ const usage=editor.getByRole('region',{name:'公共资源项目引用',exact:true});
+ await expect(usage.getByRole('grid',{name:'资源引用项目',exact:true})).toContainText('待更新项目');
+ await expect(usage).toContainText('已保存 v2');
+ // A local source draft must not leak into a saved-revision project update.
+ await editor.getByLabel('TCP 端口',{exact:true}).fill('9999');
+ await setChecked(page,'更新项目 待更新项目');await usage.getByRole('button',{name:'预览选中项目更新到 v2',exact:true}).click();
+ const preview=usage.getByRole('region',{name:'公共资源更新预览',exact:true});
+ await expect(preview).toContainText('8626');await expect(preview).not.toContainText('9999');
+ await expect(preview.locator('.cm-mergeView').first()).toBeVisible();
+ await expect(preview.locator('.cm-merge-a .cm-changedText').first()).toBeVisible();
+ await expect(preview.locator('.cm-merge-b .cm-changedText').first()).toBeVisible();
+ await expect(preview.getByRole('textbox',{name:'待更新项目 更新后 1',exact:true})).toHaveAttribute('aria-readonly','true');
+ await preview.getByRole('button',{name:'确认保存 1 个项目的新修订',exact:true}).click();
+ await expect(page.getByRole('status').filter({hasText:'已更新 1 个项目'})).toBeVisible();
+ const updated=await rpc(page,'projectGet',{projectId:project.summary.id});expect(updated.revision.config.profile.server.port).toBe(8626);
+ expect((await rpc(page,'sharedResourceGet',{resourceId:resource.id})).revision).toBe(2);
+ await expect(editor.getByLabel('TCP 端口',{exact:true})).toHaveValue('9999');
+});
+
+test('public scene dropdown refreshes the account catalogue and applies compatible fixed versions to a group',async({page})=>{
+ await register(page,`library-picker-${Date.now()}`);
+ const project=await rpc(page,'projectCreate',{name:'公共场景下拉验证',description:'',config:config()});
+ await page.getByRole('treeitem',{name:'公共场景下拉验证',exact:true}).click();await page.keyboard.press('Alt+2');
+ await page.getByRole('button',{name:'公共场景',exact:true}).click();
+ await expect(page.getByRole('listbox')).toContainText('尚无公共场景');await page.keyboard.press('Escape');
+ const source=await readFile('examples/scenarios/batch-location-normal.json','utf8');
+ const scene=await rpc(page,'sharedResourceCreate',{name:'共享批量定位',description:'2013 和 2019 可用',data:{kind:'scenario',content:source}});
+ expect(scene.compatibleVersions).toEqual(['2013','2019']);
+ // Reopening the same mounted selector must refresh newly created public scenes.
+ await page.getByRole('button',{name:'公共场景',exact:true}).click();
+ const option=page.getByRole('listbox').locator(`[data-value="shared:${scene.id}"]`);
+ await expect(option).toContainText('共享批量定位');await expect(option).toContainText('v1');
+ await expect(option).toHaveAttribute('aria-disabled','true');await expect(option).toContainText('当前终端包含不兼容版本');
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'编辑分组 2',exact:true}).click();
+ await choose(page,'分组 2 场景',`shared:${scene.id}`);
+ await expect(page.getByRole('button',{name:'分组 2 场景',exact:true})).toContainText('共享批量定位 · v1');
+ await page.getByRole('button',{name:'完成编辑',exact:true}).click();
+ await page.locator('.workspace-tabbar').getByRole('button',{name:/^保存/}).click();
+ await expect(page.locator('.workspace-tabbar').getByRole('button',{name:/^保存/})).toBeDisabled();
+ const saved=(await rpc(page,'projectGet',{projectId:project.summary.id})).revision.config;
+ expect(saved.profile.scenario).toBe('builtin:register-location');expect(saved.profile.groups[0].scenario).toBeUndefined();expect(saved.profile.groups[2].scenario).toBeUndefined();
+ const path=saved.profile.groups[1].scenario;expect(saved.resources[path]).toBe(source);
+ expect(saved.resourceBindings).toContainEqual({target:{type:'scenario',path},resourceId:scene.id,revision:1,name:'共享批量定位'});
+});
+
+test('scene source detach preserves references and selected editor; public resource drafts survive navigation',async({page})=>{
+ await register(page,`library-draft-${Date.now()}`);
+ const source='{\n"formatVersion":1,"name":"exact","variables":{"seed":18446744073709551615},"steps":[]\n}';
+ const resource=await rpc(page,'sharedResourceCreate',{name:'精确场景',description:'',data:{kind:'scenario',content:source}});
+ let c=await rpc(page,'sharedResourceApply',{resourceId:resource.id,revision:1,target:{type:'scenario',path:'scenes/exact.json'},config:config()});c.profile.scenario='scenes/exact.json';
+ const a=await rpc(page,'projectCreate',{name:'保留场景引用',description:'',config:c});
+ await page.getByRole('treeitem',{name:'保留场景引用',exact:true}).click();await page.keyboard.press('Alt+3');
+ await expect((await sceneSource(page))).toHaveText(source);
+ await page.getByRole('button',{name:'解除引用',exact:true}).click();
+ await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenes/exact.json');await expect((await sceneSource(page))).toHaveText(source);
+ await page.locator('.workspace-tabbar').getByRole('button',{name:/^保存/}).click();
+ const saved=await rpc(page,'projectGet',{projectId:a.summary.id});expect(saved.revision.config.profile.scenario).toBe('scenes/exact.json');expect(saved.revision.config.resourceBindings??[]).toEqual([]);
+ await page.getByRole('tab',{name:'公共资源',exact:true}).click();await page.getByRole('button',{name:'新建服务器',exact:true}).click();
+ await page.getByLabel('资源名称',{exact:true}).fill('未保存的公共环境');
+ await page.getByRole('tab',{name:'保留场景引用 / 场景资源',exact:true}).click();await page.getByRole('tab',{name:'公共资源',exact:true}).click();
+ await expect(page.getByLabel('资源名称',{exact:true})).toHaveValue('未保存的公共环境');
+});
+
+test('visual scenario authoring shares source with JSON and preserves pinned project scenes',async({page})=>{
+ await register(page,`visual-scenes-${Date.now()}`);
+ const source=await readFile('examples/scenarios/register-location.json','utf8');
+ const c=config();c.resources['scenarios/visual.json']=source;c.profile.scenario='scenarios/visual.json';
+ const project=await rpc(page,'projectCreate',{name:'可视化编排验证',description:'',config:c});
+ await page.getByRole('treeitem',{name:'可视化编排验证',exact:true}).click();await page.keyboard.press('Alt+3');
+ await expect(page.getByRole('tab',{name:'可视化编排',exact:true})).toHaveAttribute('aria-selected','true');
+ await page.getByRole('button',{name:'编辑步骤 heartbeats',exact:true}).click();
+ await page.getByLabel('显示别名（可选）',{exact:true}).fill('鉴权后的心跳保活');
+ await expect(page.getByRole('button',{name:'编辑步骤 heartbeats',exact:true}).locator('.scenario-step-title')).toHaveText('鉴权后的心跳保活');
+ await page.getByLabel('执行周期',{exact:true}).fill('17s');
+ await page.getByLabel('步骤 ID',{exact:true}).fill('heartbeat-loop');
+ await page.getByRole('button',{name:'复制步骤',exact:true}).click();
+ await expect(page.getByRole('button',{name:'编辑步骤 heartbeat-loop-2',exact:true})).toBeVisible();
+ await expect(page.getByLabel('显示别名（可选）',{exact:true})).toHaveValue('鉴权后的心跳保活');
+ await page.getByRole('button',{name:'编辑步骤 heartbeat-loop',exact:true}).click();
+ await page.getByRole('button',{name:'下移步骤',exact:true}).click();
+ await dragScenarioStep(page,'heartbeat-response',page.locator('.scenario-container-drop').filter({hasText:'heartbeat-loop-2 子步骤'}));
+ await expect(page.getByRole('region',{name:'步骤参数 heartbeat-response',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'撤销场景编辑',exact:true}).click();
+ await dragScenarioStep(page,'connect',page.locator('.scenario-step-row').filter({has:page.getByRole('button',{name:'编辑步骤 register',exact:true})}),'after');
+ await expect(page.locator('.scenario-step-row').nth(1)).toContainText('connect');
+ await dragScenarioStep(page,'connect',page.locator('.scenario-step-row').filter({has:page.getByRole('button',{name:'编辑步骤 register',exact:true})}),'before');
+ await expect(page.locator('.scenario-step-row').first()).toContainText('connect');
+ const editor=await sceneSource(page);const generated=await editor.innerText();expect(generated).toContain('"interval": "17s"');
+ await editor.fill(generated.replaceAll('"17s"','"19s"').replaceAll('鉴权后的心跳保活','源码中的心跳别名'));
+ await page.getByRole('tab',{name:'可视化编排',exact:true}).click();await page.getByRole('button',{name:'编辑步骤 heartbeat-loop',exact:true}).click();await expect(page.getByLabel('执行周期',{exact:true})).toHaveValue('19s');
+ await expect(page.getByLabel('显示别名（可选）',{exact:true})).toHaveValue('源码中的心跳别名');
+ await page.getByRole('button',{name:/^保存/}).click();await expect(page.getByRole('status').filter({hasText:'已保存新修订'})).toBeVisible();
+ expect((await rpc(page,'projectGet',{projectId:project.summary.id})).revision.config.resources['scenarios/visual.json']).toContain('"19s"');
+ for(const theme of ['dark','light']){await choose(page,'主题',theme);for(const width of [1440,800]){await page.setViewportSize({width,height:1000});await expectFit(page);}}
+ const shared=await rpc(page,'sharedResourceCreate',{name:'公共可视化场景',description:'',data:{kind:'scenario',content:source}});
+ await page.getByRole('tab',{name:'公共资源',exact:true}).click();await page.getByRole('tab',{name:'场景库',exact:true}).click();await page.getByRole('button',{name:'展开编辑资源 公共可视化场景',exact:true}).click();
+ await page.getByRole('button',{name:'编辑步骤 heartbeats',exact:true}).click();await page.getByLabel('执行周期',{exact:true}).fill('23s');await page.getByRole('button',{name:'保存为 v2',exact:true}).click();
+ expect((await rpc(page,'sharedResourceGet',{resourceId:shared.id})).data.content).toContain('"23s"');
+ const pinned=config();pinned.resources['scenarios/fixed.json']=source;pinned.profile.scenario='scenarios/fixed.json';pinned.resourceBindings=[{target:{type:'scenario',path:'scenarios/fixed.json'},resourceId:shared.id,revision:1,name:'公共可视化场景'}];
+ await rpc(page,'projectCreate',{name:'固定场景可视化只读',description:'',config:pinned});await page.getByRole('treeitem',{name:'固定场景可视化只读',exact:true}).click();await page.keyboard.press('Alt+3');
+ await expect(page.getByText('固定引用 · 只读',{exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'添加步骤',exact:true})).toHaveCount(0);await page.getByRole('button',{name:'编辑步骤 heartbeats',exact:true}).click();await expect(page.getByLabel('执行周期',{exact:true})).toHaveAttribute('readonly','');
+});
+
+test('public resource rows expand their editors in place and preserve separate drafts',async({page})=>{
+ await register(page,`inline-library-${Date.now()}`);
+ const a=await rpc(page,'sharedResourceCreate',{name:'行内资源 A',description:'地址 A',data:{kind:'server',host:'localhost',tcpPort:3927,udpPort:3721}});
+ await rpc(page,'sharedResourceCreate',{name:'行内资源 B',description:'地址 B',data:{kind:'server',host:'127.0.0.1',tcpPort:4927,udpPort:4721}});
+ await page.getByRole('tab',{name:'公共资源',exact:true}).click();
+ const tabs=page.getByRole('tablist',{name:'已打开的项目视图',exact:true});
+ expect(await tabs.getByRole('tab',{name:'公共资源',exact:true}).evaluate(tab=>tab.getBoundingClientRect().width)).toBeLessThan(180);
+ const list=page.getByRole('grid',{name:'公共资源列表',exact:true});
+ const rowA=list.getByRole('row').filter({has:page.getByText('行内资源 A',{exact:true})});
+ await rowA.getByRole('gridcell').nth(2).click();
+ const panel=list.locator('.shared-resource-detail-row');
+ await expect(panel).toHaveCount(1);await expect(panel.getByLabel('资源名称',{exact:true})).toHaveValue('行内资源 A');
+ expect(await panel.evaluate(row=>row.previousElementSibling?.textContent)).toContain('行内资源 A');
+ // Typing into a collection cell must preserve both the input node and caret.
+ // Filling a whole value cannot detect a delayed controlled-value replacement.
+ const resourceName=panel.getByLabel('资源名称',{exact:true});
+ const originalInput=await resourceName.elementHandle();
+ await resourceName.focus();await resourceName.evaluate((input:HTMLInputElement)=>input.setSelectionRange(2,2));
+ await page.keyboard.type('XY');
+ await expect(resourceName).toHaveValue('行内XY资源 A');
+ expect(await resourceName.evaluate((input:HTMLInputElement)=>[input.selectionStart,input.selectionEnd])).toEqual([4,4]);
+ expect(await resourceName.evaluate((input,original)=>input===original,originalInput)).toBe(true);
+ await page.keyboard.press('Backspace');await expect(resourceName).toHaveValue('行内X资源 A');
+ expect(await resourceName.evaluate((input:HTMLInputElement)=>input.selectionStart)).toBe(3);
+ await resourceName.evaluate((input:HTMLInputElement)=>input.setSelectionRange(2,3));await page.keyboard.type('替换');
+ await expect(resourceName).toHaveValue('行内替换资源 A');
+ expect(await resourceName.evaluate((input:HTMLInputElement)=>input.selectionStart)).toBe(4);
+ await resourceName.fill('行内资源 A');
+ const host=panel.getByLabel('主机 / IP',{exact:true});
+ await host.focus();await host.evaluate((input:HTMLInputElement)=>input.setSelectionRange(5,5));await page.keyboard.type('12');
+ await expect(host).toHaveValue('local12host');
+ expect(await host.evaluate((input:HTMLInputElement)=>input.selectionStart)).toBe(7);
+ await host.fill('localhost');
+ await panel.getByLabel('TCP 端口',{exact:true}).fill('5927');
+ // Row presses toggle once, including after editing. Collapsing keeps the draft.
+ await rowA.getByRole('gridcell').nth(2).click();await expect(panel).toHaveCount(0);
+ await expect(rowA).toHaveAttribute('data-detail-expanded','false');
+ await rowA.getByRole('gridcell').nth(2).click();await expect(panel.getByLabel('TCP 端口',{exact:true})).toHaveValue('5927');
+ await expect(rowA).toHaveAttribute('data-detail-expanded','true');
+ await rowA.focus();await page.keyboard.press('Enter');await expect(panel).toHaveCount(0);
+ await rowA.focus();await page.keyboard.press('Enter');await expect(panel.getByLabel('TCP 端口',{exact:true})).toHaveValue('5927');
+ await page.getByRole('button',{name:'展开编辑资源 行内资源 B',exact:true}).click();
+ await expect(panel.getByLabel('资源名称',{exact:true})).toHaveValue('行内资源 B');
+ await panel.getByLabel('TCP 端口',{exact:true}).fill('6927');
+ await page.getByRole('button',{name:'展开编辑资源 行内资源 A',exact:true}).click();
+ await expect(panel.getByLabel('TCP 端口',{exact:true})).toHaveValue('5927');
+ await panel.getByRole('button',{name:'查看版本与项目引用',exact:true}).click();
+ await expect(panel.getByRole('heading',{name:'引用此资源的项目',exact:true})).toBeVisible();
+ await panel.getByRole('button',{name:'编辑资源',exact:true}).click();
+ await expect(panel.getByLabel('TCP 端口',{exact:true})).toHaveValue('5927');
+ await panel.getByRole('button',{name:'保存为 v2',exact:true}).click();
+ await expect(panel.getByRole('heading',{name:'行内资源 A · v2',exact:true})).toBeVisible();
+ expect((await rpc(page,'sharedResourceGet',{resourceId:a.id})).data.tcpPort).toBe(5927);
+ await page.getByRole('button',{name:'收起资源 行内资源 A',exact:true}).click();
+ await expect(panel).toHaveCount(0);
+ await page.getByRole('button',{name:'展开编辑资源 行内资源 B',exact:true}).click();
+ await expect(panel.getByLabel('TCP 端口',{exact:true})).toHaveValue('6927');
+ await panel.getByRole('button',{name:'取消编辑',exact:true}).click();
+ await panel.getByRole('button',{name:'编辑资源',exact:true}).click();
+ await expect(panel.getByLabel('TCP 端口',{exact:true})).toHaveValue('4927');
  await expectFit(page);
 });

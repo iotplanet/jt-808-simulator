@@ -1,0 +1,24 @@
+.scenario-field { min-width:0; display:flex; flex-direction:column; align-items:stretch; gap:6px; }
+.scenario-field>.wb-select { gap:8px; }
+.scenario-field [data-slot=description] { line-height:1.6; white-space:normal; }
+.scenario-reference { font-size:11px; color:var(--muted); overflow-wrap:anywhere; }
+.scenario-warning { margin:0; color:var(--wb-warning); font-size:12px; line-height:1.6; }
+.scenario-resource-link { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+.scenario-resource-link>span { color:var(--muted); font-size:12px; line-height:1.6; }
+.scenario-resource-link>.wb-button { align-self:flex-start; }
+.scenario-picker-popover { width:480px; max-width:calc(100vw - 24px); }
+.scenario-picker-popover [data-slot=list-box] { max-height:min(520px,65vh); overflow:auto; }
+.scenario-option { display:flex; flex:1; flex-direction:column; gap:4px; min-width:0; }
+.scenario-option-meta { color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+.scenario-guide { display:grid; gap:16px; margin-bottom:24px; }
+.scenario-guide>section { padding-bottom:16px; border-bottom:1px solid var(--border); }
+.scenario-guide>section>strong { font-weight:500; }
+.scenario-guide-versions { margin-inline-start:12px; color:var(--muted); font-size:12px; }
+.scenario-guide p { margin:8px 0; color:var(--muted); font-size:12px; line-height:1.6; }
+.scenario-guide code { color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+.project-scenario-picker { min-width:0; }
+.scenario-resource-link>.shared-resource-picker { margin:0; }
+.scenario-option-version { margin-inline-start:8px; font-size:12px; color:var(--accent); }
+.scenario-library-footer { padding:8px 4px 4px; border-top:1px solid var(--separator); }
+.scenario-library-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.scenario-picker-popover:has(.scenario-library-footer) [data-slot=list-box] { max-height:min(440px,50vh); }

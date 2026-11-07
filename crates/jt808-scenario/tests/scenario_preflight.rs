@@ -52,6 +52,28 @@ fn forward_duplicate_and_out_of_scope_references_are_rejected() {
 }
 
 #[test]
+fn aliases_may_repeat_but_requests_still_reference_unique_step_ids() {
+    let steps = json!([
+        {"id":"loop","alias":"重复中文别名","type":"loop","count":2,"steps":[
+            {"id":"heartbeat","alias":"重复中文别名","type":"send","message":{"type":"heartbeat"}},
+            {"id":"response","alias":"重复中文别名","type":"wait","request":"heartbeat","timeout":"1s"}
+        ]}
+    ]);
+    for version in [
+        ProtocolVersion::V2011,
+        ProtocolVersion::V2013,
+        ProtocolVersion::V2019,
+    ] {
+        let source = scene(steps.clone());
+        let prepared = prepare_scenario(&source, version, BTreeMap::new()).unwrap();
+        assert_eq!(prepared.source(), &source);
+    }
+    let mut invalid = steps;
+    invalid[0]["steps"][1]["request"] = json!("重复中文别名");
+    assert!(prepare(invalid).is_err());
+}
+
+#[test]
 fn bindings_check_shape_names_pointer_syntax_and_known_values() {
     let message = json!({"type":"authentication","data":{"authenticationCode":""}});
     for bindings in [

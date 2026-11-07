@@ -1,4 +1,4 @@
-import type {AnomalyBody,AnomalyPage,Capabilities,CodecInspection,CodecMessage,Edition,HostKind,Json,MetricHistory,PacketBody,PacketPage,PacketQuery,Profile,ProjectConfig,ProjectDetails,ProjectDocument,ProjectIntentState,ProjectRunMonitor,ProjectRunSummary,ProjectSummary,ResourceDocument,RetentionStatus,RunGroupSummary,ScenarioPage,SessionSummary,TimelineEntry,UserSummary} from './contracts.ts';
+import type {AnomalyBody,AnomalyPage,Capabilities,CodecInspection,CodecMessage,Edition,HostKind,Json,MetricHistory,PacketBody,PacketPage,PacketQuery,Profile,ProjectConfig,ProjectDetails,ProjectDocument,ProjectIntentState,ProjectRunMonitor,ProjectRunSummary,ProjectSummary,ResourceDocument,RetentionStatus,RunGroupSummary,ScenarioPage,SessionSummary,TimelineEntry,UserSummary,SharedResourceData,SharedResourceKind,SharedResourceDetails,SharedResourcePage,SharedResourceUsagePage,SharedResourceUpdatePreview,ResourceTarget} from './contracts.ts';
 export interface ProjectSelection {projectId:string;revision:number}
 export interface StartProjects {controlEpoch:string;requestId:string;projects:ProjectSelection[]}
 export interface StopProjects {controlEpoch:string;requestId:string;projectIds:string[]}
@@ -8,6 +8,15 @@ export interface AccountContext {generation:string;session:SessionSummary;notice
 export interface Initialization {registrationOpen:boolean;legacy:'empty'|'claimRequired'|'inProgress'|'complete'}
 export interface ProjectRunHistoryPage {entries:ProjectRunSummary[];total:number;offset:number;limit:number}
 export interface ProjectOperations {
+  sharedResourceList:{input:{kind?:SharedResourceKind;offset:number;limit:number};output:SharedResourcePage};
+  sharedResourceGet:{input:{resourceId:string;revision?:number};output:SharedResourceDetails};
+  sharedResourceCreate:{input:{name:string;description:string;data:SharedResourceData};output:SharedResourceDetails};
+  sharedResourceSave:{input:{resourceId:string;expectedRevision:number;name:string;description:string;data:SharedResourceData};output:SharedResourceDetails};
+  sharedResourceDelete:{input:{resourceId:string;expectedRevision:number};output:null};
+  sharedResourceUsage:{input:{resourceId:string;offset:number;limit:number};output:SharedResourceUsagePage};
+  sharedResourceApply:{input:{resourceId:string;revision:number;target:ResourceTarget;inherited?:boolean;config:ProjectConfig};output:ProjectConfig};
+  sharedResourceUpdatesPreview:{input:{resourceId:string;revision:number;projects:ProjectSelection[]};output:SharedResourceUpdatePreview};
+  sharedResourceUpdatesApply:{input:{resourceId:string;revision:number;projects:ProjectSelection[]};output:ProjectDetails[]};
   capabilities:{input:{};output:Capabilities};snapshot:{input:{};output:UserWorkspaceSnapshot};
   codecEncode:{input:{message:CodecMessage};output:CodecInspection};codecDecode:{input:{hex:string;version?:Edition};output:CodecInspection};
   compare:{input:{projectId:string;request:Json};output:Json};

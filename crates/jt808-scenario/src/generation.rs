@@ -314,6 +314,7 @@ pub fn builtin_scenario(
     .next_message()?;
     let mut steps = vec![Step {
         id: "connect".into(),
+        alias: String::new(),
         action: StepAction::Connect,
     }];
     let code = terminal.authentication_code.clone().unwrap_or_default();
@@ -321,6 +322,7 @@ pub fn builtin_scenario(
         steps.extend([
             Step {
                 id: "register".into(),
+                alias: String::new(),
                 action: StepAction::Send {
                     message: json!(MessageBody::Registration(terminal.registration.clone())),
                     bindings: BTreeMap::new(),
@@ -328,6 +330,7 @@ pub fn builtin_scenario(
             },
             Step {
                 id: "registration-response".into(),
+                alias: String::new(),
                 action: StepAction::Wait {
                     request: "register".into(),
                     timeout: options.response_timeout.clone(),
@@ -335,6 +338,7 @@ pub fn builtin_scenario(
             },
             Step {
                 id: "authentication-code".into(),
+                alias: String::new(),
                 action: StepAction::Extract {
                     request: "register".into(),
                     path: "/body/data/authenticationCode".into(),
@@ -346,6 +350,7 @@ pub fn builtin_scenario(
     steps.extend([
         Step {
             id: "authenticate".into(),
+            alias: String::new(),
             action: StepAction::Send {
                 message: json!(MessageBody::Authentication(
                     jt808_protocol::Authentication {
@@ -366,6 +371,7 @@ pub fn builtin_scenario(
         },
         Step {
             id: "authentication-response".into(),
+            alias: String::new(),
             action: StepAction::Wait {
                 request: "authenticate".into(),
                 timeout: options.response_timeout.clone(),
@@ -377,6 +383,7 @@ pub fn builtin_scenario(
             vec![
                 Step {
                     id: "heartbeat".into(),
+                    alias: String::new(),
                     action: StepAction::Send {
                         message: json!(MessageBody::Heartbeat),
                         bindings: BTreeMap::new(),
@@ -384,6 +391,7 @@ pub fn builtin_scenario(
                 },
                 Step {
                     id: "heartbeat-response".into(),
+                    alias: String::new(),
                     action: StepAction::Wait {
                         request: "heartbeat".into(),
                         timeout: options.response_timeout.clone(),
@@ -397,6 +405,7 @@ pub fn builtin_scenario(
             vec![
                 Step {
                     id: "generate-position".into(),
+                    alias: String::new(),
                     action: StepAction::GenerateLocation {
                         variable: "scenario.position".into(),
                         config: position,
@@ -404,6 +413,7 @@ pub fn builtin_scenario(
                 },
                 Step {
                     id: "position".into(),
+                    alias: String::new(),
                     action: StepAction::Send {
                         message: json!(preview),
                         bindings: BTreeMap::from([("/data".into(), "scenario.position".into())]),
@@ -411,6 +421,7 @@ pub fn builtin_scenario(
                 },
                 Step {
                     id: "position-response".into(),
+                    alias: String::new(),
                     action: StepAction::Wait {
                         request: "position".into(),
                         timeout: options.response_timeout.clone(),
@@ -429,6 +440,7 @@ pub fn builtin_scenario(
 fn periodic(id: &str, interval: DurationValue, steps: Vec<Step>) -> Step {
     Step {
         id: id.into(),
+        alias: String::new(),
         action: StepAction::Periodic {
             interval,
             steps,

@@ -1,6 +1,6 @@
 # 需求到验证证据
 
-本页逐条对应七组 spec 的 Requirement。相同目录下的后续短文件名延续前一个完整路径；测试源码和确定性夹具保存在仓库；原始报告、截图及数据库属于忽略的测试产物，引用路径不保证在检出后存在。历史执行结果和验证边界见 [verification.md](verification.md)。
+本页记录基础变更七组 spec 的历史验证映射，以及 2026-11-04 账号与项目版本的验证结果。表中状态对应记录时的实现，不代表后续修改已经重新验证。相同目录下的后续短文件名延续前一个完整路径；测试源码和确定性夹具保存在仓库，原始报告、截图及数据库属于被忽略的测试产物，需运行测试生成。验证方法和适用边界见 [verification.md](verification.md)。
 
 ## jt808-protocol
 
@@ -86,7 +86,7 @@
 | Requirement | 证据 | 状态 |
 | --- | --- | --- |
 | 独立部署与服务器执行 | artifacts/https/summary.json；artifacts/cross-entry/web-report.json；docs/web.md | Linux/HTTPS 与服务器执行已验；其他物理电脑待执行 |
-| 共享密码与工作区 | apps/web-server/tests/service.rs；artifacts/https/summary.json | 已验证 |
+| 共享密码与工作区 | apps/web-server/tests/service.rs；artifacts/https/summary.json | 历史版本已验证；现由账号与项目隔离替代 |
 | 由服务器持有的任务生命周期 | apps/web-server/tests/service.rs；tests/live/workbench.spec.ts | 已验证 |
 | 幂等任务控制 | crates/jt808-host/tests/registry.rs；packages/workbench/tests/task-intent.test.mjs；tests/live/workbench.spec.ts；artifacts/web-http/summary.json | 已验证，含局域网 HTTP 无 randomUUID 的启动/重试 |
 | 活动任务之间的号码冲突检查 | crates/jt808-host/tests/registry.rs | 已验证，含混合任务逐组目标预留、冲突整体拒绝及释放 |
@@ -96,18 +96,18 @@
 | 有界服务资源与浏览器观测隔离 | crates/jt808-host/tests/registry.rs；tests/live/workbench.spec.ts；artifacts/load/summary.json | 已验证 |
 | 可选参考能力在服务器执行 | apps/web-server/tests/service.rs；crates/jt808-host/tests/reference.rs | 已验证 |
 
-最终任务 11.6 仍未勾选：10.12 的其他物理电脑验收尚无证据，尚无跨物理电脑的独立验收记录。不得把本页已建立映射当成全部交付完成。
+基础变更中的 10.12（跨物理电脑访问）和 11.6（最终交付核查）仍待完成。本页的需求映射不表示全部验收条件已满足。
 
 ## 账号与项目版本（2026-11-04）
 
-上方为对应旧版的历史结果。当前账号/项目实现的执行记录见 [项目工作台验收](validation/project-workbench.md)，不改写之前尚未完成的其他物理电脑验收。
+本节记录 2026-11-04 的账号与项目版本验证。后续回归入口及带日期的执行记录见 [项目工作台验证](validation/project-workbench.md)；跨物理电脑访问仍单独跟踪。
 
-| 能力 | 当前证据 | 状态 |
+| 能力 | 验证依据 | 状态 |
 | --- | --- | --- |
 | 账号、项目归属、会话代次及订阅隔离 | host accounts/project/native/events 测试；Web service；13 项项目浏览器用例；原生双账号切换 | 已验证 |
-| 真实项目树、修订/草稿、独立/成组控制 | tests/projects/workbench.spec.ts；原生 A/B 两个百终端项目；落盘运行/意图证据 | 已验证 |
+| 项目树、修订/草稿、独立/成组控制 | tests/projects/workbench.spec.ts；Desktop 双项目百终端并行测试；持久化运行及意图记录 | 已验证 |
 | 按项目/运行/终端查看收发与历史 | project-monitor；延迟选择/暂停/同号项目测试；万段历史 20 行分页；原生 Hex/解析截图 | 已验证 |
 | 公共文件及原生文件能力 | 项目实际下载重导、CLI dry-run；原生 Open/Save 导出项目及百终端报告 | 已验证 |
 | 崩溃、幂等、停止、迁移/备份恢复 | process_crash_tests；host/Web 独立进程测试；maintenance-drill.py | 已验证 |
 | 持续运行工具和计划故障 | project-soak.py / project-soak-browser.mjs；实时时钟短跑及复查工具 | 短跑检查点已执行，72 小时最终复核待完成 |
-| 至少 72 小时资源曲线与最终需求核查 | 独立长跑的 samples/events/报告，真实满时长后复查 | 未完成，不能用短跑代替 |
+| 至少 72 小时资源曲线与最终需求核查 | 独立长跑的 samples/events/报告，达到规定时长后复查 | 待完成实时时钟长跑及最终核查 |

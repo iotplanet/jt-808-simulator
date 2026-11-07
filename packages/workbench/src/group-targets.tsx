@@ -1,13 +1,10 @@
 import {useEffect,useState} from "react";
+import {builtinScenarios} from "./scenario-catalog";
 import {Button} from "@heroui/react/button";
 import {ChevronDown,Trash2} from "lucide-react";
 import type {Edition,GroupConfig,ServerAddress} from "./contracts";
 
-export const scenarioOptions = [
-  ["builtin:register-location","注册、鉴权与位置上报"],
-  ["builtin:batch-location-normal","批量位置上报（2013 / 2019）"],
-  ["builtin:batch-location-blind","盲区位置补报（2013 / 2019）"],
-] as const;
+export const scenarioOptions=builtinScenarios.map(scene=>[scene.reference,scene.title+(scene.versions?.length===2?'（2013 / 2019）':'')] as const);
 export function scenarioName(value:string) {return scenarioOptions.find(([key])=>key===value)?.[1]??value;}
 export function effectiveTarget(group:GroupConfig,server:ServerAddress):ServerAddress {
   return {transport:group.server?.transport??server.transport,host:group.server?.host??server.host,port:group.server?.port??server.port};

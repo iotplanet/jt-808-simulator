@@ -263,6 +263,7 @@ async fn reconnect_resumes_only_declared_periods_and_never_replays_root_business
         index,
         Step {
             id: "once".into(),
+            alias: String::new(),
             action: StepAction::Send {
                 message: json!(MessageBody::TerminalAck(CommonAck {
                     reply_serial_number: 1,

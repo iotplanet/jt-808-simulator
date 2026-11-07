@@ -57,6 +57,54 @@ pub struct ProjectHost {
     deny_unknown_fields
 )]
 pub enum ProjectCall {
+    SharedResourceList {
+        kind: Option<SharedResourceKind>,
+        offset: u32,
+        limit: u32,
+    },
+    SharedResourceGet {
+        resource_id: String,
+        revision: Option<u32>,
+    },
+    SharedResourceCreate {
+        name: String,
+        description: String,
+        data: SharedResourceData,
+    },
+    SharedResourceSave {
+        resource_id: String,
+        expected_revision: u32,
+        name: String,
+        description: String,
+        data: SharedResourceData,
+    },
+    SharedResourceDelete {
+        resource_id: String,
+        expected_revision: u32,
+    },
+    SharedResourceUsage {
+        resource_id: String,
+        offset: u32,
+        limit: u32,
+    },
+    SharedResourceApply {
+        resource_id: String,
+        revision: u32,
+        target: ResourceTarget,
+        #[serde(default)]
+        inherited: bool,
+        config: ProjectConfig,
+    },
+    SharedResourceUpdatesPreview {
+        resource_id: String,
+        revision: u32,
+        projects: Vec<ProjectSelection>,
+    },
+    SharedResourceUpdatesApply {
+        resource_id: String,
+        revision: u32,
+        projects: Vec<ProjectSelection>,
+    },
     Capabilities {},
     Snapshot {},
     CodecEncode {
@@ -293,6 +341,10 @@ impl ProjectHost {
         let modifies = matches!(
             &request,
             ProjectCall::ProjectCreate { .. }
+                | ProjectCall::SharedResourceCreate { .. }
+                | ProjectCall::SharedResourceSave { .. }
+                | ProjectCall::SharedResourceDelete { .. }
+                | ProjectCall::SharedResourceUpdatesApply { .. }
                 | ProjectCall::ProjectSave { .. }
                 | ProjectCall::ProjectCopy { .. }
                 | ProjectCall::ProjectDelete { .. }
@@ -303,6 +355,99 @@ impl ProjectHost {
                 | ProjectCall::LegacyClaim { .. }
         );
         let result = match request {
+            ProjectCall::SharedResourceList {
+                kind,
+                offset,
+                limit,
+            } => value(
+                self.projects
+                    .shared_resource_list(user, kind, offset, limit)
+                    .await?,
+            ),
+            ProjectCall::SharedResourceGet {
+                resource_id,
+                revision,
+            } => value(
+                self.projects
+                    .shared_resource_get(user, resource_id, revision)
+                    .await?,
+            ),
+            ProjectCall::SharedResourceCreate {
+                name,
+                description,
+                data,
+            } => value(
+                self.projects
+                    .shared_resource_create(user, name, description, data)
+                    .await?,
+            ),
+            ProjectCall::SharedResourceSave {
+                resource_id,
+                expected_revision,
+                name,
+                description,
+                data,
+            } => value(
+                self.projects
+                    .shared_resource_save(
+                        user,
+                        resource_id,
+                        expected_revision,
+                        name,
+                        description,
+                        data,
+                    )
+                    .await?,
+            ),
+            ProjectCall::SharedResourceDelete {
+                resource_id,
+                expected_revision,
+            } => {
+                self.projects
+                    .shared_resource_delete(user, resource_id, expected_revision)
+                    .await?;
+                Ok(Value::Null)
+            }
+            ProjectCall::SharedResourceUsage {
+                resource_id,
+                offset,
+                limit,
+            } => value(
+                self.projects
+                    .shared_resource_usage(user, resource_id, offset, limit)
+                    .await?,
+            ),
+            ProjectCall::SharedResourceApply {
+                resource_id,
+                revision,
+                target,
+                inherited,
+                config,
+            } => value(
+                self.projects
+                    .shared_resource_apply(user, resource_id, revision, target, inherited, config)
+                    .await?,
+            ),
+            ProjectCall::SharedResourceUpdatesPreview {
+                resource_id,
+                revision,
+                projects,
+            } => value(
+                self.projects
+                    .shared_resource_updates(user, resource_id, revision, projects, false)
+                    .await?
+                    .0,
+            ),
+            ProjectCall::SharedResourceUpdatesApply {
+                resource_id,
+                revision,
+                projects,
+            } => value(
+                self.projects
+                    .shared_resource_updates(user, resource_id, revision, projects, true)
+                    .await?
+                    .1,
+            ),
             ProjectCall::Snapshot {} => value(self.snapshot(user).await?),
             ProjectCall::Capabilities {} => {
                 stateless_call(HostCall::Capabilities {}, &self.capabilities).await

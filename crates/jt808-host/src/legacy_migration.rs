@@ -560,6 +560,7 @@ fn from_profile(profile: Profile, resources: BTreeMap<String, String>) -> Projec
     ProjectConfig {
         profile,
         resources,
+        resource_bindings: Vec::new(),
         execution: ProjectExecutionPolicy {
             duration: RunDurationPolicy::Finite { duration },
             reconnect: ReconnectPolicy::Finite { attempts },

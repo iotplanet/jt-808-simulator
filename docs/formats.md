@@ -24,6 +24,8 @@ Web 在服务器工作区内保存配置和场景，按资源位置解析相同�
 
 [连接场景骨架](../examples/scenarios/connection-smoke.json) 使用稳定 `id` 和 `type`，支持 connect、send、rawSend、wait、waitState、extract、assert、delay、loop、periodic、disconnect。等待通过请求步骤引用关联；循环中的步骤实例及变量由终端隔离。periodic 提供 interval、onFailure 和 resumeAfterReconnect。未知步骤和字段在解析或预检时失败，不执行 Shell 或 JavaScript。
 
+所有步骤都支持可选字符串 `alias`，作为可用中文的显示别名；留空或省略时显示默认步骤名。别名可以重复，复制、移动、保存及导出时保留。执行器和请求引用仍使用稳定且唯一的 `id`，别名不影响执行逻辑。旧场景无需添加此字段。
+
 `prepare_scenario` 在联网前检查全局唯一的步骤 ID、消息字段和版本适用性、先前请求引用、变量作用域、JSON Pointer、正数等待/周期，以及嵌套深度和步骤数量上限。循环和周期块继承父级变量与请求可见性，子级的提取结果不泄漏到父级或其他实例。
 
 `send.message` 是协议 `MessageBody` 的字面 JSON，动态字段用 `bindings` 显式映射 JSON Pointer 到变量名，例如：
@@ -73,3 +75,9 @@ jt808 load --profile jt808-profile.json --continuous --output report.json
 ```
 
 有限项目将项目有限时长与有限重连次数写入 profile；持续项目明确返回 `--continuous`。profile v1 不能表达宿主重启、恢复入口、项目故障策略、观测保留和账号归属，这些策略在兼容结果中列为缺失。CLI 的 `--continuous` 同时选择持续重连，因此“有限时长 + 持续重连”及“持续时长 + 有限重连”无法通过现有旧文件完全表达，导出会明确提示差异。
+
+## 公共资源与固定引用
+
+工作区 SQLite v7 保存账号内公共服务器及场景库。项目配置可以附带可省略的 `resourceBindings`，每项包含 `target`（`commonServer`、`groupServer` + `index`、`scenario` + `path`）、`resourceId`、`revision`、`name` 及可选 `inherited`。缺少此字段的旧项目按空引用处理。具体端点仍在 profile 中，场景原文仍在 resources 中；运行和恢复不查询公共资源最新版本。
+
+`resourceBindings` 是执行端的来源元数据，普通项目保存会核验它与固定版本内容一致。项目导入/导出会清除此字段并给出提示，保留完整实际端点与场景，避免把本地资源 ID 误关联到其他账号或宿主。CLI profile 不包含此字段，仍使用现有通用格式。详情及操作流程见 [公共资源](shared-resources.md)。

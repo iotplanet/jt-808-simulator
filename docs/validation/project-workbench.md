@@ -39,7 +39,7 @@ pnpm exec playwright test -c playwright.projects.config.ts
 
 故障子进程 helper 在普通测试发现中标为 ignored，由父测试显式启动。手动密码哈希性能校准同样不属于日常功能回归。
 
-## 最近一次执行记录
+## 历史执行记录（2026-11-05）
 
 2026-11-05，macOS arm64、Rust debug 构建：
 
@@ -47,7 +47,7 @@ pnpm exec playwright test -c playwright.projects.config.ts
 - 宿主契约 4 项、独立进程恢复 1 项、Web service 5 项通过。
 - 共享前端 27 项单测和 `pnpm check` 通过。
 - Web 生产构建、Desktop debug app 构建及 ad hoc 签名校验通过。
-- 浏览器配置发现 25 项用例，但本次未启动浏览器；此记录不声称最新界面的交互、布局或点击延迟已经验收。
+- 浏览器配置发现 25 项用例，仅完成用例发现；该次验证未覆盖浏览器交互、布局或点击延迟。
 
 此前项目版本已执行浏览器及原生文件导入/导出、多账号隔离、双项目并行、最小化运行与最终报告核对。原始截图、运行身份和进程细节属于独立验收产物；这些历史结果不代替后续 UI 修改的回归。
 

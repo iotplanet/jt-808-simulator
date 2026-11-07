@@ -1,6 +1,6 @@
 # 终端生命周期与交互
 
-`jt808-client` 是独立的 Rust 客户端库，直接使用 TCP/UDP 及 `jt808-protocol`。它不访问参考 HTTP/SSE，不要求 Java 或 Web 服务。CLI、场景运行器和 GUI 宿主通过同一个库执行终端操作；当前入口界面仍在后续任务中实现。
+`jt808-client` 是独立的 Rust 客户端库，直接使用 TCP/UDP 及 `jt808-protocol`。它不访问参考 HTTP/SSE，不要求 Java 或 Web 服务。CLI、场景运行器、Desktop 和 Web 宿主通过同一个库执行终端操作。
 
 ## 启动和状态
 
@@ -52,7 +52,7 @@ UDP 的 endpointReady 只表示独立本地 socket 已创建，不表示服务�
 
 ## 可复现验证
 
-以下测试只启动本项目的回环临时端口，不启动或修改 xtream-codec：
+以下测试使用本项目的回环临时端口，独立于外部参考服务执行：
 
 ```sh
 cargo test -p jt808-client --locked --offline

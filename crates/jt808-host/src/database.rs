@@ -12,7 +12,7 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot};
 
-pub(crate) const SCHEMA_VERSION: u32 = 6;
+pub(crate) const SCHEMA_VERSION: u32 = 7;
 
 #[derive(Debug, Clone)]
 pub struct DatabaseOptions {
@@ -357,6 +357,11 @@ fn migrate(connection: &Connection, version: u32) -> Result<()> {
         if version < 6 {
             transaction
                 .execute_batch(include_str!("schema_v6.sql"))
+                .map_err(io_error)?;
+        }
+        if version < 7 {
+            transaction
+                .execute_batch(include_str!("schema_v7.sql"))
                 .map_err(io_error)?;
         }
         transaction

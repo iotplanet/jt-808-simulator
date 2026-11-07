@@ -1,0 +1,30 @@
+.scenario-template-form { padding:16px 0; margin-bottom:20px; border-bottom:1px solid var(--wb-border); }
+.scenario-template-form h3 { display:flex; align-items:center; gap:8px; }
+.scenario-template-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:16px 20px; margin:16px 0; }
+.scenario-template-field { min-width:0; }
+.scenario-template-field>.hint { margin:5px 0 0; }
+.scenario-template-summary { line-height:1.8; margin:12px 0; }
+.scenario-template-summary>span { color:var(--wb-muted); }
+.scenario-authoring-issues { margin:12px 0; padding-left:20px; color:var(--wb-warning); line-height:1.8; }
+.scenario-resource-intro { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px 16px; margin:0 0 16px; }
+.scenario-resource-intro>p { margin:0; }
+.scenario-text-diagnostics { margin:12px 0 20px; font-size:12px; }
+.scenario-diagnostic-heading { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.scenario-diagnostic-heading>strong { font-weight:500; }
+.scenario-text-diagnostics>ul { display:grid; gap:8px; padding:0; margin:12px 0; list-style:none; }
+.scenario-text-diagnostics li { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; line-height:1.8; }
+.scenario-text-diagnostics code { overflow-wrap:anywhere; }
+.scenario-authoring-guide { line-height:1.8; }
+.scenario-authoring-flow { display:flex; flex-wrap:wrap; gap:8px 32px; padding-left:24px; margin:20px 0 28px; color:var(--wb-muted); }
+.scenario-guide-columns { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); align-items:start; gap:24px; margin:16px 0 24px; }
+.scenario-guide-columns>* { min-width:0; }
+.scenario-guide-facts { display:grid; grid-template-columns:minmax(90px,auto) minmax(0,1fr); gap:16px; margin:12px 0; }
+.scenario-guide-facts dt { color:var(--wb-muted); }
+.scenario-guide-facts dd { margin:0; overflow-wrap:anywhere; }
+.scenario-guide-facts code { overflow-wrap:anywhere; }
+.scenario-guide-section { margin:24px 0; padding-top:24px; border-top:1px solid var(--wb-border); }
+.scenario-guide-section>h3 { margin:0 0 16px; }
+.scenario-guide-type { max-width:340px; }
+.scenario-guide-notes { padding-left:20px; display:grid; gap:10px; }
+.project-resources .scenario-authoring-guide .code-editor,.project-resources .scenario-template-form .code-editor { min-height:0; }
+.scenario-guide-columns td { white-space:normal; }

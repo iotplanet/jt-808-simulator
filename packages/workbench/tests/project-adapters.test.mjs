@@ -58,3 +58,29 @@ test('Web and native project transports agree on project operations, ownership e
  }
  assert.deepEqual(seen[0],seen[2]);assert.deepEqual(seen[1],seen[3]);
 });
+
+test('shared resource operations retain fixed source and project revisions through Web and Desktop transports',async()=>{
+ const {initialProject}=await import('../src/project-state.ts');
+ const operations=[
+  ['sharedResourceList',{kind:'server',offset:20,limit:20}],
+  ['sharedResourceGet',{resourceId:'server-a',revision:2}],
+  ['sharedResourceCreate',{name:'共享场景',description:'原文',data:{kind:'scenario',content:'{"formatVersion":1,"name":"exact","variables":{"seed":18446744073709551615},"steps":[]}'}}],
+  ['sharedResourceSave',{resourceId:'server-a',expectedRevision:2,name:'环境',description:'TCP/UDP',data:{kind:'server',host:'localhost',tcpPort:3927,udpPort:3721}}],
+  ['sharedResourceDelete',{resourceId:'server-a',expectedRevision:3}],
+  ['sharedResourceUsage',{resourceId:'server-a',offset:0,limit:20}],
+  ['sharedResourceApply',{resourceId:'server-a',revision:2,target:{type:'groupServer',index:1},inherited:true,config:initialProject}],
+  ['sharedResourceUpdatesPreview',{resourceId:'server-a',revision:3,projects:[{projectId:'project-a',revision:5},{projectId:'project-b',revision:8}]}],
+  ['sharedResourceUpdatesApply',{resourceId:'server-a',revision:3,projects:[{projectId:'project-a',revision:5},{projectId:'project-b',revision:8}]}],
+ ];
+ const payloads=[];
+ for(const native of [false,true]){
+  const seen=[];const result=async(operation,input)=>{seen.push({operation,input:structuredClone(input)});return {echo:operation};};
+  const transport=native?nativeProjectTransport({invoke:async(command,args)=>command==='account_call'?{generation:'native-context',session:user('alice')}:result(args.request.operation,args.request.input),listen:async()=>()=>{},openFile:async()=>null,saveFile:async()=>{}}):{kind:'web',endpoint:'web',account:async()=>({generation:'web-context',session:user('alice')}),request:(_g,op,input)=>result(op,input),events:()=>()=>{},openFile:async()=>null,saveFile:async()=>{}};
+  const connection=createProjectConnection(transport);const context=await connection.login('alice','test-password');const adapter=connection.bind(context);
+  for(const [op,input]of operations)assert.deepEqual(await adapter.call(op,input),{echo:op});
+  payloads.push(seen);
+ }
+ assert.deepEqual(payloads[0],payloads[1]);assert.deepEqual(payloads[0],operations.map(([operation,input])=>({operation,input})));
+ assert.match(payloads[1][2].input.data.content,/18446744073709551615/);
+ assert.deepEqual(payloads[1].at(-1).input.projects,[{projectId:'project-a',revision:5},{projectId:'project-b',revision:8}]);
+});

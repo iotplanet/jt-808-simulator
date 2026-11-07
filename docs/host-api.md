@@ -32,7 +32,7 @@ HTTP POST `/api/v1/rpc` 的 JSON 是 `{operation,input}`。Desktop `host_call` �
 | 协议工具 | capabilities / codecEncode / codecDecode |
 | 旧数据认领 | legacyClaim / legacyReceipt / legacyResource / legacyTask / legacyReport / legacyRetry |
 
-列表显式携带 offset/limit；上限由服务校验。projectSave 携带 expectedRevision。projectsStart 携带 `{controlEpoch,requestId,projects:[{projectId,revision}]}`；projectsStop 携带 `{controlEpoch,requestId,projectIds}`。从 projectRetention 取得当前 controlEpoch。结果未知必须原样重试，不得悄悄改成当前代次/修订；历史幂等结果过期后旧代次拒绝产生新运行。
+列表显式携带 offset/limit；上限由服务校验。projectSave 携带 expectedRevision。projectsStart 携带 `{controlEpoch,requestId,projects:[{projectId,revision}]}`；projectsStop 携带 `{controlEpoch,requestId,projectIds}`。从 projectRetention 取得当前 controlEpoch。结果未知必须原样重试，不得自动替换为当前代次/修订；历史幂等结果过期后旧代次拒绝产生新运行。
 
 compare 必须提交 `{projectId,request:<公共 ComparisonRequest>}`，使用该项目的参考配置。没有全局 referenceConfigure、start/stop 或全局资源写入口。所有 ID 查询都带归属，外用户 ID 与不存在 ID 均返回同一 NotFound / HTTP 404。
 

@@ -7,6 +7,7 @@ import {JsonView} from './components';
 import {formatDateTime} from './display-time';
 import {ProjectToolTabs} from './project-tool-tabs';
 import {record,statusPresentation,type StatusTone} from './monitor-presenters';
+import {ExpandableTableRow} from './expandable-table-row';
 
 export type DataViewMode='visual'|'json';
 const views=[['visual','可视化'],['json','原始 JSON']] as const;
@@ -26,11 +27,12 @@ export function StatusChip({value,presentation}:{value?:unknown;presentation?:[s
  const [label,color]=presentation??statusPresentation(value);
  return <Chip size="sm" variant="soft" color={color}>{label}</Chip>;
 }
-export function ToolTable({label,columns,rows}:{label:string;columns:readonly string[];rows:{key:string;cells:ReactNode[];detail?:ReactNode}[]}){
- return <div className="table-scroll monitor-data-table"><Table variant="primary" className="wb-table"><Table.ScrollContainer><Table.Content aria-label={label}>
+export function ToolTable({label,columns,rows}:{label:string;columns:readonly string[];rows:{key:string;cells:ReactNode[];detail?:ReactNode;onToggle?:()=>void}[]}){
+ return <div className="table-scroll monitor-data-table"><Table variant="primary" className="wb-table"><Table.ScrollContainer><Table.Content aria-label={label} selectionMode="none">
   <Table.Header>{columns.map((column,i)=><Table.Column key={i} id={`column-${i}`} isRowHeader={i===0}>{column}</Table.Column>)}</Table.Header>
   <Table.Body>{rows.flatMap(row=>{
-   const summary=<Table.Row key={row.key}>{row.cells.map((cell,i)=><Table.Cell key={i}>{cell}</Table.Cell>)}</Table.Row>;
+   const cells=row.cells.map((cell,i)=><Table.Cell key={i}>{cell}</Table.Cell>);
+   const summary=row.onToggle?<ExpandableTableRow key={row.key} textValue={`${label} ${row.key}`} expanded={Boolean(row.detail)} onToggle={row.onToggle}>{cells}</ExpandableTableRow>:<Table.Row key={row.key}>{cells}</Table.Row>;
    return row.detail?[summary,<Table.Row key={`detail:${row.key}`} className="monitor-data-detail-row" textValue="展开的详情" isDisabled disabledBehavior="selection"><Table.Cell colSpan={columns.length}>{row.detail}</Table.Cell></Table.Row>]:[summary];
   })}</Table.Body>
  </Table.Content></Table.ScrollContainer></Table></div>;

@@ -2,7 +2,7 @@
 
 独立的 Rust JT/T 808 客户端模拟器，支持 2011、2013、2019，提供 CLI、Tauri Desktop 与可部署 Web。三入口共用协议、终端、场景和公共 JSON；通用功能无需 Java 或 xtream-codec，可选适配器默认关闭。
 
-已实现注册鉴权、通用应答、心跳、注销、位置/查询/批量位置 0x0704、参数设置查询、属性查询、文本下发、未知数据保留和分包重组。2011/2013 的相同头部不强行自动区分。范围见 [消息矩阵](docs/messages.md)。
+已实现注册鉴权、通用应答、心跳、注销、位置/查询/批量位置 0x0704、参数设置查询、属性查询、文本下发、未知数据保留和分包重组。2011/2013 使用相同的报文头格式，具体版本由显式配置确定。范围见 [消息矩阵](docs/messages.md)。
 
 CLI 支持离线编解码、独立 fixture、双向对照、场景和多版本号段压测，同一任务可混合 TCP/UDP 并为各组指定目标。Desktop/Web 共用 React + HeroUI v3 IDE 工作台，以账号和项目管理修订、场景、终端及运行；支持深色、浅色和系统主题、多标签、分组行内编辑、精确 JSON/Hex 编辑器及按需历史查询。
 
@@ -62,4 +62,4 @@ Desktop 直接使用本机 IPC，不要求 Web 服务；见 [Desktop 文档](doc
 
 Rust 依赖为 scenario -> client -> protocol，比较契约在 testkit，三个入口由 jt808-host 共享。共享前端不导入 Tauri API，宿主分别使用 IPC 或 HTTP/SSE。
 
-已完成 TCP/UDP 四组 60 秒百终端、macOS 原生运行、Linux Web 构建、HTTPS/SSE、真实 Java 对照及三版 TCP/UDP 交互。其他物理电脑访问仍待执行，变更尚未归档；精确状态见 [OpenSpec 任务](openspec/changes/build-generic-jt808-simulator/tasks.md)。
+历史验证覆盖 TCP/UDP 四组 60 秒百终端、macOS 原生运行、Linux Web 构建、HTTPS/SSE、Java 双向编解码对照及三版 TCP/UDP 交互。各项结果的环境、日期和适用范围见 [验证方法与边界](docs/verification.md)；跨物理电脑访问仍待验收，任务状态见 [OpenSpec 任务](openspec/changes/build-generic-jt808-simulator/tasks.md)。

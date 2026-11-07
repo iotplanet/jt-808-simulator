@@ -95,6 +95,9 @@ pub struct ProjectConfig {
     pub execution: ProjectExecutionPolicy,
     pub retention: RetentionPolicy,
     pub reference: Option<ReferenceSettings>,
+    /// Provenance only. Runs use the concrete profile/resources without a library lookup.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resource_bindings: Vec<crate::ResourceBinding>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

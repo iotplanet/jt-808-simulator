@@ -25,6 +25,7 @@ mod remembered_session;
 mod report_artifacts;
 mod retention;
 mod run;
+mod shared_resources;
 mod storage;
 pub use accounts::{
     AccountOptions, AccountService, AuthenticatedUser, LoginSession, REMEMBERED_SESSION_TTL,
@@ -54,4 +55,5 @@ pub use reference::*;
 pub use registry::*;
 pub use retention::RetentionStatus;
 pub use run::*;
+pub use shared_resources::*;
 pub use storage::ResourceDocument;

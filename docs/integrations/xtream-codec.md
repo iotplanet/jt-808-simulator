@@ -41,9 +41,9 @@ cargo run -p jt808-cli --features xtream -- \
 - Java 编码结果使用 `escapedHexString` 作为真实 wire，原样保留转义与校验码。`rawHexString` 不是实际发送字节。
 - 参考旧版解码接口没有强制 2011/2013 的参数。旧版头无法区分二者；没有额外识别信息时 `observedVersion` 为 null，不能把输入上下文当成检测结果。参考重组响应暴露的版本元数据仍保留并使用。
 - 参考分包编码使用自己的流水号生成器，忽略请求中固定的分包流水号。本适配器在需要分包时将参考编码标为 `unsupported`；参考对 Rust 分包的解码仍可执行，重组跟踪与逐包元数据保留，限制独立说明。
-- Java 位置附加项实体使用 Map，无法无损表达公共有序 TLV 的重复 ID。带附加项的参考实体编码明确不支持；参考解码从字段原始 Hex 读取 TLV，保留顺序、重复及未知项。不会拿本地消息体解码填补参考缺失字段。
+- Java 位置附加项实体使用 Map，无法无损表达公共有序 TLV 的重复 ID。带附加项的参考实体编码明确不支持；参考解码从字段原始 Hex 读取 TLV，保留顺序、重复及未知项。参考缺失字段不使用本地消息体解码结果补齐。
 - 参数设置/应答中的 `ByteArrayContainer` 接口无法由现有 Dashboard 的普通 ObjectMapper 直接实例化，因此相关实体仅公布参考解码能力。缺失必需字段的跟踪属于参考失败。
-- 现有 2013 属性应答实体缺少完整的 GNSS/通信能力字段，仅对 2019 属性应答公布公共完整映射；不编造缺省字段来制造一致结果。
+- 现有 2013 属性应答实体缺少完整的 GNSS/通信能力字段，仅对 2019 属性应答公布公共完整映射；缺失字段不填充为默认值，并在能力列表中反映该限制。
 - HTTP 200 不等于编解码成功：未完成/ERROR 节点、诊断、无效时间、缺失必需字段及非法返回格式都保留参考证据并返回准确错误。不能比较的输入与参考端故障分开分类。
 
 双方一致不证明协议实现正确。固定独立样本仍单独核验；结果的五条路径、字段差异及归一化边界见 [comparison.md](../comparison.md)。固定 HTTP/SSE 回归与实际 Java 联调证据分开保存，后者见下文。
@@ -59,7 +59,7 @@ cargo run -p jt808-cli --features xtream -- \
   --output /tmp/jt808-load-with-reference.json
 ```
 
-`sampleRate` 为百万分比，`10000` 表示 1%；字符串 `seed` 和终端、会话代次、逻辑请求 ID 决定选择。每个结构化逻辑发送只提交一次，传输重试不会重复采样。故意损坏的原始发送不伪装成结构化对照输入。对照发生在首次实际发送之后，不等待参考 HTTP；队列饱和立即记 `queueFull`，未采样、超时及关闭都单独计数，详细结果保留有界。
+`sampleRate` 为百万分比，`10000` 表示 1%；字符串 `seed` 和终端、会话代次、逻辑请求 ID 决定选择。每个结构化逻辑发送只提交一次，传输重试不会重复采样。故意损坏的原始发送不作为结构化对照输入。对照发生在首次实际发送之后，不等待参考 HTTP；队列饱和立即记 `queueFull`，未采样、超时及关闭都单独计数，详细结果保留有界。
 
 最终公共运行报告的 `integrations.reference` 显示启用和执行位置，`integrations.comparison` 保存独立比较报告。默认 `required:false` 时参考故障不改变 808 业务结果；`required:true` 时差异、不支持、调用失败或队列溢出使最终运行失败。808 终端仍按原场景完成并正常收尾。取消时先停止通用场景，再在配置期限内收尾比较。
 
@@ -69,19 +69,19 @@ Rust 宿主通过 `ReferenceRuntime::observe(target, options)` 显式订阅，`t
 
 观测默认保留 1000 条、单事件最多 256KiB、空闲超时 30 秒，断开后间隔 500ms，整个订阅生命周期最多重连 3 次，成功连接不重置次数。快照只保留最新状态，慢观察者不会阻塞协议。`sessions` 的每页大小限制为 1..100，原始返回记录在 `source:xtreamSessionQuery` 的结果中。
 
-观测与真实 808 应答没有关联器写入通道。看似成功的 SSE 事件不能完成一个没有收到协议应答的请求；观测失败也不将 808 终端置为断线。服务端注册/鉴权、位置应答等业务策略仍须由目标平台自行提供；可选管理查询不能补足平台缺失的协议处理。
+观测事件不写入 808 请求关联器。SSE 中的成功事件不能代替协议应答，观测失败也不改变终端的连接状态。服务端注册/鉴权、位置应答等业务策略仍须由目标平台自行提供；可选管理查询不能补足平台缺失的协议处理。
 
-三个入口通过 `jt808-host` 复用参考配置和采样装配，`xtream` feature 均默认关闭。Desktop 的参考凭据来自本机环境，Web 来自服务器环境；Web 浏览器仅访问模拟器同源 API，参考地址和 `127.0.0.1` 都从服务器解析。Desktop 可用 `JT808_REFERENCE_CONFIG` 加载本机配置；Web 使用 `--reference-config`。工作台与 Web 的完整运行入口随各自实施任务交付，当前状态见任务清单。
+三个入口通过 `jt808-host` 复用参考配置和采样装配，`xtream` feature 均默认关闭。Desktop 的参考凭据来自本机环境，Web 来自服务器环境；Web 浏览器仅访问模拟器同源 API，参考地址和 `127.0.0.1` 都从服务器解析。Desktop 可用 `JT808_REFERENCE_CONFIG` 加载本机配置；Web 使用 `--reference-config`。项目内参考设置的作用范围和操作方式见 [项目文档](../projects.md#可选参考对照)。
 
 ## 实际 Java 对照：2026-11-01
 
-使用用户已经启动的 Dashboard `http://127.0.0.1:8888`，TCP 指令端口 3927、UDP 3721。没有修改、启动或停止 Java 项目。实际 codec-options 保存在 [`artifacts/xtream-codec-options.json`](../../artifacts/xtream-codec-options.json)，66 个公共输入、逐条完整路径与原始 Java 跟踪及摘要保存在 [`artifacts/xtream`](../../artifacts/xtream)。
+联调环境为独立运行的 Dashboard `http://127.0.0.1:8888`，TCP 指令端口 3927、UDP 3721。采集的 codec-options 保存在 [`artifacts/xtream-codec-options.json`](../../artifacts/xtream-codec-options.json)，66 个公共输入、逐条完整路径与原始 Java 跟踪及摘要保存在 [`artifacts/xtream`](../../artifacts/xtream)。这些文件属于被 Git 忽略的测试产物，需运行验证脚本生成。
 
-结果为 46 个一致、16 个受限；另外 4 个 2011 不适用消息由本地拒绝，通用比较器将本地错误记为 different，不能解读成 Java 与 Rust 的有效消息差异。受限用例包含有序/重复位置附加项的参考编码、固定流水号的参考分包编码、参数实体接口和旧版属性字段限制。每份报告仍保留能够执行的 Rust 编码→Java 解码等路径；整体 unsupported 不代表所有路径都未执行。当前批次没有 referenceFailed。
+结果为 46 个一致、16 个受限；另外 4 个 2011 不适用消息由本地拒绝，通用比较器将本地错误记为 different，不能解读成 Java 与 Rust 的有效消息差异。受限用例包含有序/重复位置附加项的参考编码、固定流水号的参考分包编码、参数实体接口和旧版属性字段限制。每份报告仍保留能够执行的 Rust 编码→Java 解码等路径；整体 unsupported 不代表所有路径都未执行。该批次没有 referenceFailed。
 
 对照发现并修复了两处适配问题：Java `BYTE[n]` DTO 实际是 GBK String，编码必须传原字节可无损往返的文本并显式补足 NUL，不能传 Hex 文本；不能由 GBK String 表达的任意字节仍报 unsupported。软件版本只归一化协议允许的尾部 NUL，原始跟踪完整保留。位置 `extraItems` 父节点 Hex 可能包含整个位置体，适配器从有序 MAP_ENTRY 子节点读取准确 TLV，保留重复及未知 ID。回归样本模拟了该真实跟踪形态，没有用本地位置解码填充参考结果。
 
-不带附加项的 `0x0200/0x0201/0x0704` 另补双向对照。真实 TCP 与 UDP 各以 2011/2013/2019 三个终端运行 3 秒，均 passed，各有 18 次成功操作、9 个确认位置点，失败/超时为 0。报告为 `tcp-interaction-report.json` 和 `udp-interaction-report.json`；这两份是通用 808 交互证据，不依赖参考 HTTP 来完成应答。
+不带附加项的 `0x0200/0x0201/0x0704` 另补双向对照。TCP 与 UDP 各以 2011/2013/2019 三个终端运行 3 秒，均通过，各有 18 次成功操作、9 个确认位置点，失败/超时为 0。报告为 `tcp-interaction-report.json` 和 `udp-interaction-report.json`；这两份是通用 808 交互证据，不依赖参考 HTTP 来完成应答。
 
 复现实际 HTTP 批次：先按目标环境修改 `scripts/verify-xtream.py` 中 baseUrl，再执行：
 

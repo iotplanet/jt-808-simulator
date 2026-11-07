@@ -205,6 +205,9 @@ pub struct Scenario {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Step {
     pub id: String,
+    /// Optional display metadata; IDs and actions still determine execution.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub alias: String,
     #[serde(flatten)]
     pub action: StepAction,
 }

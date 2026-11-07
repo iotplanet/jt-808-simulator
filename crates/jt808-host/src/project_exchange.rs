@@ -253,6 +253,7 @@ fn from_profile(profile: Profile, resources: BTreeMap<String, String>) -> Projec
     ProjectConfig {
         profile,
         resources,
+        resource_bindings: Vec::new(),
         execution: ProjectExecutionPolicy {
             duration: RunDurationPolicy::Finite { duration },
             reconnect: ReconnectPolicy::Finite { attempts },
@@ -264,6 +265,10 @@ fn from_profile(profile: Profile, resources: BTreeMap<String, String>) -> Projec
     }
 }
 fn sanitize(config: &mut ProjectConfig, warnings: &mut Vec<String>) -> Result<()> {
+    if !config.resource_bindings.is_empty() {
+        config.resource_bindings.clear();
+        warnings.push("Shared-resource links were detached; complete resolved server settings and original scenario texts are included.".into());
+    }
     if let Some(reference) = &mut config.reference
         && reference
             .base_url

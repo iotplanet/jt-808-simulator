@@ -33,7 +33,18 @@ export type ReconnectPolicy = { mode: "finite"; attempts: number } | { mode: "co
 export type RecoveryEntry = { source: "disabled" } | { source: "builtin" } | { source: "scenario"; reference: string };
 export interface ProjectExecutionPolicy { duration: RunDurationPolicy; reconnect: ReconnectPolicy; failure: "continue" | "stopProject"; recovery: RecoveryEntry }
 export interface RetentionPolicy { recentSeconds: number; recentBytes: number; anomalyBeforeSeconds: number; anomalyAfterSeconds: number; anomalyBytes: number; metricBucketSeconds: number; metricRetentionSeconds: number; historyRuns: number }
-export interface ProjectConfig { profile: Profile; resources: Record<string, string>; execution: ProjectExecutionPolicy; retention: RetentionPolicy; reference: Json | null }
+export type ResourceTarget={type:'commonServer'}|{type:'groupServer';index:number}|{type:'scenario';path:string};
+export interface ResourceBinding {target:ResourceTarget;resourceId:string;revision:number;name:string;inherited?:boolean}
+export type SharedResourceKind='server'|'scenario';
+export type SharedResourceData={kind:'server';host:string;tcpPort:number|null;udpPort:number|null}|{kind:'scenario';content:string};
+export interface SharedResourceSummary {id:string;kind:SharedResourceKind;name:string;description:string;revision:number;latestRevision:number;deleted:boolean;createdAt:string;updatedAt:string;compatibleVersions:Edition[];server?:{host:string;tcpPort:number|null;udpPort:number|null}}
+export interface SharedResourceDetails extends SharedResourceSummary {data:SharedResourceData}
+export interface SharedResourcePage {entries:SharedResourceSummary[];total:number;offset:number;limit:number}
+export interface SharedResourceUsage {projectId:string;projectName:string;projectRevision:number;activeRun:boolean;bindings:ResourceBinding[]}
+export interface SharedResourceUsagePage {entries:SharedResourceUsage[];total:number;offset:number;limit:number}
+export interface ResourceChange {target:ResourceTarget;before:Json;after:Json}
+export interface SharedResourceUpdatePreview {resource:SharedResourceDetails;projects:{projectId:string;name:string;expectedRevision:number;activeRun:boolean;changes:ResourceChange[]}[]}
+export interface ProjectConfig { profile: Profile; resources: Record<string, string>; execution: ProjectExecutionPolicy; retention: RetentionPolicy; reference: Json | null;resourceBindings?:ResourceBinding[] }
 export type RunLifecycle = "accepted" | "running" | "stopping" | "finished";
 export interface RunHealth { state: "healthy" | "degraded"; reasons: string[]; lastSentAt: string | null; lastReceivedAt: string | null; lastPersistedAt: string | null; droppedObservations: number }
 export interface ProjectRunSummary { id: string; projectId: string; revision: number; requestId: string; lifecycle: RunLifecycle; outcome: "passed" | "failed" | "cancelled" | "interrupted" | null; health: RunHealth; createdAt: string; updatedAt: string; deadlineAt: string | null; resumedFromRunId: string | null }

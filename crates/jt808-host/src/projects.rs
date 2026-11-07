@@ -42,6 +42,7 @@ impl ProjectService {
         self.database
             .transaction(move |tx| {
                 user.validate_on(tx)?;
+                crate::shared_resources::validate_bindings(tx, user.id(), &config)?;
                 let now = timestamp();
                 create_on(tx, user.id(), &id, &name, &description, &config, &now)?;
                 details(tx, user.id(), &id, None)
@@ -97,6 +98,7 @@ impl ProjectService {
         let user = user.clone();
         self.database.transaction(move |tx| {
             user.validate_on(tx)?;
+            crate::shared_resources::validate_bindings(tx, user.id(), &config)?;
             let current = summary(tx,user.id(),&project_id)?;
             if current.revision != expected_revision { return Err(revision_conflict()); }
             if current.auto_run_on_host_start && !recovery_ready {

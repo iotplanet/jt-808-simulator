@@ -1,5 +1,7 @@
 use jt808_protocol::{ErrorCategory, read_document};
-use jt808_scenario::{DurationValue, Profile, RunReport, Scenario, StepAction};
+use jt808_scenario::{
+    DurationValue, PositionGeneration, Profile, RunReport, Scenario, Step, StepAction,
+};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -66,6 +68,45 @@ fn scenarios_keep_stable_steps_and_reject_unknown_step_types() {
             .category,
         ErrorCategory::UnsupportedFormat
     );
+}
+
+#[test]
+fn optional_step_aliases_round_trip_for_every_action_without_changing_execution_fields() {
+    let config = PositionGeneration::single(jt808_client::TerminalData::default().position);
+    let actions = json!([
+        {"id":"connect","type":"connect"},
+        {"id":"generate","type":"generateLocation","variable":"position","config":config},
+        {"id":"send","type":"send","message":{"type":"heartbeat"}},
+        {"id":"raw","type":"rawSend","hex":"7E00"},
+        {"id":"wait","type":"wait","request":"send","timeout":"1s"},
+        {"id":"online","type":"waitState","state":"online","timeout":"1s"},
+        {"id":"extract","type":"extract","request":"send","path":"/body/data/result","variable":"result"},
+        {"id":"assert","type":"assert","request":"send","path":"/body/data/result","equals":0},
+        {"id":"pause","type":"delay","duration":"5s"},
+        {"id":"loop","type":"loop","count":2,"steps":[{"id":"inner","alias":"子步骤等待","type":"delay","duration":"1ms"}]},
+        {"id":"periodic","type":"periodic","interval":"1s","steps":[]},
+        {"id":"disconnect","type":"disconnect"}
+    ]);
+    for action in actions.as_array().unwrap() {
+        let plain: Step = serde_json::from_value(action.clone()).unwrap();
+        assert!(plain.alias.is_empty());
+        assert!(serde_json::to_value(&plain).unwrap().get("alias").is_none());
+        let mut labeled = action.clone();
+        labeled["alias"] = json!("注册前等待 5 秒 🚦");
+        let step: Step = serde_json::from_value(labeled.clone()).unwrap();
+        assert_eq!(step.id, plain.id);
+        assert_eq!(step.action, plain.action);
+        assert_eq!(step.alias, "注册前等待 5 秒 🚦");
+        let saved = serde_json::to_value(&step).unwrap();
+        assert_eq!(saved["alias"], labeled["alias"]);
+        assert_eq!(serde_json::from_value::<Step>(saved).unwrap(), step);
+        for invalid in [json!(42), json!(false), json!({}), json!(null)] {
+            labeled["alias"] = invalid;
+            assert!(serde_json::from_value::<Step>(labeled.clone()).is_err());
+        }
+        labeled["alias"] = json!("");
+        assert_eq!(serde_json::from_value::<Step>(labeled).unwrap(), plain);
+    }
 }
 
 #[test]
