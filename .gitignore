@@ -24,6 +24,8 @@ dist/
 credentials.json
 *-credentials.json
 *.secrets.json
+remembered-session.json
+.remembered-session-*.tmp
 # Host databases and live SQLite sidecars (portable JSON fixtures stay tracked)
 *.sqlite3
 *.sqlite3-wal

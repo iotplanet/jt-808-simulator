@@ -1,0 +1,5 @@
+/* Layout only: retain HeroUI's pagination skin and control sizes. */
+.workbench-pagination { min-width:0; flex-wrap:wrap; }
+.workbench-pagination>.pagination__content { flex-wrap:wrap; }
+.workbench-pagination>.pagination__summary { flex-wrap:wrap; }
+.workbench-pagination-compact { width:auto; flex-direction:row; }

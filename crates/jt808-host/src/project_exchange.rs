@@ -3,7 +3,7 @@ use crate::{
     ProjectExecutionPolicy, ProjectService, ReconnectPolicy, RecoveryEntry, RunDurationPolicy,
     RunHealth,
     projects::{create_on, details, validate_metadata, validate_resource_name},
-    storage::{identity, invalid, io_error, timestamp},
+    storage::{identity, invalid, io_error, run_identity, timestamp},
 };
 use jt808_protocol::{FormatVersion, Result, read_document};
 use jt808_scenario::{Profile, RunReport, Scenario};
@@ -198,7 +198,7 @@ impl ProjectService {
         sanitize(&mut config, &mut warnings)?;
         self.prepare(&config)?;
         let project_id = identity();
-        let run_id = report.as_ref().map(|_| identity());
+        let run_id = report.as_ref().map(|_| run_identity()).transpose()?;
         let now = timestamp();
         let artifact = if let Some(mut report) = report {
             report.run_id = run_id.clone().expect("imported report ID");

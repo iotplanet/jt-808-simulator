@@ -28,6 +28,54 @@ pub(crate) fn identity() -> String {
     )
 }
 
+/// Readable run identity. Existing IDs remain opaque and valid on disk.
+pub(crate) fn run_identity() -> Result<String> {
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random).map_err(|_| io_error("run identity generation failed"))?;
+    Ok(run_identity_at(chrono::Local::now().fixed_offset(), random))
+}
+
+fn run_identity_at(at: chrono::DateTime<chrono::FixedOffset>, random: [u8; 8]) -> String {
+    let suffix = u64::from_be_bytes(random);
+    format!("{}-{suffix:016x}", at.format("%Y%m%d-%H%M%S%3f"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn run_id_exposes_local_calendar_time_and_preserves_millisecond_zeroes() {
+        let at = chrono::DateTime::parse_from_rfc3339("2026-11-06T21:36:15.007+08:00")
+            .expect("fixed clock");
+        assert_eq!(
+            run_identity_at(at, [0, 1, 2, 3, 4, 5, 6, 7]),
+            "20261106-213615007-0001020304050607"
+        );
+    }
+
+    #[test]
+    fn equal_millisecond_runs_have_independent_safe_file_identities() {
+        let at = chrono::DateTime::parse_from_rfc3339("2026-11-06T21:36:15.319+08:00")
+            .expect("fixed clock");
+        let first = run_identity_at(at, [1; 8]);
+        let second = run_identity_at(at, [2; 8]);
+        assert_ne!(first, second);
+        for id in [first, second] {
+            assert!(id.len() <= 128);
+            assert!(
+                id.bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            );
+        }
+        let generated = (0..512)
+            .map(|_| run_identity().expect("random run identity"))
+            .collect::<BTreeSet<_>>();
+        assert_eq!(generated.len(), 512);
+    }
+}
+
 /// Replacement is committed only after complete content is synced. A failed
 /// write leaves the previous file intact; temporary files never become resources.
 pub(crate) fn atomic_write(path: &Path, content: &[u8]) -> Result<()> {

@@ -16,6 +16,8 @@ import {projectCodecAdapter} from './project-monitor';
 import {ProjectToolTabs} from './project-tool-tabs';
 import {ProjectTerminalGroups} from './project-terminal-groups';
 import {runHealthLabel} from './project-health';
+import {loginWithPreference,readLoginPreference} from './login-preference';
+import {PageNavigation} from './page-navigation';
 import {RunHealthBadge,RunHealthSummary} from './project-run-health';
 import './hero-ui.css';
 import './projects.css';
@@ -30,18 +32,47 @@ function ProjectDialog({children,onDismiss,error}:{children:ReactNode;onDismiss:
  return <Modal.Backdrop isOpen onOpenChange={open=>{if(!open)onDismiss();}} className="project-modal-backdrop"><Modal.Container><Modal.Dialog className="project-dialog" aria-label="项目操作">{error&&<p role="alert" className="failure">{error}</p>}{children}</Modal.Dialog></Modal.Container></Modal.Backdrop>;
 }
 export function ProjectApp({connection}:{connection:AccountConnection}){
- const [account,setAccount]=useState<AccountContext|null>();const [initial,setInitial]=useState<Initialization>();const [error,setError]=useState('');const [mode,setMode]=useState<'login'|'register'>('login');const [busy,setBusy]=useState(false);const [username,setUsername]=useState('');const [password,setPassword]=useState('');const theme=useTheme();
+ const [account,setAccount]=useState<AccountContext|null>();
+ const [initial,setInitial]=useState<Initialization>();
+ const [error,setError]=useState('');
+ const [mode,setMode]=useState<'login'|'register'>('login');
+ const [busy,setBusy]=useState(false);
+ const [preference]=useState(readLoginPreference);
+ const [username,setUsername]=useState(preference.username);
+ const [password,setPassword]=useState('');
+ const [remember,setRemember]=useState(preference.remember);
+ const theme=useTheme();
  useEffect(()=>{let alive=true;void Promise.all([connection.current(),connection.initialization()]).then(([a,i])=>{if(alive){setAccount(a);setInitial(i);}}).catch(e=>{if(alive){setAccount(null);setError(hostError(e).message);}});return()=>{alive=false;};},[connection]);
- const submit=async(event:FormEvent)=>{event.preventDefault();setBusy(true);setError('');try{if(mode==='register')await connection.register(username,password);setAccount(await connection.login(username,password));setPassword('');}catch(e){setError(hostError(e).message);}finally{setBusy(false);}};
+ const submit=async(event:FormEvent)=>{
+  event.preventDefault();if(busy)return;setBusy(true);setError('');
+  try{
+   if(mode==='register')await connection.register(username,password);
+   const result=await loginWithPreference(connection,username,password,remember);
+   setAccount(result);setPassword('');
+  }catch(e){setError(hostError(e).message);}finally{setBusy(false);}
+ };
  const expire=useCallback(()=>{setAccount(null);setMode('login');setError('会话已失效，请重新登录。已经运行的项目继续执行。');},[]);
- const signOut=useCallback(()=>{setAccount(null);setPassword('');setMode('login');},[]);
+ const signOut=useCallback(()=>{setAccount(null);setPassword('');setMode('login');setError('');},[]);
+ const selectMode=(next:'login'|'register')=>{if(next===mode)return;setMode(next);setPassword('');setError('');};
  if(account)return <SignedIn key={account.generation} {...{connection,account,initial,theme}} expired={expire} signedOut={signOut}/>;
- return <div className="project-auth"><form onSubmit={event=>void submit(event)}><Waypoints size={30}/><h1>JT808 Simulator</h1><p>模拟终端管理器 · {connection.kind==='web'?'服务器执行':'本机执行'}</p>{account===undefined?<p>正在连接执行端…</p>:<><div className="auth-tabs"><Button type="button" variant={mode==='login'?'primary':'ghost'} aria-pressed={mode==='login'} onPress={()=>setMode('login')}>登录</Button>{initial?.registrationOpen&&<Button type="button" variant={mode==='register'?'primary':'ghost'} aria-pressed={mode==='register'} onPress={()=>setMode('register')}>注册账号</Button>}</div><Label>用户名<Input autoFocus autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} required maxLength={64}/></Label><Label>密码<Input type="password" autoComplete={mode==='login'?'current-password':'new-password'} value={password} onChange={e=>setPassword(e.target.value)} required minLength={8}/></Label>{error&&<p className="failure" role="alert">{error}</p>}<Button type="submit" size="md" className="primary" isDisabled={busy}>{busy?'请稍候…':mode==='login'?'登录工作台':'注册并登录'}</Button>{!initial?.registrationOpen&&<p className="hint">注册由执行端关闭。请使用已有账号，或在宿主本机通过维护命令创建账号。</p>}<p className="hint">每个账号管理自己的项目。退出登录和关闭页面不停止运行。</p></>}</form><div className="auth-theme"><Button onPress={()=>theme.select(theme.theme==='dark'?'light':'dark')}>{theme.theme==='dark'?<Sun size={15}/>:<Moon size={15}/>} 切换主题</Button></div></div>;
+ return <div className="project-auth"><form onSubmit={event=>void submit(event)}>
+  <Waypoints size={30}/><h1>JT808 Simulator</h1><p>模拟终端管理器 · {connection.kind==='web'?'服务器执行':'本机执行'}</p>
+  {account===undefined?<p>正在连接执行端…</p>:<>
+   <div className="auth-tabs"><Button type="button" variant={mode==='login'?'primary':'ghost'} aria-pressed={mode==='login'} isDisabled={busy} onPress={()=>selectMode('login')}>登录</Button>{initial?.registrationOpen&&<Button type="button" variant={mode==='register'?'primary':'ghost'} aria-pressed={mode==='register'} isDisabled={busy} onPress={()=>selectMode('register')}>注册账号</Button>}</div>
+   <Label>用户名<Input autoFocus name="username" autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} disabled={busy} required maxLength={64}/></Label>
+   <Label>密码<Input name="password" type="password" autoComplete={mode==='login'?'current-password':'new-password'} value={password} onChange={e=>setPassword(e.target.value)} disabled={busy} required minLength={8}/></Label>
+   <div className="auth-remember"><Checkbox label="保持登录（30 天）" checked={remember} onChange={setRemember} disabled={busy}>保持登录（30 天）</Checkbox>{remember&&<p className="hint">下次打开自动登录；退出登录或修改密码后失效。请仅在自己的设备上开启。</p>}</div>
+   {error&&<p className="failure" role="alert">{error}</p>}
+   <Button type="submit" size="md" className="primary" isDisabled={busy}>{busy?'请稍候…':mode==='login'?'登录工作台':'注册并登录'}</Button>
+   {!initial?.registrationOpen&&<p className="hint">注册由执行端关闭。请使用已有账号，或在宿主本机通过维护命令创建账号。</p>}
+   <p className="hint">每个账号管理自己的项目。退出登录和关闭页面不停止运行。</p>
+  </>}
+ </form><div className="auth-theme"><Button onPress={()=>theme.select(theme.theme==='dark'?'light':'dark')}>{theme.theme==='dark'?<Sun size={15}/>:<Moon size={15}/>} 切换主题</Button></div></div>;
 }
 function SignedIn({connection,account,initial,theme,expired,signedOut}:{connection:AccountConnection;account:AccountContext;initial?:Initialization;theme:ReturnType<typeof useTheme>;expired:()=>void;signedOut:()=>void}){
- const adapter=useMemo(()=>connection.bind(account),[connection,account]);const [passwordOpen,setPasswordOpen]=useState(false);const [current,setCurrent]=useState('');const [next,setNext]=useState('');const [error,setError]=useState('');
+ const adapter=useMemo(()=>connection.bind(account),[connection,account]);const [passwordOpen,setPasswordOpen]=useState(false);const [current,setCurrent]=useState('');const [next,setNext]=useState('');const [error,setError]=useState(account.notice??'');
  const onError=useCallback((e:unknown)=>{if(hostError(e).detail.category==='authentication')expired();},[expired]);
- return <><ProjectWorkbench {...{adapter,account,initial,theme,onError}} accountActions={<><Button variant="ghost" onPress={()=>setPasswordOpen(true)}>{account.session.user.username}</Button><Button variant="ghost" isIconOnly size="sm" aria-label="退出登录" onPress={()=>void connection.logout(account).then(signedOut).catch(e=>{if(hostError(e).detail.category==='authentication')signedOut();else setError(hostError(e).message);})}><LogOut size={14}/></Button></>}/>{error&&!passwordOpen&&<div role="alert" className="account-error">{error}<Button onPress={()=>setError('')}>关闭</Button></div>}{passwordOpen&&<ProjectDialog error={error} onDismiss={()=>setPasswordOpen(false)}><form onSubmit={event=>{event.preventDefault();void connection.changePassword(account,current,next).then(signedOut).catch(e=>setError(hostError(e).message));}}><h2>修改密码</h2><p>成功后所有旧会话退出；项目继续运行。</p><Label>当前密码<Input type="password" autoComplete="current-password" value={current} onChange={e=>setCurrent(e.target.value)} required/></Label><Label>新密码<Input type="password" autoComplete="new-password" value={next} onChange={e=>setNext(e.target.value)} minLength={8} required/></Label><div className="project-toolbar"><Button type="button" onPress={()=>setPasswordOpen(false)}>取消</Button><Button type="submit" className="primary">修改并重新登录</Button></div></form></ProjectDialog>}</>;
+ return <><ProjectWorkbench {...{adapter,account,initial,theme,onError}} accountActions={<><Button variant="ghost" onPress={()=>setPasswordOpen(true)}>{account.session.user.username}</Button><Button variant="ghost" isIconOnly size="sm" aria-label="退出登录" onPress={()=>void connection.logout(account).then(()=>signedOut()).catch(e=>{if(hostError(e).detail.category==='authentication')signedOut();else setError(hostError(e).message);})}><LogOut size={14}/></Button></>}/>{error&&!passwordOpen&&<div role="alert" className="account-error">{error}<Button onPress={()=>setError('')}>关闭</Button></div>}{passwordOpen&&<ProjectDialog error={error} onDismiss={()=>setPasswordOpen(false)}><form onSubmit={event=>{event.preventDefault();void connection.changePassword(account,current,next).then(()=>signedOut()).catch(e=>setError(hostError(e).message));}}><h2>修改密码</h2><p>成功后所有旧会话退出；项目继续运行。</p><Label>当前密码<Input type="password" autoComplete="current-password" value={current} onChange={e=>setCurrent(e.target.value)} required/></Label><Label>新密码<Input type="password" autoComplete="new-password" value={next} onChange={e=>setNext(e.target.value)} minLength={8} required/></Label><div className="project-toolbar"><Button type="button" onPress={()=>setPasswordOpen(false)}>取消</Button><Button type="submit" className="primary">修改并重新登录</Button></div></form></ProjectDialog>}</>;
 }
 const nodes=[['overview','项目概览',FolderOpen],['config','终端配置',Radio],['scenarios','场景资源',Waypoints],['monitor','终端监控',Activity],['history','运行历史',Monitor],['codec','报文工作台',Braces]] as const;
 type Node=(typeof nodes)[number][0];
@@ -118,7 +149,7 @@ function ProjectWorkbench({adapter,account,initial,theme,onError,accountActions}
    <div className={`project-tree-health ${p.activeRun?.health.state==='degraded'?'warning':''}`}>{p.activeRun?`${lifecycle[p.activeRun.lifecycle]} · ${runHealthLabel(p.activeRun.health)}`:'已停止'} · r{p.revision}</div>
    <div id={`project-views-${p.id}`} role="group" aria-label={`${p.name} 的项目视图`} className="project-tree-nodes" hidden={!expanded}>{expanded&&nodes.map(([id,label,Icon])=><Button key={id} aria-current={current&&node===id?'page':undefined} className={current&&node===id?'selected':''} variant={current&&node===id?'secondary':'ghost'} onPress={()=>selectTab({projectId:p.id,name:p.name,view:id})}><Icon size={13}/>{label}</Button>)}</div>
   </div>;
- })}</div>{!projects.length&&<p className="explorer-empty">创建或导入项目，将终端、场景和监控保存在一起。</p>}<div className="project-tree-pages"><Button variant="ghost" isDisabled={offset===0} onPress={()=>{setChecked([]);setOffset(Math.max(0,offset-50));}}>上一页</Button><span>{offset/50+1}</span><Button variant="ghost" isDisabled={projects.length<50} onPress={()=>{setChecked([]);setOffset(offset+50);}}>下一页</Button></div><div className="explorer-context"><span>{checked.length?`已选 ${checked.length} 个项目`:'选择项目后独立运行'}</span><div className="project-toolbar"><Button isDisabled={busy||!ids.length} onPress={()=>void start()}><Play size={12}/>启动</Button><Button isDisabled={busy||!ids.length} onPress={()=>void stop()}><Square size={12}/>停止</Button></div></div></aside>
+ })}</div>{!projects.length&&<p className="explorer-empty">创建或导入项目，将终端、场景和监控保存在一起。</p>}<div className="project-tree-pages"><PageNavigation label="项目列表分页" compact page={offset/50} pageCount={snapshot?Math.ceil(snapshot.totalProjects/50):undefined} hasNext={projects.length===50} onPageChange={page=>{setChecked([]);setOffset(page*50);}}/></div><div className="explorer-context"><span>{checked.length?`已选 ${checked.length} 个项目`:'选择项目后独立运行'}</span><div className="project-toolbar"><Button isDisabled={busy||!ids.length} onPress={()=>void start()}><Play size={12}/>启动</Button><Button isDisabled={busy||!ids.length} onPress={()=>void stop()}><Square size={12}/>停止</Button></div></div></aside>
  <Tabs className={`ide-editor ${node==='monitor'?'monitor-view':''}`} selectedKey={selected?`${selected}:${node}`:undefined} onSelectionChange={key=>{const tab=tabs.find(tab=>`${tab.projectId}:${tab.view}`===key);if(tab)selectTab(tab);}}><div className="workspace-tabbar"><ProjectTabs {...{tabs,selected,node}} dirty={id=>Boolean(drafts[id]?.dirty)} onClose={closeTab}/><div className="heading-actions"><Button isDisabled={busy||!draft?.dirty} onPress={()=>void save()}><Save size={14}/>保存{draft?.dirty?' ●':''}</Button><Button isDisabled={!project||busy} onPress={()=>void exportFile()}><FileDown size={14}/>导出</Button></div></div>
  {error&&!createOpen&&!deleteOpen&&!claimOpen&&<div role="alert" className="feedback error"><strong>{error.category}</strong><span>{error.message}{error.category==='conflict'&&'；草稿仍保留，可比较最新修订后再保存。'}</span><Button variant="ghost" onPress={()=>setError(undefined)}>关闭</Button></div>}{notice&&<div role="status" className="feedback success"><span>{notice}</span><Button variant="ghost" onPress={()=>setNotice('')}>关闭</Button></div>}
  {claimNeeded&&<div className="feedback notice"><span>检测到未认领的旧工作区。普通注册不会自动获得旧项目。</span><Button onPress={()=>setClaimOpen(true)}>认领旧数据</Button></div>}

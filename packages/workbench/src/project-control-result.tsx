@@ -1,3 +1,4 @@
+import {formatDateTime} from './display-time';
 import {Chip} from '@heroui/react/chip';
 import {Disclosure} from '@heroui/react/disclosure';
 import {useState,type ReactNode} from 'react';
@@ -26,7 +27,7 @@ export function ProjectControlResult({project,receipt}:{project:Pick<ProjectSumm
   <dl className="project-facts">
    <dt>项目</dt><dd>{project.name}</dd>
    <dt>操作 / 接受状态</dt><dd><Chip size="sm" variant="soft" color={member.error?'danger':'success'}>{operation} · {member.error?'未接受':'已接受'}</Chip><p>{explanation}</p></dd>
-   <dt>操作时间</dt><dd>{new Date(group.createdAt).toLocaleString()}</dd>
+   <dt>操作时间</dt><dd>{formatDateTime(group.createdAt)}</dd>
    <dt>请求 ID</dt><dd><code>{group.requestId}</code></dd>
    <dt>关联运行</dt><dd>{member.runId?<code>{member.runId}</code>:'本次未关联运行'}</dd>
    <dt>操作组 ID</dt><dd><code>{group.id}</code><small>本次请求包含 {group.members.length} 个项目，当前仅展示本项目的结果。</small></dd>

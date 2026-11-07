@@ -4,8 +4,9 @@ export interface StartProjects {controlEpoch:string;requestId:string;projects:Pr
 export interface StopProjects {controlEpoch:string;requestId:string;projectIds:string[]}
 export interface UserWorkspaceSnapshot {formatVersion:1;cursor:string;projects:ProjectSummary[];totalProjects:number;projectPageLimit:number;updatedAt:string}
 export interface ProjectEvent {cursor:string;type:'snapshot'|'update'|'resync';snapshot:UserWorkspaceSnapshot;reason?:string}
-export interface AccountContext {generation:string;session:SessionSummary}
+export interface AccountContext {generation:string;session:SessionSummary;notice?:string}
 export interface Initialization {registrationOpen:boolean;legacy:'empty'|'claimRequired'|'inProgress'|'complete'}
+export interface ProjectRunHistoryPage {entries:ProjectRunSummary[];total:number;offset:number;limit:number}
 export interface ProjectOperations {
   capabilities:{input:{};output:Capabilities};snapshot:{input:{};output:UserWorkspaceSnapshot};
   codecEncode:{input:{message:CodecMessage};output:CodecInspection};codecDecode:{input:{hex:string;version?:Edition};output:CodecInspection};
@@ -20,7 +21,7 @@ export interface ProjectOperations {
   profileExport:{input:{projectId:string};output:{profile:Profile;resources:Record<string,string>;cliArguments:string[];warnings:string[]}};
   projectResource:{input:{projectId:string;revision?:number;name:string};output:ResourceDocument};
   projectsPreview:{input:{projects:ProjectSelection[]};output:Json};projectsStart:{input:StartProjects;output:RunGroupSummary};projectsStop:{input:StopProjects;output:RunGroupSummary};
-  runGet:{input:{runId:string};output:ProjectRunSummary};runFrozen:{input:{runId:string};output:Json};runHistory:{input:{projectId:string;offset:number;limit:number};output:ProjectRunSummary[]};
+  runGet:{input:{runId:string};output:ProjectRunSummary};runFrozen:{input:{runId:string};output:Json};runHistory:{input:{projectId:string;offset:number;limit:number};output:ProjectRunHistoryPage};
   runGroup:{input:{groupId:string};output:RunGroupSummary};requestResult:{input:{requestId:string};output:RunGroupSummary};runMonitor:{input:{runId:string};output:ProjectRunMonitor};
   runEvents:{input:{runId:string;terminalId?:string|null;offset:number;limit:number};output:TimelineEntry[]};runEvent:{input:{runId:string;eventId:string};output:TimelineEntry};runReport:{input:{runId:string};output:Json};
   runPackets:{input:{runId:string;query:PacketQuery};output:PacketPage};runPacket:{input:{runId:string;eventId:string};output:PacketBody};
@@ -38,7 +39,7 @@ export interface ProjectAdapter {
 }
 export interface AccountConnection {
  readonly kind:HostKind;
- initialization():Promise<Initialization>;current():Promise<AccountContext|null>;login(username:string,password:string):Promise<AccountContext>;
+ initialization():Promise<Initialization>;current():Promise<AccountContext|null>;login(username:string,password:string,remember?:boolean):Promise<AccountContext>;
  register(username:string,password:string):Promise<UserSummary>;logout(context:AccountContext):Promise<void>;changePassword(context:AccountContext,current:string,next:string):Promise<void>;
  bind(context:AccountContext):ProjectAdapter;
 }

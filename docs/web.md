@@ -31,7 +31,7 @@ Web/Desktop 共用真实项目树：概览、终端配置、场景资源、终�
 
 ## 认证、容量与存储
 
-会话默认 8 小时，令牌摘要持久化，可跨正常服务重启（未过期且未撤销）。cookie 为 HttpOnly/SameSite=Strict，HTTPS 添加 `--secure-cookie`。所有受保护资源、报告、下载和 SSE 验证会话；变更检查精确 Origin。改密撤销本人全部旧会话，其他用户和运行不受影响。
+会话默认 8 小时，令牌摘要持久化，可跨正常服务重启（未过期且未撤销）。登录时勾选“保持登录（30 天）”会改用 30 天绝对有效期，并设置相同期限的持久 Cookie；未勾选时使用浏览器会话 Cookie。Cookie 为 HttpOnly/SameSite=Strict，HTTPS 添加 `--secure-cookie`。退出撤销当前会话并清除 Cookie，改密撤销本人全部旧会话，其他用户和运行不受影响。所有受保护资源、报告、下载和 SSE 验证会话；变更检查精确 Origin。详情见 [账号与会话](accounts.md)。
 
 默认最多 8 个活动项目、合计 1000 终端、10 MiB 上传、每运行近期窗口 2000 事件。命令行可配置 max-active-tasks、max-terminals、max-upload-bytes、event-retention。所有用户统一预留目标/实际号码和容量，冲突不披露他人项目。树摘要有界；监控只加载当前运行/终端页，完整报文按点击加载。私有事件序号与重放按用户分离。
 

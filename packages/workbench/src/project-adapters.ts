@@ -24,18 +24,18 @@ export function createProjectConnection(transport:ProjectTransport):AccountConne
  const clearPrivate=(ctx:AccountContext)=>{try{globalThis.sessionStorage?.removeItem(`jt808.project-intent.${transport.endpoint}/${ctx.session.user.id}/${ctx.generation}`);}catch{/* Device storage may be disabled. */}};
  const context=(value:unknown):AccountContext|null=>{
   if(value===null){if(current){fence.clear(current.generation);clearPrivate(current);}current=null;return null;}
-  const raw=value as {generation?:string;session?:SessionSummary;authenticated?:boolean};
+  const raw=value as {generation?:string;session?:SessionSummary;authenticated?:boolean;notice?:string};
   if(raw.authenticated===false)return context(null);
   const session=raw.session!;
   const generation=raw.generation??(current?.session.user.id===session.user.id&&current?.session.expiresAt===session.expiresAt?current.generation:requestId());
   if(current&&current.generation!==generation)clearPrivate(current);
-  current={generation,session};fence.replace(generation);return current;
+  current={generation,session,...typeof raw.notice==='string'?{notice:raw.notice}:{}};fence.replace(generation);return current;
  };
  return {
   kind:transport.kind,
   initialization:async()=>transport.account('initialization',{}) as Promise<Initialization>,
   current:async()=>context(await transport.account('session',{})),
-  login:async(username,password)=>context(await transport.account('login',{username,password}))!,
+  login:async(username,password,remember=false)=>context(await transport.account('login',{username,password,remember}))!,
   register:async(username,password)=>transport.account('register',{username,password}) as Promise<import('./contracts.ts').UserSummary>,
   async logout(ctx){fence.assert(ctx.generation);await transport.account('logout',{generation:ctx.generation});clearPrivate(ctx);fence.clear(ctx.generation);if(current?.generation===ctx.generation)current=null;},
   async changePassword(ctx,password,next){fence.assert(ctx.generation);await transport.account('changePassword',{generation:ctx.generation,currentPassword:password,newPassword:next});clearPrivate(ctx);fence.clear(ctx.generation);if(current?.generation===ctx.generation)current=null;},

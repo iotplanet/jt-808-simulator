@@ -12,6 +12,8 @@ use sha2::{Digest, Sha256};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::{Semaphore, watch};
 
+pub const REMEMBERED_SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
 #[derive(Debug, Clone)]
 pub struct AccountOptions {
     pub registration_open: bool,
@@ -152,6 +154,15 @@ impl AccountService {
     }
 
     pub async fn login(&self, username: &str, password: &str) -> Result<LoginSession> {
+        self.login_with_remember(username, password, false).await
+    }
+
+    pub async fn login_with_remember(
+        &self,
+        username: &str,
+        password: &str,
+        remember: bool,
+    ) -> Result<LoginSession> {
         let (_, key) = normalize_username(username).map_err(|_| authentication())?;
         if password.len() > 1024 {
             return Err(authentication());
@@ -195,7 +206,12 @@ impl AccountService {
         let now = chrono::Utc::now();
         let expires_at = now
             .checked_add_signed(
-                chrono::Duration::from_std(self.0.options.session_ttl).map_err(io_error)?,
+                chrono::Duration::from_std(if remember {
+                    REMEMBERED_SESSION_TTL
+                } else {
+                    self.0.options.session_ttl
+                })
+                .map_err(io_error)?,
             )
             .ok_or_else(|| invalid("session expiration is out of range", "accounts.sessionTtl"))?
             .to_rfc3339();
@@ -215,6 +231,27 @@ impl AccountService {
             summary: SessionSummary { user, expires_at },
             token,
         })
+    }
+
+    /// Create a private window session from a remembered credential. The new
+    /// session keeps the original expiry; reopening cannot extend its lifetime.
+    pub(crate) async fn resume(&self, token: &str) -> Result<LoginSession> {
+        let user = self.authenticate(token).await?;
+        let source = user.clone();
+        let token = random_token()?;
+        let token_hash = digest(&token);
+        let max_sessions = self.0.options.max_sessions;
+        let summary = self.0.database.transaction(move |tx| {
+            source.validate_on(tx)?;
+            let expires_at: String = tx.query_row("SELECT expires_at FROM sessions WHERE token_hash=?1", [&source.token_hash], |row| row.get(0)).map_err(io_error)?;
+            let now = timestamp();
+            tx.execute("DELETE FROM sessions WHERE expires_at<=?1", [&now]).map_err(io_error)?;
+            let count: usize = tx.query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0)).map_err(io_error)?;
+            if count >= max_sessions { return Err(SimulatorError::new(ErrorCategory::Capacity, "session capacity reached")); }
+            tx.execute("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES (?1,?2,?3,?4)", params![token_hash,source.id(),expires_at,now]).map_err(io_error)?;
+            Ok(SessionSummary {user:source.user,expires_at})
+        }).await?;
+        Ok(LoginSession { summary, token })
     }
 
     pub async fn authenticate(&self, token: &str) -> Result<AuthenticatedUser> {
@@ -628,6 +665,80 @@ mod tests {
                 .unwrap(),
             "running"
         );
+        db.shutdown().await.unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn remembered_sessions_expire_absolutely_and_resume_as_independent_revocable_sessions() {
+        let root = directory();
+        let db = WorkspaceDatabase::open(&root, Default::default())
+            .await
+            .unwrap();
+        let accounts = AccountService::new(db.clone(), Default::default())
+            .await
+            .unwrap();
+        accounts.register("alice", "test-password").await.unwrap();
+        let normal = accounts.login("alice", "test-password").await.unwrap();
+        let remembered = accounts
+            .login_with_remember("alice", "test-password", true)
+            .await
+            .unwrap();
+        let remaining = |expiry: &str| {
+            chrono::DateTime::parse_from_rfc3339(expiry)
+                .unwrap()
+                .signed_duration_since(chrono::Utc::now())
+                .num_seconds()
+        };
+        assert!((28_790..=28_800).contains(&remaining(&normal.summary.expires_at)));
+        assert!((2_591_990..=2_592_000).contains(&remaining(&remembered.summary.expires_at)));
+        let window = accounts.resume(&remembered.token).await.unwrap();
+        assert_ne!(window.token, remembered.token);
+        assert_eq!(window.summary.expires_at, remembered.summary.expires_at);
+        accounts
+            .logout(&accounts.authenticate(&window.token).await.unwrap())
+            .await
+            .unwrap();
+        assert!(accounts.authenticate(&window.token).await.is_err());
+        let next = accounts.resume(&remembered.token).await.unwrap();
+        assert_eq!(next.summary.expires_at, remembered.summary.expires_at);
+        accounts
+            .change_password(
+                &accounts.authenticate(&next.token).await.unwrap(),
+                "test-password",
+                "new-password",
+            )
+            .await
+            .unwrap();
+        assert!(accounts.resume(&remembered.token).await.is_err());
+        assert!(accounts.authenticate(&next.token).await.is_err());
+        assert!(accounts.authenticate(&normal.token).await.is_err());
+
+        let expiring = accounts
+            .login_with_remember("alice", "new-password", true)
+            .await
+            .unwrap();
+        let token_hash = digest(&expiring.token);
+        db.transaction(move |tx| {
+            tx.execute(
+                "UPDATE sessions SET expires_at='2000-01-01T00:00:00Z' WHERE token_hash=?1",
+                [token_hash],
+            )
+            .map_err(io_error)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert!(accounts.resume(&expiring.token).await.is_err());
+        let revoked = accounts
+            .login_with_remember("alice", "new-password", true)
+            .await
+            .unwrap();
+        accounts
+            .logout(&accounts.authenticate(&revoked.token).await.unwrap())
+            .await
+            .unwrap();
+        assert!(accounts.resume(&revoked.token).await.is_err());
         db.shutdown().await.unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }

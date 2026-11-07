@@ -6,7 +6,7 @@ import {DateInputGroup} from '@heroui/react/date-input-group';
 import {Calendar} from '@heroui/react/calendar';
 import {X} from 'lucide-react';
 import {Button,Label} from './ui';
-import {filterInstant,pickerDateTime} from './date-time';
+import {filterInstant,pickerDateTime,pickerSegmentText} from './date-time';
 
 export function DateTimePicker({label,accessibleLabel,value,onChange}:{label:string;accessibleLabel:string;value:string;onChange:(value:string)=>void}){
  const timeZone=getLocalTimeZone();
@@ -15,8 +15,8 @@ export function DateTimePicker({label,accessibleLabel,value,onChange}:{label:str
  return <I18nProvider locale="zh-CN"><DatePicker className="monitor-date-picker" aria-label={accessibleLabel} value={date} onChange={next=>onChange(filterInstant(next))} granularity="second" hourCycle={24} hideTimeZone placeholderValue={placeholder} shouldCloseOnSelect={false}>
   <Label>{label}</Label>
   <DateInputGroup fullWidth><DateInputGroup.InputContainer>
-   <DateInputGroup.Input>{segment=><DateInputGroup.Segment segment={segment}/>}</DateInputGroup.Input>
-   {date&&date.millisecond!==0&&<span className="date-time-fraction" title="保留原始时间的毫秒精度" aria-label={`毫秒 ${date.millisecond}`}>.{String(date.millisecond).padStart(3,'0')}</span>}
+   <DateInputGroup.Input>{segment=><DateInputGroup.Segment segment={segment}>{pickerSegmentText(segment)}</DateInputGroup.Segment>}</DateInputGroup.Input>
+   <span className="date-time-fraction" title="保留原始时间的毫秒精度" aria-label={date?`毫秒 ${date.millisecond}`:'毫秒'}>.{date?String(date.millisecond).padStart(3,'0'):'SSS'}</span>
   </DateInputGroup.InputContainer><DateInputGroup.Suffix>
    {value&&<Button variant="ghost" size="sm" isIconOnly aria-label={`清除${accessibleLabel}`} onPress={()=>onChange('')}><X size={13}/></Button>}
    <DatePicker.Trigger aria-label={`选择${accessibleLabel}`}><DatePicker.TriggerIndicator/></DatePicker.Trigger>

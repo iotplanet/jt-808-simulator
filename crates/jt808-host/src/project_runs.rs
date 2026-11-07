@@ -7,7 +7,7 @@ use crate::{
     project_observation::Recent,
     projects::{details, not_found, run_summary, summary},
     registry::TaskObservation,
-    storage::{identity, invalid, io_error, timestamp},
+    storage::{identity, invalid, io_error, run_identity, timestamp},
 };
 use jt808_client::ReconnectLimit;
 use jt808_protocol::{ErrorCategory, Result, SimulatorError};
@@ -60,6 +60,14 @@ pub struct ProjectRunMonitor {
     pub snapshot: Value,
     pub retained_events: usize,
     pub observation: crate::ProjectObservationStatus,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRunHistoryPage {
+    pub entries: Vec<ProjectRunSummary>,
+    pub total: u64,
+    pub offset: u32,
+    pub limit: u32,
 }
 #[derive(Clone)]
 pub struct ProjectRunService {
@@ -350,16 +358,35 @@ impl ProjectRunService {
         project_id: String,
         offset: u32,
         limit: u32,
-    ) -> Result<Vec<ProjectRunSummary>> {
+    ) -> Result<ProjectRunHistoryPage> {
         page_limit(limit)?;
         let user = user.clone();
-        self.projects.database.call(move |c| {
-            user.validate_on(c)?;
-            summary(c,user.id(),&project_id)?;
-            let mut statement = c.prepare("SELECT id FROM runs WHERE user_id=?1 AND project_id=?2 ORDER BY created_at DESC,id DESC LIMIT ?3 OFFSET ?4").map_err(io_error)?;
-            let ids = statement.query_map(params![user.id(),project_id,limit,offset],|r|r.get::<_,String>(0)).map_err(io_error)?.collect::<std::result::Result<Vec<_>,_>>().map_err(io_error)?;
-            ids.into_iter().map(|id|run_summary(c,user.id(),&id)).collect()
-        }).await
+        self.projects
+            .database
+            .call(move |c| {
+                // Count and rows share one read snapshot, scoped to the owner
+                // and project. Never load all run summaries to count them.
+                let transaction = c.transaction().map_err(io_error)?;
+                user.validate_on(&transaction)?;
+                summary(&transaction, user.id(), &project_id)?;
+                let total: u64 = transaction.query_row(
+                    "SELECT COUNT(*) FROM runs WHERE user_id=?1 AND project_id=?2",
+                    params![user.id(), project_id],
+                    |row| row.get(0),
+                ).map_err(io_error)?;
+                // Retention may remove older pages while the view is open.
+                // Return the last existing page instead of a misleading empty one.
+                let last_offset = total.saturating_sub(1) / u64::from(limit) * u64::from(limit);
+                let offset = u64::from(offset).min(last_offset) as u32;
+                let entries = {
+                    let mut statement = transaction.prepare("SELECT id FROM runs WHERE user_id=?1 AND project_id=?2 ORDER BY created_at DESC,id DESC LIMIT ?3 OFFSET ?4").map_err(io_error)?;
+                    let ids = statement.query_map(params![user.id(),project_id,limit,offset],|r|r.get::<_,String>(0)).map_err(io_error)?.collect::<std::result::Result<Vec<_>,_>>().map_err(io_error)?;
+                    ids.into_iter().map(|id|run_summary(&transaction,user.id(),&id)).collect::<Result<Vec<_>>>()?
+                };
+                transaction.commit().map_err(io_error)?;
+                Ok(ProjectRunHistoryPage { entries, total, offset, limit })
+            })
+            .await
     }
     pub async fn group(
         &self,
@@ -939,7 +966,7 @@ impl Coordinator {
                 config,
                 prepared,
                 reservations,
-                run_id: identity(),
+                run_id: run_identity()?,
                 deadline,
                 reference,
             });

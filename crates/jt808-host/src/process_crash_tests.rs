@@ -449,6 +449,7 @@ async fn real_sigkill_backup_manifest_and_restore_transaction_never_publish_an_a
         runs.history(&user, p.summary.id, 0, 100)
             .await
             .unwrap()
+            .entries
             .is_empty()
     );
     assert_eq!(

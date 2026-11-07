@@ -1,9 +1,11 @@
+import {PageNavigation} from './page-navigation';
+import {formatDateTime} from './display-time';
 import {Table} from '@heroui/react/table';
 import {Chip} from '@heroui/react/chip';
 import {Card} from '@heroui/react/card';
 import {Button,Input,Link,Select,SelectOption} from './ui';
 import {memo,useCallback,useEffect,useMemo,useRef,useState} from "react";
-import {ArrowDownLeft,ArrowUpRight,ChevronLeft,ChevronRight,Pause,Play,Search} from "lucide-react";
+import {ArrowDownLeft,ArrowUpRight,Pause,Play,Search} from "lucide-react";
 import type {Edition,HostAdapter,TaskSummary,TimelineEntry,WorkspaceSnapshot} from "./contracts";
 import {Empty,JsonView,LazyDetails} from "./components";
 import {CodeEditor} from "./code-editor";
@@ -12,7 +14,6 @@ import {messageLabel,object,packetContent,terminalTraffic} from "./terminal-traf
 export const terminalStates:Record<string,string>={prepared:"已准备",connecting:"连接中",endpointReady:"端点就绪",registering:"注册中",registered:"已注册",authenticating:"鉴权中",online:"在线",reconnecting:"等待重连",waitingReconnect:"等待重连",stopping:"停止中",stopped:"已停止",failed:"失败",connected:"已连接",ready:"端点就绪"};
 const pageSize=20;
 const metricNumber=new Intl.NumberFormat('zh-CN');
-const packetTime=new Intl.DateTimeFormat('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3});
 type Packet=ReturnType<typeof packetContent>;
 type PacketResult={id:string;packet?:Packet;error?:string};
 
@@ -57,7 +58,7 @@ function PacketDetails({adapter,entry,version}:{adapter:HostAdapter;entry?:Timel
     <header className="monitor-section-heading"><h3>报文详情</h3>{entry&&<span className="mono">{messageLabel(entry.messageId)}</span>}</header>
     <div className="packet-detail-content">
       {!entry?<Empty>等待该终端的收发报文。</Empty>:!result?<p className="hint" role="status">正在读取报文详情…</p>:result.error?<p className="warning" role="status">{result.error}</p>:result.packet&&<>
-        <div className="packet-context"><span className={entry.direction==="send"?"send":"receive"}>{entry.direction==="send"?"终端 → 平台":"平台 → 终端"}</span><time dateTime={entry.timestamp} title={entry.timestamp}>{packetTime.format(new Date(entry.timestamp))}</time>{result.packet.serial!==undefined&&<span>流水号 {result.packet.serial}</span>}{!result.packet.omitted&&<span>{result.packet.frames.length} 帧</span>}</div>
+        <div className="packet-context"><span className={entry.direction==="send"?"send":"receive"}>{entry.direction==="send"?"终端 → 平台":"平台 → 终端"}</span><time dateTime={entry.timestamp} title={formatDateTime(entry.timestamp)}>{formatDateTime(entry.timestamp)}</time>{result.packet.serial!==undefined&&<span>流水号 {result.packet.serial}</span>}{!result.packet.omitted&&<span>{result.packet.frames.length} 帧</span>}</div>
         <h4>原始 Hex</h4>
         {result.packet.omitted?<p className="warning">该报文超过详情保留上限，原文已省略。</p>:result.packet.frames.length?<CodeEditor label="报文原始 Hex" language="hex" value={result.packet.frames.join("\n")} readOnly rows={3}/>:<p className="hint">该事件未保留原始字节。</p>}
         {result.packet.error&&<p className="warning">解析失败：{result.packet.error}</p>}
@@ -82,14 +83,14 @@ function TerminalPackets({adapter,taskId,terminal,events,dropped}:{adapter:HostA
         <Table.Header><Table.Column id="time" isRowHeader>时间</Table.Column><Table.Column id="direction">方向</Table.Column><Table.Column id="message">消息</Table.Column><Table.Column id="status">状态</Table.Column></Table.Header>
         <Table.Body renderEmptyState={()=><Empty>当前保留记录中没有该终端的{direction==="send"?"发送":direction==="receive"?"接收":"收发"}报文。</Empty>}>
           {packets.slice(currentPage*30,currentPage*30+30).map(entry=><Table.Row key={entry.id} id={entry.id}>
-            <Table.Cell className="mono monitor-time-cell"><time dateTime={entry.timestamp} title={entry.timestamp}>{packetTime.format(new Date(entry.timestamp))}</time></Table.Cell>
+            <Table.Cell className="mono monitor-time-cell"><time dateTime={entry.timestamp} title={formatDateTime(entry.timestamp)}>{formatDateTime(entry.timestamp)}</time></Table.Cell>
             <Table.Cell><span className={`monitor-direction ${entry.direction==="send"?"send":"receive"}`}>{entry.direction==="send"?<ArrowUpRight size={12}/>:<ArrowDownLeft size={12}/>} {entry.direction==="send"?"发送":"接收"}</span></Table.Cell>
             <Table.Cell><Link className="packet-select monitor-message" aria-label={`查看报文 ${entry.id}`} onPress={()=>setPinned(entry)}><span title={messageLabel(entry.messageId)}>{messageLabel(entry.messageId)}</span></Link></Table.Cell>
             <Table.Cell><Chip size="sm" variant="soft">{entry.status==="sent"?"已发送":entry.status==="received"?"已接收":entry.status}</Chip></Table.Cell>
           </Table.Row>)}
         </Table.Body>
       </Table.Content></Table.ScrollContainer>
-      <Table.Footer className="monitor-table-footer"><span className="hint">{pinned?"已固定所选报文":"跟随最新报文"} · 保留 {packets.length} 条</span><div className="monitor-pagination"><Button size="sm" variant="ghost" isIconOnly aria-label="上一页报文" isDisabled={currentPage===0} onPress={()=>setPage(currentPage-1)}><ChevronLeft size={13}/></Button><span className="hint">{currentPage+1} / {Math.max(1,Math.ceil(packets.length/30))}</span><Button size="sm" variant="ghost" isIconOnly aria-label="下一页报文" isDisabled={(currentPage+1)*30>=packets.length} onPress={()=>setPage(currentPage+1)}><ChevronRight size={13}/></Button></div></Table.Footer>
+      <Table.Footer className="monitor-table-footer"><span className="hint">{pinned?"已固定所选报文":"跟随最新报文"} · 保留 {packets.length} 条</span><PageNavigation label="终端收发报文分页" compact page={currentPage} pageCount={Math.ceil(packets.length/30)} onPageChange={setPage} previousLabel="上一页报文" nextLabel="下一页报文"/></Table.Footer>
     </Table>
     <PacketDetails adapter={adapter} entry={selected} version={terminal.version}/>
     <div className="monitor-retention">仅显示执行端当前保留的终端收发；{dropped>0?"早期记录已有淘汰。":"历史按上限淘汰。"}{paused?"暂停只冻结此处显示，模拟仍在运行。":"累计指标不受详情淘汰影响。"}</div>
@@ -143,7 +144,7 @@ const TerminalStatePane=memo(function TerminalStatePane({allCount,terminalCount,
             </Table.Row>;})}
           </Table.Body>
         </Table.Content></Table.ScrollContainer>
-        <Table.Footer className="monitor-table-footer"><span className="hint">{terminals.length} 个终端 · 第 {currentPage+1} 页</span><div className="monitor-pagination"><Button size="sm" variant="ghost" isIconOnly aria-label="上一页终端" isDisabled={currentPage===0} onPress={()=>onPage(currentPage-1)}><ChevronLeft size={13}/></Button><Button size="sm" variant="ghost" isIconOnly aria-label="下一页终端" isDisabled={(currentPage+1)*pageSize>=terminals.length} onPress={()=>onPage(currentPage+1)}><ChevronRight size={13}/></Button></div></Table.Footer>
+        <Table.Footer className="monitor-table-footer"><span className="hint">{terminals.length} 个终端 · 第 {currentPage+1} 页</span><PageNavigation label="模拟终端分页" compact page={currentPage} pageCount={Math.ceil(terminals.length/pageSize)} onPageChange={onPage} previousLabel="上一页终端" nextLabel="下一页终端"/></Table.Footer>
       </Table>
     </section>;
 });

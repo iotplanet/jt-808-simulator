@@ -727,6 +727,7 @@ async fn acceptance_is_atomic_detached_idempotent_and_freezes_revisions() {
             .history(&f.alice, selected.project_id.clone(), 0, 10)
             .await
             .unwrap()
+            .entries
             .is_empty()
     );
     // Dropped transport response after enqueue cannot cancel durable acceptance.

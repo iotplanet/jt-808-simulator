@@ -121,7 +121,7 @@ test('terminal selection fences delayed bodies, pause freezes only display, and 
  await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();if(call.operation==='runPacket'&&!delayed){delayed=true;const response=await route.fetch();await gate;await route.fulfill({response});}else await route.continue();});
  await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await expect.poll(()=>delayed).toBe(true);
  await page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true}).click();await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();release();
- await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toBeVisible();await expect(page.locator('.terminal-packet-list [data-selected="true"] .packet-select')).toHaveCount(1);await page.waitForTimeout(150);await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();expect(released).toBe(true);
+ await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toBeVisible();await expect(page.locator('.terminal-packet-list [data-selected="true"] .packet-select')).toHaveCount(1);await expect(page.locator('.terminal-packet-list .monitor-time-cell time').first()).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$/);await page.waitForTimeout(150);await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();expect(released).toBe(true);
  await page.getByRole('button',{name:'暂停显示',exact:true}).click();const before=await page.getByLabel('终端收发列表').innerText();const sent=(await rpc(page,'runMonitor',{runId:aRun})).snapshot.metrics.total.traffic.sentMessages;
  await expect.poll(async()=>(await rpc(page,'runMonitor',{runId:aRun})).snapshot.metrics.total.traffic.sentMessages).toBeGreaterThan(sent);expect(await page.getByLabel('终端收发列表').innerText()).toBe(before);
  await page.getByRole('button',{name:'继续实时',exact:true}).click();await page.getByRole('button',{name:'时间筛选',exact:true}).click();const startPicker=page.locator('.monitor-date-picker').first();for(const [segment,value] of [['year','2026'],['month','11'],['day','01'],['hour','12'],['minute','00'],['second','00']]){const input=startPicker.locator(`[data-type="${segment}"]`);await input.click();await input.pressSequentially(value);}await expect(startPicker.locator('[data-type="year"]')).toHaveAttribute('aria-valuenow','2026');
@@ -150,7 +150,7 @@ test('anomaly navigation uses its terminal and time; retained gaps never invent 
  await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();switch(call.operation){case 'runAnomalies':await route.fulfill({json:{entries:[{id:'retained-anomaly',terminalId,kind:'timeout',firstAt:'2026-11-04T01:02:03Z',lastAt:'2026-11-04T01:02:04Z',occurrences:2,retainedEvents:0,omittedEvents:4,truncated:true}],next:null,gaps:[]}});break;case 'runAnomaly':await route.fulfill({json:{state:'gap',reason:'anomalyRetention'}});break;case 'runPacket':await route.fulfill({json:{state:'gap',reason:'retention'}});break;default:await route.continue();}});
  await page.getByRole('treeitem',{name:'异常定位'}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'无法读取报文详情'})).toBeVisible();await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toHaveCount(0);
  await page.getByRole('tab',{name:'异常上下文',exact:true}).click();await page.getByRole('button',{name:terminalId,exact:true}).click();await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();await expect(page.locator('.monitor-date-picker').first().locator('[data-type="year"]')).toHaveAttribute('aria-valuenow','2026');
- await page.getByRole('button',{name:'查看前后文',exact:true}).click();await expect(page.getByText('异常上下文不可用：anomalyRetention',{exact:true})).toBeVisible();await expect(page.getByText('已保留上下文',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'查看前后文',exact:true}).click();await expect(page.locator('.monitor-data-notice[title="anomalyRetention"]')).toContainText('异常证据已按保留策略清理');await expect(page.getByText('已保留上下文',{exact:true})).toHaveCount(0);
  await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-anomaly',projectIds:[p.summary.id]});
 });
 
@@ -170,9 +170,9 @@ test('ten thousand historical segments load only one page and recovery links rem
  await register(page,`history-${Date.now()}`);const p=await rpc(page,'projectCreate',{name:'长期项目历史',description:'',config:config()});
  const at=new Date().toISOString();const history=Array.from({length:10000},(_,i)=>({id:`history-${i}`,projectId:p.summary.id,revision:1,requestId:`request-${i}`,lifecycle:'finished',outcome:'interrupted',health:{state:'degraded',reasons:['host interrupted'],lastSentAt:null,lastReceivedAt:null,lastPersistedAt:at,droppedObservations:0},createdAt:at,updatedAt:at,deadlineAt:null,resumedFromRunId:i<9999?`history-${i+1}`:null}));
  const requests:{offset:number;limit:number;bytes:number}[]=[];
- await page.route('**/api/v1/rpc',async route=>{const {operation,input}=route.request().postDataJSON();if(operation!=='runHistory'){await route.fallback();return;}expect(input.limit).toBe(20);const rows=history.slice(input.offset,input.offset+input.limit);requests.push({...input,bytes:Buffer.byteLength(JSON.stringify(rows))});await route.fulfill({json:rows});});
- await page.getByRole('treeitem',{name:'长期项目历史'}).click();await page.locator('.current-project').getByRole('button',{name:'运行历史',exact:true}).click();await expect(page.locator('.project-history tbody tr')).toHaveCount(20);await expect(page.locator('.project-history tbody tr').first()).toContainText('history-1');
- await page.locator('.project-history').getByRole('button',{name:'下一页',exact:true}).click();await expect(page.locator('.project-history tbody tr').first()).toContainText('history-20');expect(requests.some(r=>r.offset===20)).toBe(true);expect(requests.every(r=>r.limit===20)).toBe(true);
+ await page.route('**/api/v1/rpc',async route=>{const {operation,input}=route.request().postDataJSON();if(operation!=='runHistory'){await route.fallback();return;}expect(input.limit).toBe(20);const rows=history.slice(input.offset,input.offset+input.limit);requests.push({...input,bytes:Buffer.byteLength(JSON.stringify(rows))});await route.fulfill({json:{entries:rows,total:history.length,offset:input.offset,limit:input.limit}});});
+ await page.getByRole('treeitem',{name:'长期项目历史'}).click();await page.locator('.current-project').getByRole('button',{name:'运行历史',exact:true}).click();await expect(page.locator('.project-history tbody tr')).toHaveCount(20);await expect(page.locator('.project-history tbody tr').first()).toContainText('history-1');await expect(page.getByRole('navigation',{name:'运行历史分页'})).toContainText('共 10,000 条 · 第 1 / 500 页 · 每页 20 条');
+ await page.locator('.project-history').getByRole('button',{name:'下一页',exact:true}).click();await expect(page.locator('.project-history tbody tr').first()).toContainText('history-20');expect(requests.some(r=>r.offset===20)).toBe(true);expect(requests.every(r=>r.limit===20)).toBe(true);await expect(page.getByRole('navigation',{name:'运行历史分页'})).toContainText('第 2 / 500 页');await page.getByRole('navigation',{name:'运行历史分页'}).getByRole('button',{name:'第 500 页',exact:true}).click();await expect(page.locator('.project-history tbody tr').first()).toContainText('history-9980');await expect(page.getByRole('navigation',{name:'运行历史分页'}).getByRole('button',{name:'下一页',exact:true})).toBeDisabled();
  const dom=await page.locator('*').count();expect(dom).toBeLessThan(1500);await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.getByLabel('编辑项目名称')).toHaveValue('长期项目历史');
  await mkdir('artifacts/validation',{recursive:true});await writeFile('artifacts/validation/project-history-scale.json',JSON.stringify({historicalSegments:10000,renderedRows:20,dom,requests,source:'UI contract fixture; no claim of 10000 actual executions'},null,2));
 });
@@ -211,6 +211,7 @@ test('monitor tool tabs preserve terminal and unfinished input, load on demand a
  const project=await rpc(page,'projectCreate',{name:'终端工具页签',description:'',config:c});
  const group=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'tool-tabs-start',projects:[{projectId:project.summary.id,revision:1}]});
  const runId=group.members[0].runId;
+ expect(runId).toMatch(/^\d{8}-\d{9}-[0-9a-f]{16}$/);
  const reads:Record<string,number>={};const deferred=['runScenario','runAnomalies','runMetrics','runFrozen','requestResult','runGroup'];let sent:any;
  await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();if(deferred.includes(call.operation))reads[call.operation]=(reads[call.operation]??0)+1;if(call.operation==='runSend')sent=call.input;await route.continue();});
  await page.getByRole('treeitem',{name:'终端工具页签',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();
@@ -222,14 +223,34 @@ test('monitor tool tabs preserve terminal and unfinished input, load on demand a
  const tabs=tools.getByRole('tablist',{name:'终端监控工具',exact:true});
  await expect(tabs.getByRole('tab')).toHaveCount(6);await expect(tabs.getByRole('tab',{name:'手动交互',exact:true})).toHaveAttribute('aria-selected','true');
  expect(deferred.every(name=>!reads[name])).toBe(true);
+ const manualTabs=tools.getByRole('tablist',{name:'手动交互显示方式',exact:true});
+ await expect(manualTabs.getByRole('tab',{name:'可视化',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(tools.getByRole('heading',{name:'常用报文模板',exact:true})).toBeVisible();
+ await expect(tools.getByRole('textbox',{name:'手动报文',exact:true})).toHaveCount(0);
+ await manualTabs.getByRole('tab',{name:'原始 JSON',exact:true}).click();
  const draft='{"type":"heartbeat","unfinished":';await page.getByLabel('手动报文',{exact:true}).fill(draft);
  await tabs.getByRole('tab',{name:'场景与参考',exact:true}).click();await expect.poll(()=>reads.runScenario??0).toBeGreaterThan(0);await expect(page.getByLabel('手动报文',{exact:true})).toHaveCount(0);
  await tabs.getByRole('tab',{name:'异常上下文',exact:true}).click();await expect.poll(()=>reads.runAnomalies??0).toBeGreaterThan(0);
- await tabs.getByRole('tab',{name:'保留与落盘',exact:true}).click();await expect(tools.getByRole('tabpanel')).toContainText('packetPersistence');
+ await tabs.getByRole('tab',{name:'保留与落盘',exact:true}).click();
+ await expect(tools.locator('.monitor-tools-terminal')).toHaveText('本次运行 · 所有终端');
+ const recording=tools.getByRole('region',{name:'本次运行记录保存状态',exact:true});
+ const recordingTabs=recording.getByRole('tablist',{name:'记录保存显示方式',exact:true});
+ await expect(recordingTabs.getByRole('tab')).toHaveCount(2);
+ await expect(recordingTabs.getByRole('tab',{name:'可视化',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(recording).toContainText('记录完整性');
+ await expect(recording).toContainText('近期显示缓存');
+ await expect(recording).toContainText('后台保存');
+ await expect(tools.getByRole('region',{name:'记录保存原始数据编辑器',exact:true})).toHaveCount(0);
+ await recordingTabs.getByRole('tab',{name:'原始 JSON',exact:true}).click();
+ await expect(recording).toContainText('packetPersistence');
+ await expect(recording.locator('.recording-status-sections')).toHaveCount(0);
+ await recordingTabs.getByRole('tab',{name:'可视化',exact:true}).click();
+ await expect(recording).toContainText('记录完整性');
+ await expect(tools.getByRole('region',{name:'记录保存原始数据编辑器',exact:true})).toHaveCount(0);
  await tabs.getByRole('tab',{name:'指标历史',exact:true}).click();await expect.poll(()=>reads.runMetrics??0).toBeGreaterThan(0);
  await tabs.getByRole('tab',{name:'冻结配置',exact:true}).click();await expect.poll(()=>reads.runFrozen??0).toBe(1);
  const controlButton=page.locator('.project-run-actions').getByRole('button',{name:'控制结果',exact:true});await controlButton.click();await expect(page.locator('.project-control-panel')).toContainText('还没有此项目的启动或停止返回结果');expect(reads.requestResult??0).toBe(0);expect(reads.runGroup??0).toBe(0);await controlButton.click();
- await expect(tabs.getByRole('tab',{selected:true})).toHaveCount(1);await expect(tools.getByRole('tabpanel')).toHaveCount(1);
+ await expect(tabs.getByRole('tab',{selected:true})).toHaveCount(1);await expect(tools.locator('.monitor-tools-panel')).toHaveCount(1);await expect(tools.getByRole('tablist',{name:'冻结配置显示方式',exact:true}).getByRole('tab',{selected:true})).toHaveCount(1);
  await tabs.getByRole('tab',{name:'冻结配置',exact:true}).focus();await page.keyboard.press('Home');await expect(page.getByLabel('手动报文',{exact:true})).toHaveText(draft);
  await setChecked(page,'原始 Hex（保持输入字节）');await page.getByLabel('手动报文',{exact:true}).fill('7E00');
  await page.keyboard.press('Tab');await tabs.getByRole('tab',{name:'手动交互',exact:true}).focus();await page.keyboard.press('ArrowRight');await expect(tabs.getByRole('tab',{name:'场景与参考',exact:true})).toHaveAttribute('aria-selected','true');await page.keyboard.press('ArrowLeft');
@@ -250,6 +271,51 @@ test('monitor tool tabs preserve terminal and unfinished input, load on demand a
   await page.setViewportSize({width:1440,height:1000});await tools.scrollIntoViewIfNeeded();await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-monitor-tools.png`});
  }
  await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'tool-tabs-stop',projectIds:[project.summary.id]});
+});
+
+test('monitor visual tools explain checkpoints and retained evidence without requiring raw JSON',async({page})=>{
+ await register(page,`visual-tools-${Date.now()}`);
+ const c=config();c.profile.groups=[{...c.profile.groups[2],count:1}];
+ const p=await rpc(page,'projectCreate',{name:'可视化监控工具',description:'',config:c});
+ const group=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'visual-tools-start',projects:[{projectId:p.summary.id,revision:1}]});
+ const runId=group.members[0].runId;
+ await expect.poll(async()=>(await rpc(page,'runMonitor',{runId})).snapshot.terminals.length).toBe(1);
+ const terminalId=(await rpc(page,'runMonitor',{runId})).snapshot.terminals[0].id;
+ const at='2026-11-06T12:44:47.703Z';let referencePage:number|undefined;let evidencePacketReads=0;let showSteps=false;
+ const event={id:'independent-evidence',taskId:runId,source:'terminal',terminalId,messageId:2,direction:'send',status:'sent',timestamp:at,requestId:'evidence-request',detail:{frames:['7E007E'],serial:1}};
+ const anomaly={id:'visual-anomaly',terminalId,kind:'requestTimeout',firstAt:at,lastAt:at,occurrences:2,retainedEvents:1,omittedEvents:3,truncated:true};
+ await page.route('**/api/v1/rpc',async route=>{
+  const {operation,input}=route.request().postDataJSON();
+  switch(operation){
+   case 'runScenario':await route.fulfill({json:{progress:{scenarioName:'长跑摘要',completedSteps:187,failedSteps:0,droppedSteps:110,retainedSteps:77,finished:true,outcome:'passed'},steps:showSteps?[{stepId:'assert-ack',stepPath:'loop[3].assert',startedAt:at,endedAt:'2026-11-06T12:44:47.706Z',outcome:'passed',expected:{result:'success'},actual:{result:'success'},error:null}]:[],total:showSteps?1:0,offset:0,dropped:110,historyGap:true}});return;
+   case 'runMetrics':await route.fulfill({json:{buckets:[{terminalId,bucketAt:at,bucketSeconds:60,counts:{sentMessages:7,receivedMessages:6,successfulOperations:6,failedOperations:0,timedOutOperations:1,retries:0,confirmedPositionPoints:5}}],cumulative:{[terminalId]:{sentMessages:999,receivedMessages:998,successfulOperations:997,failedOperations:0,timedOutOperations:1,decodeErrors:0,retries:0,confirmedPositionPoints:990}},next:null,gaps:[{reason:'metricRetention',firstAt:at,lastAt:at,affectedEvents:10}]}});return;
+   case 'runAnomalies':await route.fulfill({json:{entries:[anomaly],next:null,gaps:[]}});return;
+   case 'runAnomaly':await route.fulfill({json:{state:'available',context:{summary:anomaly,events:[event]}}});return;
+   case 'referenceSessions':referencePage=input.page;await route.fulfill({json:{source:'xtreamSessionQuery',queriedAt:at,original:{records:[{terminalId,protocolVersion:'VERSION_2019'}],total:1}}});return;
+   case 'runPacket':if(input.eventId==='independent-evidence')evidencePacketReads++;break;
+  }
+  await route.continue();
+ });
+ await page.getByRole('treeitem',{name:'可视化监控工具',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();
+ const tools=page.getByRole('region',{name:'终端工具区',exact:true});const tabs=tools.getByRole('tablist',{name:'终端监控工具',exact:true});
+ await tabs.getByRole('tab',{name:'场景与参考',exact:true}).click();
+ await expect(tools.getByRole('heading',{name:'长跑摘要',exact:true})).toBeVisible();
+ await expect(tools.locator('.recording-fact').filter({hasText:'累计完成步骤'})).toContainText('187');
+ await expect(tools).toContainText('此快照未提供可查询的步骤明细，不代表场景没有执行');
+ await expect(tools.locator('.json-view')).toHaveCount(0);
+ showSteps=true;await tools.getByRole('button',{name:'loop[3].assert',exact:true}).click();await expect(tools.locator('.monitor-data-detail-row')).toContainText('步骤详情 · loop[3].assert');await expect(tools.locator('.monitor-data-detail-row')).toContainText('实际');
+ await tools.getByRole('button',{name:'查询参考会话',exact:true}).click();await expect(tools.getByRole('grid',{name:'参考服务会话',exact:true})).toContainText('VERSION_2019');expect(referencePage).toBe(0);
+ await tools.getByRole('tablist',{name:'场景与参考显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();await expect(tools.locator('.json-view')).toContainText('completedSteps');
+ await tabs.getByRole('tab',{name:'指标历史',exact:true}).click();
+ await expect(tools.locator('.recording-fact').filter({hasText:'发送消息'})).toContainText('999');
+ await expect(tools.getByRole('grid',{name:'终端指标时间桶',exact:true})).toContainText('7 / 6');
+ await expect(tools).toContainText('早期指标已按保存期限清理');await expect(tools.locator('.json-view')).toHaveCount(0);
+ await tools.getByRole('tablist',{name:'指标历史显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();await expect(tools.locator('.json-view')).toContainText('cumulative');
+ await tabs.getByRole('tab',{name:'冻结配置',exact:true}).click();await expect(tools.getByRole('grid',{name:'冻结终端分组',exact:true})).toContainText('00000000015800000001');await expect(tools).toContainText('启动时快照 · 只读');await expect(tools.locator('.json-view')).toHaveCount(0);
+ await tools.getByRole('tablist',{name:'冻结配置显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();await expect(tools.locator('.json-view')).toContainText('recentSeconds');
+ await tabs.getByRole('tab',{name:'异常上下文',exact:true}).click();await tools.getByRole('button',{name:'查看前后文',exact:true}).click();await expect(tools).toContainText('上下文不完整');await tools.getByRole('button',{name:'查看事件',exact:true}).click();await expect(tools.locator('.monitor-wire code')).toHaveText('7E007E');expect(evidencePacketReads).toBe(0);await expect(tools.locator('.json-view')).toHaveCount(0);
+ await tools.getByRole('tablist',{name:'异常上下文显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();await expect(tools.getByRole('region',{name:'所选异常原始数据编辑器',exact:true})).toContainText('requestTimeout');
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'visual-tools-stop',projectIds:[p.summary.id]});
 });
 
 test('the project control button toggles receipts beside report download independently of terminal tools',async({page})=>{

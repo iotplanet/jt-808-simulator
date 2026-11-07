@@ -3,6 +3,165 @@ use crate::storage::identity;
 use jt808_protocol::ErrorCategory;
 
 #[tokio::test]
+async fn run_history_totals_are_project_scoped_and_stale_pages_return_the_last_page() {
+    let root = std::env::temp_dir().join(format!("jt808-history-count-{}", identity()));
+    let host = ProjectHost::open(&root, Default::default()).await.unwrap();
+    for username in ["alice", "bob"] {
+        host.accounts()
+            .register(username, "test-password")
+            .await
+            .unwrap();
+    }
+    let mut users = Vec::new();
+    for username in ["alice", "bob"] {
+        let login = host
+            .accounts()
+            .login(username, "test-password")
+            .await
+            .unwrap();
+        users.push(host.accounts().authenticate(&login.token).await.unwrap());
+    }
+    let alice = &users[0];
+    let bob = &users[1];
+    let document: ProjectDocument = serde_json::from_str(include_str!(
+        "../../../examples/projects/mixed-terminal-project.json"
+    ))
+    .unwrap();
+    let mut projects = Vec::new();
+    for (owner, name) in [
+        (alice, "history"),
+        (alice, "other"),
+        (bob, "foreign"),
+        (alice, "empty"),
+    ] {
+        projects.push(
+            host.projects()
+                .create(owner, name.into(), "".into(), document.config.clone())
+                .await
+                .unwrap(),
+        );
+    }
+    let owned_project = projects[0].summary.id.clone();
+    let empty_project = projects[3].summary.id.clone();
+    let seeds: Vec<_> = projects
+        .iter()
+        .zip([20, 7, 3, 0])
+        .enumerate()
+        .map(|(project_index, (project, count))| {
+            (
+                if project_index == 2 {
+                    bob.id()
+                } else {
+                    alice.id()
+                }
+                .to_owned(),
+                project.summary.id.clone(),
+                project_index,
+                count,
+            )
+        })
+        .collect();
+    host.database.transaction(move |tx| {
+        let health = serde_json::to_string(&RunHealth::default()).map_err(io_error)?;
+        let now = crate::storage::timestamp();
+        for (owner, project, project_index, count) in seeds {
+            for index in 0..count {
+                tx.execute("INSERT INTO runs(id,user_id,project_id,revision,request_id,lifecycle,outcome,health_json,frozen_json,created_at,updated_at,endpoints_released) VALUES (?1,?2,?3,1,?1,'finished','passed',?4,'{}',?5,?5,1)",
+                    rusqlite::params![format!("history-{project_index}-{index:04}"), owner, project, health, now]).map_err(io_error)?;
+            }
+        }
+        Ok(())
+    }).await.unwrap();
+    let request = |project_id: &str, offset, limit| ProjectCall::RunHistory {
+        project_id: project_id.into(),
+        offset,
+        limit,
+    };
+    let first = host
+        .call(alice, request(&owned_project, 0, 20))
+        .await
+        .unwrap();
+    assert_eq!(first["total"], 20);
+    assert_eq!(first["offset"], 0);
+    assert_eq!(first["limit"], 20);
+    assert_eq!(first["entries"].as_array().unwrap().len(), 20);
+    assert_eq!(first["entries"][0]["id"], "history-0-0019");
+    // An exact multiple of the page size has no additional empty page.
+    let past_end = host
+        .call(alice, request(&owned_project, 20, 20))
+        .await
+        .unwrap();
+    assert_eq!(past_end, first);
+    let last = host
+        .call(alice, request(&owned_project, 10, 10))
+        .await
+        .unwrap();
+    assert_eq!(last["total"], 20);
+    assert_eq!(last["offset"], 10);
+    assert_eq!(last["entries"].as_array().unwrap().len(), 10);
+    assert_eq!(last["entries"][0]["id"], "history-0-0009");
+    assert_eq!(
+        host.call(alice, request(&owned_project, u32::MAX, 10))
+            .await
+            .unwrap(),
+        last
+    );
+    let empty = host
+        .call(alice, request(&empty_project, 40, 20))
+        .await
+        .unwrap();
+    assert_eq!(empty, json!({"entries":[],"total":0,"offset":0,"limit":20}));
+    assert_eq!(
+        host.call(bob, request(&owned_project, 0, 20))
+            .await
+            .unwrap_err(),
+        host.call(bob, request("absent", 0, 20)).await.unwrap_err()
+    );
+    for limit in [0, 101] {
+        assert!(
+            host.call(alice, request(&owned_project, 0, limit))
+                .await
+                .is_err()
+        );
+    }
+    let owner = alice.id().to_owned();
+    let project = owned_project.clone();
+    host.database.transaction(move |tx| {
+        tx.execute("INSERT INTO runs(id,user_id,project_id,revision,request_id,lifecycle,outcome,health_json,frozen_json,created_at,updated_at,endpoints_released) VALUES ('history-0-0020',?1,?2,1,'new-run','finished','passed',?3,'{}',?4,?4,1)",
+            rusqlite::params![owner, project, serde_json::to_string(&RunHealth::default()).map_err(io_error)?, crate::storage::timestamp()]).map_err(io_error)?;
+        Ok(())
+    }).await.unwrap();
+    let partial = host
+        .call(alice, request(&owned_project, 20, 20))
+        .await
+        .unwrap();
+    assert_eq!(partial["total"], 21);
+    assert_eq!(partial["offset"], 20);
+    assert_eq!(partial["entries"].as_array().unwrap().len(), 1);
+    // Retention can shrink history while the selected page is open.
+    host.database
+        .transaction(move |tx| {
+            tx.execute(
+                "DELETE FROM runs WHERE id LIKE 'history-0-%' AND id >= 'history-0-0005'",
+                [],
+            )
+            .map_err(io_error)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let shrunk = host
+        .call(alice, request(&owned_project, 10, 10))
+        .await
+        .unwrap();
+    assert_eq!(shrunk["total"], 5);
+    assert_eq!(shrunk["offset"], 0);
+    assert_eq!(shrunk["entries"].as_array().unwrap().len(), 5);
+    host.shutdown().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn authenticated_operation_surface_rejects_owner_fields_and_foreign_subresources() {
     let root = std::env::temp_dir().join(format!("jt808-host-contract-{}", identity()));
     let host = ProjectHost::open(&root, Default::default()).await.unwrap();

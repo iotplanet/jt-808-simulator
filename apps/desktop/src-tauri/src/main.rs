@@ -33,6 +33,8 @@ enum AccountCall {
     Login {
         username: String,
         password: String,
+        #[serde(default)]
+        remember: bool,
     },
     Logout {
         generation: String,
@@ -61,9 +63,15 @@ async fn account_call(
                 .register(&username, &password)
                 .await?
         )),
-        AccountCall::Login { username, password } => {
-            Ok(json!(native.login(label, &username, &password).await?))
-        }
+        AccountCall::Login {
+            username,
+            password,
+            remember,
+        } => Ok(json!(
+            native
+                .login_with_remember(label, &username, &password, remember)
+                .await?
+        )),
         AccountCall::Logout { generation } => {
             native.logout(label, &generation).await?;
             Ok(Value::Null)

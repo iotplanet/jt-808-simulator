@@ -1021,7 +1021,7 @@ impl HostRegistry {
                 .at("groups"));
             }
         }
-        let id = identity();
+        let id = run_identity()?;
         let now = timestamp();
         let summary = TaskSummary {
             id: id.clone(),

@@ -21,11 +21,14 @@ mod project_runs;
 mod projects;
 mod reference;
 mod registry;
+mod remembered_session;
 mod report_artifacts;
 mod retention;
 mod run;
 mod storage;
-pub use accounts::{AccountOptions, AccountService, AuthenticatedUser, LoginSession};
+pub use accounts::{
+    AccountOptions, AccountService, AuthenticatedUser, LoginSession, REMEMBERED_SESSION_TTL,
+};
 pub use anomalies::{AnomalyBody, AnomalyContext, AnomalyPage, AnomalySummary};
 pub use backup::{BackupFile, BackupManifest, backup_workspace, restore_workspace};
 pub use codec::*;

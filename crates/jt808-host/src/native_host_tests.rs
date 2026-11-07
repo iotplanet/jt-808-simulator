@@ -2,6 +2,162 @@ use super::*;
 use serde_json::json;
 
 #[tokio::test]
+async fn remembered_login_survives_window_and_host_restart_until_explicit_logout() {
+    let root = std::env::temp_dir().join(format!("jt808-native-remember-{}", identity()));
+    let host = ProjectHost::open(&root, Default::default()).await.unwrap();
+    host.accounts()
+        .register("alice", "test-password")
+        .await
+        .unwrap();
+    let native = NativeProjectHost::new(host.clone());
+    let first = native
+        .login_with_remember("main", "alice", "test-password", true)
+        .await
+        .unwrap();
+    assert!(first.notice.is_none());
+    let saved = crate::remembered_session::read(&root).unwrap().unwrap();
+    assert!(
+        !std::fs::read_to_string(root.join(crate::remembered_session::FILE_NAME))
+            .unwrap()
+            .contains("test-password")
+    );
+    assert!(json!(first).get("token").is_none());
+    let window_user = native.user("main", &first.generation).await.unwrap();
+    native.close_window("main").await.unwrap();
+    assert!(host.accounts().validate(&window_user).await.is_err());
+    assert!(host.accounts().authenticate(&saved.token).await.is_ok());
+    let reopened = native.session("main").await.unwrap().unwrap();
+    assert_ne!(reopened.generation, first.generation);
+    assert_eq!(reopened.session.expires_at, first.session.expires_at);
+    let second = native.session("second").await.unwrap().unwrap();
+    assert_ne!(second.generation, reopened.generation);
+    native.close_window("main").await.unwrap();
+    native.close_window("second").await.unwrap();
+    host.shutdown().await.unwrap();
+    drop(native);
+    drop(host);
+
+    let host = ProjectHost::open(&root, Default::default()).await.unwrap();
+    let native = NativeProjectHost::new(host.clone());
+    let restored = native.session("main").await.unwrap().unwrap();
+    assert_eq!(restored.session.user.username, "alice");
+    assert_eq!(restored.session.expires_at, first.session.expires_at);
+    let other = native.session("other").await.unwrap().unwrap();
+    native.logout("main", &restored.generation).await.unwrap();
+    assert!(!root.join(crate::remembered_session::FILE_NAME).exists());
+    assert!(host.accounts().authenticate(&saved.token).await.is_err());
+    assert!(native.session("main").await.unwrap().is_none());
+    assert!(native.session("new-window").await.unwrap().is_none());
+    assert!(native.user("other", &other.generation).await.is_ok());
+    native.close_window("other").await.unwrap();
+    host.shutdown().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn remembered_login_is_replaced_only_after_valid_login_and_revoked_on_password_change() {
+    let root = std::env::temp_dir().join(format!("jt808-native-remember-{}", identity()));
+    let host = ProjectHost::open(&root, Default::default()).await.unwrap();
+    host.accounts()
+        .register("alice", "test-password")
+        .await
+        .unwrap();
+    host.accounts()
+        .register("bob", "test-password")
+        .await
+        .unwrap();
+    let native = NativeProjectHost::new(host.clone());
+    native
+        .login_with_remember("a", "alice", "test-password", true)
+        .await
+        .unwrap();
+    let alice = crate::remembered_session::read(&root).unwrap().unwrap();
+    assert!(
+        native
+            .login_with_remember("a", "bob", "wrong-password", true)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        crate::remembered_session::read(&root)
+            .unwrap()
+            .unwrap()
+            .token,
+        alice.token
+    );
+    native
+        .login_with_remember("b", "bob", "test-password", true)
+        .await
+        .unwrap();
+    assert!(host.accounts().authenticate(&alice.token).await.is_err());
+    let bob = crate::remembered_session::read(&root).unwrap().unwrap();
+    // A different account signing out must not clear Bob's device credential.
+    let a = native.session("a").await.unwrap().unwrap();
+    native.logout("a", &a.generation).await.unwrap();
+    assert_eq!(
+        crate::remembered_session::read(&root)
+            .unwrap()
+            .unwrap()
+            .token,
+        bob.token
+    );
+    let b = native.session("b").await.unwrap().unwrap();
+    native
+        .change_password("b", &b.generation, "test-password", "new-password")
+        .await
+        .unwrap();
+    assert!(!root.join(crate::remembered_session::FILE_NAME).exists());
+    assert!(host.accounts().authenticate(&bob.token).await.is_err());
+    assert!(native.session("b").await.unwrap().is_none());
+    native
+        .login_with_remember("b", "bob", "new-password", true)
+        .await
+        .unwrap();
+    let bob = crate::remembered_session::read(&root).unwrap().unwrap();
+    let normal = native.login("b", "bob", "new-password").await.unwrap();
+    assert!(!root.join(crate::remembered_session::FILE_NAME).exists());
+    assert!(host.accounts().authenticate(&bob.token).await.is_err());
+    native.close_window("b").await.unwrap();
+    assert!(native.user("b", &normal.generation).await.is_err());
+    assert!(native.session("b").await.unwrap().is_none());
+    host.shutdown().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn unavailable_remembered_file_does_not_block_manual_login_or_persist_unusable_sessions() {
+    let root = std::env::temp_dir().join(format!("jt808-native-remember-{}", identity()));
+    let host = ProjectHost::open(&root, Default::default()).await.unwrap();
+    host.accounts()
+        .register("alice", "test-password")
+        .await
+        .unwrap();
+    let native = NativeProjectHost::new(host.clone());
+    std::fs::create_dir(root.join(crate::remembered_session::FILE_NAME)).unwrap();
+    assert!(native.session("main").await.unwrap().is_none());
+    let account = native
+        .login_with_remember("main", "alice", "test-password", true)
+        .await
+        .unwrap();
+    assert!(account.notice.as_deref().unwrap().contains("已登录"));
+    assert!(native.user("main", &account.generation).await.is_ok());
+    let count: usize = host
+        .accounts()
+        .database()
+        .call(|c| {
+            c.query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))
+                .map_err(crate::storage::io_error)
+        })
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    native.close_window("main").await.unwrap();
+    assert!(native.session("main").await.unwrap().is_none());
+    host.shutdown().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn windows_keep_private_sessions_events_files_and_stale_generations() {
     let root = std::env::temp_dir().join(format!("jt808-native-{}", identity()));
     let host = ProjectHost::open(&root, Default::default()).await.unwrap();

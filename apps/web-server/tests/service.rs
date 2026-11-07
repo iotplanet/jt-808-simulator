@@ -187,6 +187,99 @@ impl Service {
         std::fs::remove_dir_all(self.root).unwrap();
     }
 }
+#[tokio::test]
+async fn remembered_login_uses_expiring_http_only_cookie_and_logout_revokes_it() {
+    let service = Service::new(Duration::from_secs(600)).await;
+    service.register("alice").await;
+    let normal = service
+        .post(
+            "/api/v1/session",
+            "",
+            json!({"username":"alice","password":"test-password"}),
+        )
+        .await;
+    assert_eq!(normal.status(), StatusCode::OK);
+    let normal_cookie = normal.headers()["set-cookie"].to_str().unwrap();
+    assert!(normal_cookie.contains("HttpOnly; SameSite=Strict"));
+    assert!(!normal_cookie.contains("Max-Age"));
+    let normal_body: Value = normal.json().await.unwrap();
+
+    let remembered = service
+        .post(
+            "/api/v1/session",
+            "",
+            json!({"username":"alice","password":"test-password","remember":true}),
+        )
+        .await;
+    assert_eq!(remembered.status(), StatusCode::OK);
+    let cookie = remembered.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(cookie.contains("HttpOnly; SameSite=Strict; Max-Age=2592000"));
+    let remembered_body: Value = remembered.json().await.unwrap();
+    assert!(remembered_body.get("token").is_none());
+    assert!(
+        remembered_body["session"]["expiresAt"].as_str().unwrap()
+            > normal_body["session"]["expiresAt"].as_str().unwrap()
+    );
+    let cookie = cookie.split(';').next().unwrap();
+    let restored = service.get("/api/v1/session", cookie).await;
+    assert_eq!(restored.status(), StatusCode::OK);
+    assert_eq!(restored.json::<Value>().await.unwrap(), remembered_body);
+    let logout = service
+        .client
+        .delete(format!("{}/api/v1/session", service.url))
+        .header("Origin", &service.url)
+        .header("Cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::OK);
+    assert!(
+        logout.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .contains("Max-Age=0")
+    );
+    assert_eq!(
+        service.get("/api/v1/session", cookie).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    let remembered = service
+        .post(
+            "/api/v1/session",
+            "",
+            json!({"username":"alice","password":"test-password","remember":true}),
+        )
+        .await;
+    let cookie = remembered.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let normal = service.login("alice").await;
+    assert_eq!(
+        service
+            .post(
+                "/api/v1/account/password",
+                &normal,
+                json!({"currentPassword":"test-password","newPassword":"new-password"})
+            )
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        service.get("/api/v1/session", &cookie).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    service.close().await;
+}
+
 fn config(port: u16, phone: &str) -> Value {
     json!({"profile":{"formatVersion":1,"server":{"transport":"tcp","host":"127.0.0.1","port":port},"scenario":"builtin:register-location","duration":"60s","groups":[{"version":"2019","range":{"start":phone,"end":phone},"count":1}],"limits":{"responseTimeout":"500ms","connectTimeout":"500ms","shutdownGrace":"30ms","reconnectAttempts":0}},"resources":{"scenarios/exact.json":"{ \"formatVersion\": 1, \"name\": \"precise\", \"variables\": {\"seed\":18446744073709551615}, \"steps\": [] }"},"execution":{"duration":{"mode":"continuous"},"reconnect":{"mode":"finite","attempts":0},"failure":"continue","recovery":{"source":"builtin"}},"retention":{},"reference":null})
 }

@@ -57,7 +57,7 @@ test('HEX editing and packet viewers preserve raw bytes and readonly content',as
     await page.keyboard.press('Alt+4');const wire=page.getByRole('textbox',{name:'报文原始 Hex',exact:true});await expect(wire).toBeVisible();await expect(wire).toHaveAttribute('aria-readonly','true');
     const original=await wire.innerText();await wire.click();await wire.press('End');await wire.pressSequentially('FF');await expect(wire).toHaveText(original);
     await expect(page.locator('.packet-detail-content .json-view .cm-lineNumbers')).toBeVisible();
-    await page.getByRole('tab',{name:'手动交互',exact:true}).click();const rawCheckbox=page.getByRole('checkbox',{name:'原始 Hex（保持输入字节）',exact:true});await page.locator('[data-slot=checkbox]').filter({has:rawCheckbox}).locator('[data-slot=checkbox-content]').click();
+    await page.getByRole('tab',{name:'手动交互',exact:true}).click();await page.getByRole('tablist',{name:'手动交互显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();const rawCheckbox=page.getByRole('checkbox',{name:'原始 Hex（保持输入字节）',exact:true});await page.locator('[data-slot=checkbox]').filter({has:rawCheckbox}).locator('[data-slot=checkbox-content]').click();
     await expect(page.getByRole('textbox',{name:'手动报文',exact:true}).locator('xpath=ancestor::section[contains(@class,"code-editor")]')).toHaveAttribute('data-language','hex');
     await page.screenshot({animations:'disabled',path:'artifacts/ui/code-editor-packet-readonly.png'});
   }finally{await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'editor-stop',projectIds:[project.summary.id]});await expect.poll(async()=>(await rpc(page,'runGet',{runId})).lifecycle).toBe('finished');}

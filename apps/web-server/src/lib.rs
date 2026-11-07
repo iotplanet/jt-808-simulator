@@ -165,9 +165,12 @@ impl WebApplication {
         }
         Ok(user)
     }
-    fn cookie(&self, token: &str, age: u64) -> String {
+    fn cookie(&self, token: &str, age: Option<u64>) -> String {
+        let lifetime = age
+            .map(|age| format!("; Max-Age={age}"))
+            .unwrap_or_default();
         format!(
-            "jt808_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{}",
+            "jt808_session={token}; Path=/; HttpOnly; SameSite=Strict{lifetime}{}",
             if self.0.secure { "; Secure" } else { "" }
         )
     }
@@ -234,15 +237,23 @@ struct Credentials {
     username: String,
     password: String,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginCredentials {
+    username: String,
+    password: String,
+    #[serde(default)]
+    remember: bool,
+}
 async fn login(
     State(app): State<WebApplication>,
-    Json(input): Json<Credentials>,
+    Json(input): Json<LoginCredentials>,
 ) -> WebResult<Response> {
     let session = app
         .0
         .host
         .accounts()
-        .login(&input.username, &input.password)
+        .login_with_remember(&input.username, &input.password, input.remember)
         .await?;
     let user = app.0.host.accounts().authenticate(&session.token).await?;
     let mut response = Json(
@@ -251,10 +262,14 @@ async fn login(
     .into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
-        HeaderValue::from_str(&app.cookie(
-            &session.token,
-            app.0.host.accounts().session_ttl().as_secs(),
-        ))
+        HeaderValue::from_str(
+            &app.cookie(
+                &session.token,
+                input
+                    .remember
+                    .then_some(jt808_host::REMEMBERED_SESSION_TTL.as_secs()),
+            ),
+        )
         .expect("session cookie"),
     );
     Ok(response)
@@ -291,7 +306,7 @@ async fn logout(State(app): State<WebApplication>, headers: HeaderMap) -> WebRes
     let mut response = Json(json!({"authenticated":false})).into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
-        HeaderValue::from_str(&app.cookie("", 0)).expect("session cookie"),
+        HeaderValue::from_str(&app.cookie("", Some(0))).expect("session cookie"),
     );
     Ok(response)
 }
@@ -314,7 +329,7 @@ async fn change_password(
     let mut response = Json(json!({"authenticated":false})).into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
-        HeaderValue::from_str(&app.cookie("", 0)).expect("session cookie"),
+        HeaderValue::from_str(&app.cookie("", Some(0))).expect("session cookie"),
     );
     Ok(response)
 }

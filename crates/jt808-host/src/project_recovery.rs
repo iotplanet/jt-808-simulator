@@ -88,7 +88,7 @@ impl Coordinator {
         if let Some(remaining) = remaining {
             prepared.effective.profile.duration = remaining;
         }
-        let id = identity();
+        let id = run_identity()?;
         let project = PreparedProject {
             selected: ProjectSelection {
                 project_id: candidate.project.clone(),

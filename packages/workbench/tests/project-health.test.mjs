@@ -8,16 +8,26 @@ test('recovered terminals keep cumulative warnings without appearing currently d
  const snapshot={terminals:Array.from({length:100},()=>({state:'online'})),metrics:{total:{traffic:{timedOutOperations:215,failedOperations:900}}},scenarios:{a:{failedSteps:2},b:{failedSteps:3}}};
  assert.deepEqual(terminalConnectionSummary(snapshot),{total:100,online:100,reconnecting:0,failed:0,other:0});
  assert.equal(runHealthLabel(health),'有异常记录');
- assert.deepEqual(runHealthNotices(health,snapshot).map(notice=>notice.title),['观测记录丢弃 128 条','请求超时 215 次','场景失败步骤 5 个']);
+ assert.deepEqual(runHealthNotices(health,snapshot).map(notice=>notice.title),['收发记录未保存 128 条','请求超时 215 次','场景失败步骤 5 个']);
 });
 
 test('missing retained snapshots never invent zero timeouts or zero failed steps',()=>{
  const notices=runHealthNotices(health);
- assert.deepEqual(notices.map(notice=>notice.title),['观测记录丢弃 128 条','请求超时','终端 / 场景失败记录']);
+ assert.deepEqual(notices.map(notice=>notice.title),['收发记录未保存 128 条','请求超时','终端 / 场景失败记录']);
  assert.equal(terminalConnectionSummary(undefined),null);
  assert.equal(terminalConnectionSummary({terminals:[]}),null);
  const partial=runHealthNotices(health,{scenarios:{a:{failedSteps:3},b:{finished:false}}});
  assert.equal(partial[2].title,'终端 / 场景失败记录');
+});
+
+test('recording loss alone never labels the protocol execution as failed',()=>{
+ const recording={...health,reasons:['observation queue overflow'],droppedObservations:36};
+ assert.equal(runHealthLabel(recording),'记录不完整');
+ assert.equal(runHealthLabel({...recording,reasons:['packet persistence failure']}),'记录不完整');
+ assert.equal(runHealthLabel({...recording,reasons:['observation queue overflow','request timeout']}),'有异常记录');
+ assert.equal(runHealthLabel({...recording,reasons:['future failure']}),'有异常记录');
+ assert.equal(runHealthLabel({...recording,reasons:[]}),'有异常记录');
+ assert.match(runHealthNotices(recording)[0].description,/不代表网络丢包或协议交互失败/);
 });
 
 test('connection summary separates online, waiting, failed and remaining states',()=>{

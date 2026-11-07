@@ -13,7 +13,7 @@ Web 和 Desktop 的公共执行入口均为 `jt808-host::ProjectHost`。旧的�
 | 退出当前会话 | DELETE `/api/v1/session` | `logout` |
 | 改密并撤销全部旧会话 | POST `/api/v1/account/password` | `changePassword` |
 
-注册/登录提交 `{username,password}`。改密提交 `{currentPassword,newPassword}`。HTTP 登录仅返回 `{authenticated:true,generation,session:{user,expiresAt}}`，随机令牌只放 HttpOnly cookie；generation 是不可用于认证的会话标识，RPC 以 X-JT808-Session 校验，SSE 以 generation 参数校验。另一个标签页替换 cookie 后，旧上下文在执行前被拒绝；Desktop 原生保存令牌摘要关联的认证上下文，只向本窗口返回 `{generation,session}`。Desktop logout/changePassword 额外携带当前 generation，窗口标签由 Tauri 注入。
+注册提交 `{username,password}`，登录提交 `{username,password,remember?:boolean}`，`remember` 默认 `false`，选择 `true` 时保持登录 30 天。改密提交 `{currentPassword,newPassword}`。HTTP 登录仅返回 `{authenticated:true,generation,session:{user,expiresAt}}`，随机令牌只放 HttpOnly cookie；generation 是不可用于认证的会话标识，RPC 以 X-JT808-Session 校验，SSE 以 generation 参数校验。另一个标签页替换 cookie 后，旧上下文在执行前被拒绝；Desktop 原生保存令牌摘要关联的认证上下文，只向本窗口返回 `{generation,session,notice?}`，可选 `notice` 提示已登录但未能保存本机登录状态。Desktop logout/changePassword 额外携带当前 generation，窗口标签由 Tauri 注入。Desktop session 在存在有效的本机保持登录凭据时自动建立窗口会话，不读取系统钥匙串。会话保存与撤销规则见 [账号文档](accounts.md)。
 
 HTTP 所有非 GET/HEAD 请求必须携带精确的部署 Origin。注册关闭时返回明确配置错误；过期/撤销返回 authentication / HTTP 401。退出和改密不停止运行。初始化只给出注册开关和 `legacy: empty/claimRequired/inProgress/complete`，不公开旧项目名称、数量或路径。
 
