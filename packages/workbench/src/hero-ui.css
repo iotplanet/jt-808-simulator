@@ -4,10 +4,11 @@
 /* Theme colors only. HeroUI owns radii, borders, shadows, sizing and states.
    Keep its derived hover/focus/soft colors and light/dark shadow tokens intact. */
 :root {
-  --wb-background:#1c2026; --wb-panel:#232830; --wb-foreground:#d5d9e1; --wb-muted:#a0a8b6;
-  --wb-border:#303640; --wb-raised:#292e37; --wb-accent:#416bd5;
-  --wb-chrome:#14171c; --wb-sidebar:#1c2026; --wb-selected:#283a57;
-  --wb-send:#6bcde4; --wb-receive:#b4a1f5; --wb-success:#67d9a0; --wb-warning:#f0c66e; --wb-failure:#fb91a1;
+  /* Lighter window frame around a darker canvas makes dock corners legible. */
+  --wb-background:#181a1f; --wb-panel:#1c1f25; --wb-foreground:#c4c9d2; --wb-muted:#969eac;
+  --wb-border:#30343c; --wb-raised:#22252c; --wb-accent:#5279cf;
+  --wb-chrome:#292b30; --wb-sidebar:#1b1d22; --wb-selected:#253550;
+  --wb-send:#70c4d6; --wb-receive:#b19bef; --wb-success:#73c99a; --wb-warning:#dfbb76; --wb-failure:#ed91a2;
   --wb-input:var(--wb-panel);
 }
 :root[data-theme="light"] {
@@ -24,7 +25,26 @@
 }
 :root.light { --surface:#fff; --surface-secondary:var(--wb-panel); }
 
-html,body,#root { height:100%; }
+/* Semantic palettes only: HeroUI still supplies each variant's shape and states. */
+.wb-button[data-tone=accent] {
+  --default:var(--accent-soft); --default-hover:var(--accent-soft-hover); --default-foreground:var(--accent-soft-foreground);
+}
+.wb-button[data-tone=success] {
+  --default:var(--success-soft); --default-hover:var(--success-soft-hover); --default-foreground:var(--success-soft-foreground);
+  --accent:var(--success); --accent-hover:var(--success-hover); --accent-foreground:var(--success-foreground); --accent-soft-foreground:var(--success-soft-foreground);
+}
+.wb-button[data-tone=warning] {
+  --default:var(--warning-soft); --default-hover:var(--warning-soft-hover); --default-foreground:var(--warning-soft-foreground);
+  --accent:var(--warning); --accent-hover:var(--warning-hover); --accent-foreground:var(--warning-foreground); --accent-soft-foreground:var(--warning-soft-foreground);
+}
+.wb-button[data-tone=danger] {
+  --default:var(--danger-soft); --default-hover:var(--danger-soft-hover); --default-foreground:var(--danger-soft-foreground);
+  --accent:var(--danger); --accent-hover:var(--danger-hover); --accent-foreground:var(--danger-foreground); --accent-soft-foreground:var(--danger-soft-foreground);
+}
+
+/* The window stays fixed; panes own scrolling without viewport rubber-banding. */
+html,body,#root { height:100%; overflow:hidden; overscroll-behavior:none; }
+:where(.project-shell,.project-auth),:where(.project-shell,.project-auth) * { overscroll-behavior:none; }
 body { margin:0; background:var(--background); color:var(--foreground); font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif; -webkit-font-smoothing:antialiased; }
 [hidden] { display:none!important; }
 pre,code,.mono,.code-editor { font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace; }
@@ -36,6 +56,13 @@ pre,code,.mono,.code-editor { font-family:"SFMono-Regular",Consolas,"Liberation 
 .receive { color:var(--wb-receive); }
 
 /* Content/layout constraints, deliberately independent of component skin. */
+/* Keep an unchecked project checkbox distinct from the dark tree surface.
+   Rebind the width alias here because the inherited alias resolves at :root. */
+.project-tree-row>.wb-checkbox {
+  --field-background:var(--wb-raised);
+  --field-border:var(--wb-muted); --field-border-hover:var(--wb-foreground);
+  --field-border-width:var(--border-width); --border-width-field:var(--field-border-width);
+}
 .label:has(>.input,>.textarea,>.wb-select) { display:flex; flex-direction:column; gap:8px; min-width:0; }
 .input,.wb-select { min-width:0; }
 .wb-select [data-slot=select-value] { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

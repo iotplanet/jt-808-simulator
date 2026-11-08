@@ -1,4 +1,5 @@
 import type {DashboardSnapshot} from './dashboard-model.ts';
+import type {ActivityData} from './dashboard-activity-model.ts';
 import type {AnomalyBody,AnomalyPage,Capabilities,CodecInspection,CodecMessage,Edition,HostKind,Json,MetricHistory,PacketBody,PacketPage,PacketQuery,Profile,ProjectConfig,ProjectDetails,ProjectDocument,ProjectIntentState,ProjectRunMonitor,ProjectRunSummary,ProjectSummary,ResourceDocument,RetentionStatus,RunGroupSummary,ScenarioPage,SessionSummary,TimelineEntry,UserSummary,SharedResourceData,SharedResourceKind,SharedResourceDetails,SharedResourcePage,SharedResourceUsagePage,SharedResourceUpdatePreview,ResourceTarget} from './contracts.ts';
 import type {ProjectSort} from './project-tree-preferences.ts';
 export interface ProjectSelection {projectId:string;revision:number}
@@ -20,6 +21,7 @@ export interface ProjectOperations {
   sharedResourceUpdatesPreview:{input:{resourceId:string;revision:number;projects:ProjectSelection[]};output:SharedResourceUpdatePreview};
   sharedResourceUpdatesApply:{input:{resourceId:string;revision:number;projects:ProjectSelection[]};output:ProjectDetails[]};
   dashboard:{input:{};output:DashboardSnapshot};
+  dashboardActivity:{input:{from:string;until:string};output:ActivityData};
   capabilities:{input:{};output:Capabilities};snapshot:{input:{};output:UserWorkspaceSnapshot};
   codecEncode:{input:{message:CodecMessage};output:CodecInspection};codecDecode:{input:{hex:string;version?:Edition};output:CodecInspection};
   compare:{input:{projectId:string;request:Json};output:Json};

@@ -1,4 +1,5 @@
-import {Children,isValidElement,useState} from 'react';
+import {useViewState,ViewStateScope} from './view-state';
+import {Children,isValidElement} from 'react';
 import type {ComponentProps,HTMLAttributes,ReactNode} from 'react';
 import {Button as HeroButton} from '@heroui/react/button';
 import {Select as HeroSelect} from '@heroui/react/select';
@@ -13,10 +14,11 @@ export {Link} from '@heroui/react/link';
 
 /** HeroUI's small size suits the workbench; forms can explicitly choose medium.
  * Neutral actions use tertiary, while primary/secondary remain deliberate accents. */
-export function Button({className='',variant,size='sm',...props}:ComponentProps<typeof HeroButton>&Pick<HTMLAttributes<HTMLButtonElement>,'title'>&{className?:string}){
+export type ButtonTone='accent'|'success'|'warning'|'danger';
+export function Button({className='',variant,size='sm',tone,...props}:ComponentProps<typeof HeroButton>&Pick<HTMLAttributes<HTMLButtonElement>,'title'>&{className?:string;tone?:ButtonTone}){
  const primary=className.split(' ').includes('primary');
  const danger=className.split(' ').includes('danger');
- return <HeroButton {...props} type={props.type??'button'} className={`wb-button ${className}`} size={size} variant={variant??(primary?'primary':danger?'danger':'tertiary')}/>;
+ return <HeroButton {...props} type={props.type??'button'} className={`wb-button ${className}`} data-tone={tone} size={size} variant={variant??(primary?'primary':danger?'danger':tone==='danger'?'danger-soft':tone?'secondary':'tertiary')}/>;
 }
 function textOf(children:ReactNode):string{return Children.toArray(children).map(child=>isValidElement<{children?:ReactNode}>(child)?textOf(child.props.children):String(child)).join('');}
 interface OptionProps {value?:string|number;disabled?:boolean;children?:ReactNode}
@@ -33,6 +35,6 @@ export function Checkbox({children,label,checked,onChange,disabled,className=''}
  return <HeroCheckbox className={`wb-checkbox ${className}`} aria-label={label} isSelected={checked} onChange={onChange} isDisabled={disabled}><HeroCheckbox.Content aria-label={label}><HeroCheckbox.Control><HeroCheckbox.Indicator/></HeroCheckbox.Control>{children&&<Label>{children}</Label>}</HeroCheckbox.Content></HeroCheckbox>;
 }
 export function Details({summary,actions,children,defaultOpen=false,className=''}:{summary:ReactNode;actions?:ReactNode;children:ReactNode;defaultOpen?:boolean;className?:string}){
- const [expanded,setExpanded]=useState(defaultOpen);
- return <Disclosure className={`wb-details ${className}`} isExpanded={expanded} onExpandedChange={setExpanded}><Disclosure.Heading><Disclosure.Trigger><Disclosure.Indicator/>{summary}</Disclosure.Trigger>{actions}</Disclosure.Heading><Disclosure.Content><Disclosure.Body>{expanded&&children}</Disclosure.Body></Disclosure.Content></Disclosure>;
+ const [expanded,setExpanded]=useViewState(`details:${textOf(summary)}`,defaultOpen);
+ return <Disclosure className={`wb-details ${className}`} isExpanded={expanded} onExpandedChange={setExpanded}><Disclosure.Heading><Disclosure.Trigger><Disclosure.Indicator/>{summary}</Disclosure.Trigger>{actions}</Disclosure.Heading><Disclosure.Content><Disclosure.Body>{expanded&&<ViewStateScope name={`details:${textOf(summary)}`}>{children}</ViewStateScope>}</Disclosure.Body></Disclosure.Content></Disclosure>;
 }

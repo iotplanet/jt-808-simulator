@@ -21,9 +21,17 @@ Web and Desktop SHALL expose the same resource library outside project navigatio
 - **THEN** the resource is selectable by that user's projects without exporting or reimporting JSON
 
 #### Scenario: Inspect usage before editing a saved resource
-- **WHEN** a user expands an existing library resource without modifying or saving it
-- **THEN** its editor displays project usage and saved-revision update controls as the source detail view does
+- **WHEN** a user opens an existing server's inline editor or chooses version and project usage from a scenario editor without modifying or saving the resource
+- **THEN** the workbench displays project usage and saved-revision update controls without requiring a source save
 - **AND** the saved revision is labeled explicitly and unsaved library edits are excluded from project updates and retained afterwards
+
+### Requirement: Scenario document workspace
+Web and Desktop SHALL present the shared scenario library as a paged navigator beside an independent document editor, with separate scrolling for execution steps and parameters. Saved resource metadata SHALL be available on demand and new resource metadata SHALL start expanded. Version and project usage details SHALL remain available without being repeated below the visual editor.
+
+#### Scenario: Switch scene documents while editing
+- **WHEN** a user edits a shared scenario, switches to another scenario and reopens the first
+- **THEN** its resource form and exact source draft are retained separately from the other document, and the editor is outside a table collection
+- **AND** closing tool windows does not remount the document, and switching to JSON displays a source editor that uses available workspace height
 
 ### Requirement: Pinned project bindings
 Projects SHALL retain concrete executable configuration and the identity and fixed revision of each selected library resource. Common servers and group-specific targets SHALL support TCP/UDP endpoints; project-local overrides and detached resources SHALL remain supported.

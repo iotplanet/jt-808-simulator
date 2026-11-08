@@ -1,0 +1,62 @@
+/* Perimeter tools and dock geometry. Controls retain HeroUI variants/states. */
+.ide-dock-layout { --dock-corner-radius:12px; grid-column:1/-1; grid-row:2; position:relative; display:grid; grid-template-columns:38px 0 0 minmax(0,1fr) 0 0 38px; min-height:0; min-width:0; margin-block:2px 4px; }
+.ide-dock-layout.has-projects { grid-template-columns:38px var(--dock-left) 5px minmax(0,1fr) 0 0 38px; }
+.ide-dock-layout.has-right { grid-template-columns:38px 0 0 minmax(0,1fr) 5px var(--dock-right) 38px; }
+.ide-dock-layout.has-projects.has-right { grid-template-columns:38px var(--dock-left) 5px minmax(0,1fr) 5px var(--dock-right) 38px; }
+.dock-rail { display:flex; flex-direction:column; align-items:center; gap:8px; padding:8px 3px; min-height:0; background:var(--wb-chrome); }
+.dock-left-rail { grid-column:1; }
+.dock-right-rail { grid-column:7; }
+.dock-rail-spacer { flex:1; }
+.dock-rail-button { position:relative; flex-shrink:0; }
+.dock-rail-button[aria-pressed=true] { color:var(--wb-send); }
+.dock-unread { position:absolute; top:5px; right:4px; width:5px; height:5px; border-radius:50%; background:var(--wb-warning); }
+.dock-projects { grid-column:2; position:relative; min-height:0; min-width:0; display:flex; border-radius:var(--dock-corner-radius); overflow:hidden; background:var(--wb-sidebar); }
+.dock-projects>.task-explorer { flex:1; border-radius:0; }
+.dock-projects .explorer-heading { padding-right:40px; min-height:40px; font-size:12px; }
+.dock-panel-hide { position:absolute; top:6px; right:5px; }
+.dock-center { grid-column:4; min-width:0; min-height:0; display:flex; flex-direction:column; border-radius:var(--dock-corner-radius); overflow:hidden; }
+.dock-center>.ide-editor { flex:1; border-radius:var(--dock-corner-radius); overflow:hidden; position:relative; }
+.dock-right { grid-column:6; display:flex; flex-direction:column; min-height:0; min-width:0; border-radius:var(--dock-corner-radius); background:var(--wb-sidebar); overflow:hidden; }
+.dock-bottom { display:flex; flex-direction:column; height:var(--dock-bottom); flex:none; min-height:0; border-radius:var(--dock-corner-radius); background:var(--wb-sidebar); overflow:hidden; }
+.dock-tool-heading { display:flex; align-items:center; justify-content:space-between; flex:none; min-height:37px; padding:3px 8px 3px 12px; gap:8px; border-bottom:1px solid var(--wb-border); }
+.dock-tool-heading>strong { display:flex; align-items:center; gap:8px; font-size:12px; font-weight:500; }
+.dock-tool-switch { display:flex; gap:4px; }
+.dock-tool-content { flex:1; min-height:0; overflow:auto; font-size:12px; }
+.dock-resize { position:relative; z-index:3; background:var(--wb-chrome); touch-action:none; flex:none; }
+.dock-resize::after { content:""; position:absolute; inset:0; transition:background .12s; }
+.dock-resize:hover::after,.dock-resize:focus-visible::after { background:var(--accent); }
+.dock-resize:focus-visible { outline:1px solid var(--accent); outline-offset:-1px; }
+.dock-resize-left { grid-column:3; cursor:col-resize; }
+.dock-resize-right { grid-column:5; cursor:col-resize; }
+.dock-resize-bottom { height:5px; cursor:row-resize; }
+.dock-resizing,.dock-resizing * { cursor:col-resize!important; user-select:none!important; }
+.dock-resizing-horizontal,.dock-resizing-horizontal * { cursor:row-resize!important; }
+.dock-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:24px 20px; text-align:center; color:var(--wb-muted); line-height:1.7; }
+.dock-empty p { margin:0; }
+.dock-inspector,.dock-help { padding:14px; line-height:1.7; overflow-wrap:anywhere; }
+.dock-inspector h3,.dock-help h3 { font-size:13px; margin:0 0 8px; font-weight:600; }
+.dock-inspector p,.dock-help p { margin:0 0 18px; color:var(--wb-muted); }
+.dock-help h4 { margin:20px 0 8px; font-size:12px; }
+.dock-inspector dl,.dock-help dl { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:12px 10px; margin:16px 0; }
+.dock-help dl { grid-template-columns:minmax(0,1fr); gap:4px; }
+.dock-inspector dt,.dock-help dd { color:var(--wb-muted); }
+.dock-inspector dd,.dock-help dd { margin:0; min-width:0; }
+.dock-inspector-actions { display:flex; flex-wrap:wrap; gap:6px; padding-block:12px; border-top:1px solid var(--wb-border); }
+.dock-run-columns,.dock-run-row { display:grid; grid-template-columns:minmax(100px,1fr) minmax(140px,1fr) 64px 182px; gap:12px; }
+.dock-run-columns { padding:8px 14px; color:var(--wb-muted); border-bottom:1px solid var(--wb-border); }
+.dock-run-row { width:100%; height:auto; min-height:32px; padding:7px 14px; text-align:start; font-size:12px; }
+.dock-run-row>span { display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dock-run-row time { color:var(--wb-muted); font-variant-numeric:tabular-nums; }
+.dock-runs { min-width:530px; }
+.dock-runs>.hint { margin:8px 14px; }
+.dock-notification-toolbar { display:flex; align-items:center; justify-content:space-between; padding:3px 14px; color:var(--wb-muted); }
+.dock-notification { display:grid; grid-template-columns:182px minmax(0,1fr); gap:14px; padding:8px 14px; border-top:1px solid var(--wb-border); line-height:1.6; }
+.dock-notification time { color:var(--wb-muted); font-variant-numeric:tabular-nums; }
+.dock-notification span { overflow-wrap:anywhere; }
+.ide-editor>.workspace-toast { position:absolute; z-index:20; right:14px; bottom:14px; width:min(460px,calc(100% - 28px)); box-sizing:border-box; margin:0; border:1px solid var(--wb-border); box-shadow:var(--overlay-shadow); }
+.ide-dock-layout.dock-compact { grid-template-columns:38px 0 0 minmax(0,1fr) 0 0 38px; }
+.dock-compact>.dock-projects,.dock-compact>.dock-right { position:absolute; top:0; bottom:0; z-index:25; box-shadow:var(--overlay-shadow); }
+.dock-compact>.dock-projects { left:38px; width:var(--dock-left); }
+.dock-compact>.dock-right { right:38px; width:var(--dock-right); }
+.dock-compact>.dock-resize { display:none; }
+@media(max-width:600px) { .dock-notification { grid-template-columns:minmax(0,1fr); gap:3px; } }

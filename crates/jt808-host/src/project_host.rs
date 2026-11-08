@@ -46,6 +46,7 @@ pub struct ProjectHost {
     events: crate::project_events::ProjectEvents,
     closing: Arc<AtomicBool>,
     closed: Arc<tokio::sync::OnceCell<Result<()>>>,
+    activity_slot: Arc<tokio::sync::Semaphore>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +109,10 @@ pub enum ProjectCall {
     Capabilities {},
     Snapshot {},
     Dashboard {},
+    DashboardActivity {
+        from: String,
+        until: String,
+    },
     CodecEncode {
         message: CodecMessage,
     },
@@ -329,6 +334,7 @@ impl ProjectHost {
             events,
             closing: Arc::new(AtomicBool::new(false)),
             closed: Arc::new(tokio::sync::OnceCell::new()),
+            activity_slot: Arc::new(tokio::sync::Semaphore::new(1)),
         })
     }
     pub fn accounts(&self) -> &AccountService {
@@ -346,7 +352,11 @@ impl ProjectHost {
         )
     }
     pub async fn call(&self, user: &AuthenticatedUser, request: ProjectCall) -> Result<Value> {
-        self.accounts.validate(user).await?;
+        // Activity validates the same session in its own read-only transaction;
+        // even its authentication read must not queue behind protocol writes.
+        if !matches!(&request, ProjectCall::DashboardActivity { .. }) {
+            self.accounts.validate(user).await?;
+        }
         let modifies = matches!(
             &request,
             ProjectCall::ProjectCreate { .. }
@@ -462,6 +472,16 @@ impl ProjectHost {
             ProjectCall::Dashboard {} => {
                 value(crate::dashboard::collect(&self.database, &self.runs, user).await?)
             }
+            ProjectCall::DashboardActivity { from, until } => value(
+                crate::dashboard_activity::query(
+                    &self.database,
+                    user,
+                    from,
+                    until,
+                    self.activity_slot.clone(),
+                )
+                .await?,
+            ),
             ProjectCall::Capabilities {} => {
                 stateless_call(HostCall::Capabilities {}, &self.capabilities).await
             }

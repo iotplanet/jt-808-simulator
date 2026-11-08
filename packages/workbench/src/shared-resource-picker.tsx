@@ -72,8 +72,8 @@ export function SharedResourcePicker({adapter,config,target,kind,onChange,onLibr
    {binding&&origin?.deleted&&<span className="hint">来源已删除，保留当前配置</span>}
    {!binding&&heading&&<span className="hint">手动配置</span>}
    {binding&&<Button size="sm" variant="ghost" onPress={()=>onLibrary(binding.resourceId,kind)}>查看来源</Button>}
-   {binding&&origin&&!origin.deleted&&origin.latestRevision>binding.revision&&<Button size="sm" onPress={()=>choose(origin)}><RefreshCw size={12}/>更新到 v{origin.latestRevision}</Button>}
-   {binding&&<Button size="sm" variant="ghost" onPress={()=>current.current.onChange(detachResource(current.current.config,target))}><Unlink size={12}/>解除引用</Button>}
+   {binding&&origin&&!origin.deleted&&origin.latestRevision>binding.revision&&<Button size="sm" tone="accent" onPress={()=>choose(origin)}><RefreshCw size={12}/>更新到 v{origin.latestRevision}</Button>}
+   {binding&&<Button size="sm" variant="ghost" tone="warning" onPress={()=>current.current.onChange(detachResource(current.current.config,target))}><Unlink size={12}/>解除引用</Button>}
    {!binding&&(kind==='server'||target.type==='scenario'&&Boolean(config.resources[target.path]))&&<Button size="sm" variant="ghost" isDisabled={busy} onPress={()=>{setOpen(false);setPublishing(true);setError('');setPublishName(kind==='scenario'&&target.type==='scenario'?target.path:'测试服务器');}}>另存到公共资源</Button>}
    {target.type==='groupServer'&&common&&<Button size="sm" variant="ghost" isDisabled={busy} onPress={()=>{setBusy(true);void adapter.call('sharedResourceApply',{resourceId:common.resourceId,revision:common.revision,target,inherited:true,config}).then(next=>{if(mounted.current&&current.current.config===config)current.current.onChange(next,target);}).catch(error=>current.current.onError(error)).finally(()=>{if(mounted.current)setBusy(false);});}}>继承公共服务器</Button>}
   </div>

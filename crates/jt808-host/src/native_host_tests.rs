@@ -269,6 +269,23 @@ async fn windows_keep_private_sessions_events_files_and_stale_generations() {
         .await
         .unwrap();
     assert_eq!(dashboard["projects"]["total"], 0);
+    let activity = || ProjectCall::DashboardActivity {
+        from: "2026-11-08T00:00:00Z".into(),
+        until: "2026-11-09T00:00:00Z".into(),
+    };
+    assert_eq!(
+        native
+            .call("left", &next.generation, activity())
+            .await
+            .unwrap()["hours"],
+        json!([])
+    );
+    assert!(
+        native
+            .call("right", &next.generation, activity())
+            .await
+            .is_err()
+    );
     assert!(
         native
             .call("right", &next.generation, ProjectCall::Dashboard {})

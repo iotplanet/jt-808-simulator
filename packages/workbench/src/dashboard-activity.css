@@ -1,0 +1,37 @@
+.dashboard-activity-card { --activity-tone:var(--success); min-width:0; }
+.dashboard-activity-card[data-metric="failed"] { --activity-tone:var(--danger); }
+.dashboard-activity-card[data-metric="timeouts"] { --activity-tone:var(--warning); }
+.dashboard-activity-header-actions { display:flex; align-items:center; gap:4px; flex-shrink:0; }
+.dashboard-activity-help { max-width:min(360px,calc(100vw - 32px)); }
+.dashboard-activity-help p { margin:8px 0 0; color:var(--muted); font-size:12px; line-height:1.7; }
+.dashboard-activity-toolbar,.dashboard-activity-actions { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.dashboard-activity-range { flex:0 0 auto; width:max-content; }
+.dashboard-activity-range [role="tablist"] { width:max-content; }
+.dashboard-activity-range [role="tab"] { width:auto; flex:0 0 auto; white-space:nowrap; }
+.dashboard-activity-actions .wb-select { min-width:120px; }
+.dashboard-activity-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px; min-height:150px; color:var(--muted); font-size:12px; }
+.dashboard-activity-empty small { font-size:11px; }
+.dashboard-activity-summary { display:flex; align-items:baseline; justify-content:space-between; gap:8px 20px; flex-wrap:wrap; margin:18px 0 12px; font-size:12px; color:var(--muted); }
+.dashboard-activity-summary strong { color:var(--foreground); margin-left:7px; font-size:17px; font-variant-numeric:tabular-nums; }
+.dashboard-activity-summary time { font-size:10px; }
+.dashboard-activity-scroll { overflow:auto; max-height:340px; overscroll-behavior:none; }
+.dashboard-activity-grid { min-width:580px; }
+.dashboard-activity-hours,.dashboard-activity-day { display:grid; grid-template-columns:55px repeat(24,minmax(12px,1fr)); align-items:center; gap:5px; margin-bottom:5px; }
+.dashboard-activity-hours { position:sticky; top:0; z-index:1; padding-block:3px; background:var(--surface); margin-bottom:9px; color:var(--muted); font-size:9px; text-align:center; }
+.dashboard-activity-hours>span:first-child { text-align:start; }
+.dashboard-activity-day>time { color:var(--muted); font-size:10px; font-variant-numeric:tabular-nums; }
+.dashboard-activity-cell { display:block; width:100%; height:16px; padding:0; border:0; border-radius:3px; cursor:crosshair; }
+.dashboard-activity-cell,.dashboard-activity-legend i { background:var(--default); }
+.dashboard-activity-cell[data-level="1"],.dashboard-activity-legend [data-level="1"] { background:color-mix(in oklch,var(--activity-tone) 28%,var(--surface)); }
+.dashboard-activity-cell[data-level="2"],.dashboard-activity-legend [data-level="2"] { background:color-mix(in oklch,var(--activity-tone) 48%,var(--surface)); }
+.dashboard-activity-cell[data-level="3"],.dashboard-activity-legend [data-level="3"] { background:color-mix(in oklch,var(--activity-tone) 72%,var(--surface)); }
+.dashboard-activity-cell[data-level="4"],.dashboard-activity-legend [data-level="4"] { background:var(--activity-tone); }
+.dashboard-activity-cell[data-empty="true"],.dashboard-activity-legend [data-empty="true"] { background:transparent; outline:1px dashed var(--border); outline-offset:-1px; }
+.dashboard-activity-cell:disabled { opacity:.2; cursor:default; }
+.dashboard-activity-cell:not(:disabled):is(:hover,:focus-visible) { outline:2px solid var(--foreground); outline-offset:1px; }
+.dashboard-activity-footer { display:flex; align-items:center; flex-wrap:wrap; gap:6px 18px; margin-top:8px; }
+.dashboard-activity-legend { display:flex; align-items:center; gap:5px; flex-shrink:0; margin-left:auto; font-size:10px; color:var(--muted); white-space:nowrap; }
+.dashboard-activity-legend i { display:inline-block; width:12px; height:12px; border-radius:3px; }
+.dashboard-activity-no-data { display:flex; align-items:center; gap:5px; margin-left:10px; }
+.dashboard-activity-selection { flex:1 1 440px; min-width:0; color:var(--muted); font-size:11px; line-height:1.6; margin:0; overflow-wrap:anywhere; }
+.dashboard-activity-error { color:var(--danger); font-size:12px; }

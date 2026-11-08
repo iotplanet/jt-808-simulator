@@ -11,6 +11,16 @@ use tauri_plugin_fs::FsExt;
 mod startup;
 use startup::NativeStartup;
 
+// Window integration is available before the account/host finishes opening.
+// The frontend receives the actual native platform instead of guessing from UA.
+#[tauri::command]
+fn window_chrome(window: tauri::WebviewWindow) -> tauri::Result<Value> {
+    Ok(json!({
+        "style": if cfg!(target_os = "macos") { "macos-overlay" } else { "standard" },
+        "fullscreen": window.is_fullscreen()?
+    }))
+}
+
 struct NativeState {
     native: NativeStartup,
     subscriptions: Mutex<BTreeMap<String, (String, tauri::async_runtime::JoinHandle<()>)>>,
@@ -240,6 +250,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            window_chrome,
             account_call,
             host_call,
             host_subscribe,

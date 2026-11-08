@@ -1,10 +1,11 @@
+import {useViewState,ViewStateScope,useViewRef} from './view-state';
 import {PageNavigation} from './page-navigation';
 import {formatDateTime} from './display-time';
 import {Table} from '@heroui/react/table';
 import {Chip} from '@heroui/react/chip';
 import {Card} from '@heroui/react/card';
 import {Button,Input,Link,Select,SelectOption} from './ui';
-import {memo,useCallback,useEffect,useMemo,useRef,useState} from "react";
+import {memo,useCallback,useEffect,useMemo,useRef} from "react";
 import {ArrowDownLeft,ArrowUpRight,Pause,Play,Search} from "lucide-react";
 import type {Edition,HostAdapter,TaskSummary,TimelineEntry,WorkspaceSnapshot} from "./contracts";
 import {Empty,JsonView,LazyDetails} from "./components";
@@ -20,7 +21,7 @@ type PacketResult={id:string;packet?:Packet;error?:string};
 // One request sequence at a time. A burst of updates coalesces into the newest selection.
 function usePacket(adapter:HostAdapter,entry:TimelineEntry|undefined,version:Edition) {
   const desired=useRef(entry);desired.current=entry;
-  const [result,setResult]=useState<PacketResult>();const pump=useRef<()=>void>(()=>{});
+  const [result,setResult]=useViewState<PacketResult|undefined>('packetResult',undefined,'data');const pump=useRef<()=>void>(()=>{});
   useEffect(()=>{
     let alive=true;let loading=false;let completed:string|undefined;
     async function load() {
@@ -70,14 +71,14 @@ function PacketDetails({adapter,entry,version}:{adapter:HostAdapter;entry?:Timel
 }
 
 function TerminalPackets({adapter,taskId,terminal,events,dropped}:{adapter:HostAdapter;taskId:string;terminal:Record<string,any>;events:TimelineEntry[];dropped:number}) {
-  const [paused,setPaused]=useState<TimelineEntry[]>();const [direction,setDirection]=useState("all");const [page,setPage]=useState(0);const [pinned,setPinned]=useState<TimelineEntry>();
+  const [paused,setPaused]=useViewState<TimelineEntry[]>('packets.paused');const [direction,setDirection]=useViewState('packets.direction',"all");const [page,setPage]=useViewState('page',0);const [pinned,setPinned]=useViewState<TimelineEntry>('packets.pinned');
   const retained=terminalTraffic(paused??events,taskId,terminal.id);
   const packets=direction==="all"?retained:retained.filter(entry=>entry.direction===direction);
   const currentPage=Math.min(page,Math.max(0,Math.ceil(packets.length/30)-1));
   const selected=pinned??packets[0];
   return <section className="terminal-packets" aria-label="所选终端实时收发">
     <header className="selected-terminal-heading monitor-pane-heading"><div><h2 className="mono">{terminal.phoneNumber}</h2><span>JT/T 808 · {terminal.version}<Chip size="sm" variant="soft" color={terminal.state==="online"?"success":"default"}>{terminalStates[terminal.state]??terminal.state}</Chip></span></div><span className={`live-indicator ${paused?"warning":"success"}`}>{paused?"显示已暂停":"实时收发"}</span></header>
-    <div className="packet-toolbar monitor-pane-toolbar"><Select aria-label="报文方向" value={direction} onValueChange={value=>{setDirection(value);setPage(0);setPinned(undefined);}}><SelectOption value="all">全部收发</SelectOption><SelectOption value="send">仅发送</SelectOption><SelectOption value="receive">仅接收</SelectOption></Select><Button size="sm" variant="ghost" onPress={()=>{setPaused(paused?undefined:events);setPage(0);}}>{paused?<Play size={12}/>:<Pause size={12}/>} {paused?"继续实时":"暂停显示"}</Button><Button size="sm" variant="ghost" isDisabled={!pinned&&currentPage===0&&!paused} onPress={()=>{setPinned(undefined);setPage(0);setPaused(undefined);}}>跟随最新</Button></div>
+    <div className="packet-toolbar monitor-pane-toolbar"><Select aria-label="报文方向" value={direction} onValueChange={value=>{setDirection(value);setPage(0);setPinned(undefined);}}><SelectOption value="all">全部收发</SelectOption><SelectOption value="send">仅发送</SelectOption><SelectOption value="receive">仅接收</SelectOption></Select><Button size="sm" variant="ghost" tone={paused?"success":"warning"} onPress={()=>{setPaused(paused?undefined:events);setPage(0);}}>{paused?<Play size={12}/>:<Pause size={12}/>} {paused?"继续实时":"暂停显示"}</Button><Button size="sm" variant="ghost" isDisabled={!pinned&&currentPage===0&&!paused} onPress={()=>{setPinned(undefined);setPage(0);setPaused(undefined);}}>跟随最新</Button></div>
     <Table variant="primary" className="wb-table monitor-table terminal-packet-list" role="region" aria-label="终端收发列表">
       <Table.ScrollContainer className="monitor-table-scroll"><Table.Content aria-label="终端收发报文" selectionMode="single" selectionBehavior="replace" selectedKeys={selected?new Set([selected.id]):new Set()} onSelectionChange={keys=>{if(keys!=="all"){const key=[...keys][0];const entry=packets.find(packet=>packet.id===key);if(entry)setPinned(entry);}}}>
         <Table.Header><Table.Column id="time" isRowHeader>时间</Table.Column><Table.Column id="direction">方向</Table.Column><Table.Column id="message">消息</Table.Column><Table.Column id="status">状态</Table.Column></Table.Header>
@@ -98,8 +99,9 @@ function TerminalPackets({adapter,taskId,terminal,events,dropped}:{adapter:HostA
 }
 
 export function TerminalMonitor({adapter,task,snapshot,onTerminalSelect,focusTerminalId,focusRevision}:{adapter:HostAdapter;task:TaskSummary;snapshot?:WorkspaceSnapshot;onTerminalSelect?:(id:string)=>void;focusTerminalId?:string;focusRevision?:number}) {
-  const [page,setPage]=useState(0);const [query,setQuery]=useState("");const [terminalId,setTerminalId]=useState<string>();
-  useEffect(()=>{if(focusTerminalId){setTerminalId(focusTerminalId);setQuery('');setPage(0);}},[focusTerminalId,focusRevision]);
+  const [page,setPage]=useViewState('terminalPage',0);const [query,setQuery]=useViewState('terminalQuery',"");const [terminalId,setTerminalId]=useViewState<string>('tableTerminalId');
+  const focusSeen=useViewRef('focusSeen','');
+  useEffect(()=>{const key=`${focusTerminalId}:${focusRevision}`;if(focusTerminalId&&focusSeen.current!==key){focusSeen.current=key;setTerminalId(focusTerminalId);setQuery('');setPage(0);}},[focusTerminalId,focusRevision]);
   const value=object(task.snapshot);const traffic=object(object(object(value.metrics).total).traffic);
   const all:Record<string,any>[]=Array.isArray(value.terminals)?value.terminals:[];
   const terminals=useMemo(()=>{const search=query.toLowerCase();return all.filter(terminal=>`${terminal.id} ${terminal.phoneNumber} ${terminal.version} ${terminal.state} ${terminalStates[terminal.state]??""}`.toLowerCase().includes(search));},[all,query]);
@@ -120,7 +122,7 @@ export function TerminalMonitor({adapter,task,snapshot,onTerminalSelect,focusTer
       <Card.Header><span className="run-metric-label">{label}</span></Card.Header>
       <Card.Content className="run-metric-content"><div className="run-metric-number"><strong className={`run-metric-value ${formatted.length>10?'run-metric-value-long':''} ${danger?'failure':''}`}>{formatted}</strong><span className="run-metric-unit">{unit}</span></div><Chip size="sm" variant="soft" color={danger?'danger':tag==='实时'?'success':'default'}>{tag}</Chip></Card.Content>
     </Card>;})}</div>
-    <div className="terminal-monitor-panes"><TerminalStatePane allCount={all.length} terminalCount={task.terminalCount} taskState={task.state} {...{terminals,query,currentPage}} selectedId={selected?.id} onQuery={changeQuery} onSelect={chooseTerminal} onPage={setPage}/>{selected?<TerminalPackets key={`${task.id}:${selected.id}`} adapter={adapter} taskId={task.id} terminal={selected} events={snapshot?.events??[]} dropped={snapshot?.droppedEvents??0}/>:<div className="terminal-packets"><Empty>终端创建后，点击左侧终端即可查看实时收发。</Empty></div>}</div>
+    <div className="terminal-monitor-panes"><TerminalStatePane allCount={all.length} terminalCount={task.terminalCount} taskState={task.state} {...{terminals,query,currentPage}} selectedId={selected?.id} onQuery={changeQuery} onSelect={chooseTerminal} onPage={setPage}/>{selected?<ViewStateScope key={`${task.id}:${selected.id}`} name={`terminal:${selected.id}`}><TerminalPackets key={`${task.id}:${selected.id}`} adapter={adapter} taskId={task.id} terminal={selected} events={snapshot?.events??[]} dropped={snapshot?.droppedEvents??0}/></ViewStateScope>:<div className="terminal-packets"><Empty>终端创建后，点击左侧终端即可查看实时收发。</Empty></div>}</div>
   </div>;
 }
 

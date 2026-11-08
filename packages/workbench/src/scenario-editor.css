@@ -61,6 +61,21 @@
 .scenario-visual-unavailable { display:grid; justify-items:start; gap:10px; padding:28px; border:1px solid var(--wb-border); border-radius:var(--radius-lg,12px); }
 .scenario-visual-unavailable h3,.scenario-visual-unavailable p { margin:0; }
 .scenario-editor .code-editor { min-height:0; }
+.shared-scene-editor .scenario-editor { flex:1; display:flex; flex-direction:column; min-height:200px; margin-top:0; container-type:inline-size; }
+.shared-scene-editor .scenario-editor>.project-tool-surface,.shared-scene-editor .scenario-editor .project-hero-tools { flex:1; display:flex; flex-direction:column; min-height:0; }
+.shared-scene-editor .scenario-editor .project-tool-heading { flex:none; margin-bottom:0; padding:5px 0; }
+.shared-scene-editor .scenario-editor .project-tool-panel:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; padding:0; }
+.shared-scene-editor .scenario-builder-layout { flex:1; min-height:0; grid-template-columns:220px minmax(0,1fr); border-radius:0; align-items:stretch; }
+.shared-scene-editor .scenario-step-sidebar { display:flex; flex-direction:column; min-height:0; padding:10px; overflow:auto; }
+.shared-scene-editor .scenario-step-list { flex:1; min-height:100px; max-height:none; }
+.shared-scene-editor .scenario-step-detail { min-height:0; max-height:none; padding:12px; }
+.shared-scene-editor .scenario-step-row { min-height:42px; }
+.shared-scene-editor .scenario-step-fields { gap:12px; margin-top:12px; }
+.shared-scene-editor .scenario-form-heading h3 { font-size:14px; }
+.shared-scene-editor .scenario-step-list-heading,.shared-scene-editor .scenario-settings-button { margin-bottom:8px; }
+.shared-scene-editor .scenario-add-step { padding-bottom:8px; }
+.shared-scene-editor .scenario-editor .code-editor { flex:1; min-height:200px; }
+@container (max-width:540px) { .shared-scene-editor .scenario-builder-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:230px minmax(240px,1fr); overflow:auto; } .shared-scene-editor .scenario-step-sidebar { border-right:0; border-bottom:1px solid var(--wb-border); } .shared-scene-editor .scenario-step-list { min-height:70px; } }
 .scenario-fragment { min-width:0; margin:12px 0; }
 .scenario-step-detail .textfield { width:100%; }
 @media(max-width:1000px) { .scenario-builder-layout { grid-template-columns:minmax(220px,260px) minmax(0,1fr); } .scenario-step-detail { padding:14px; } .scenario-add-step { grid-template-columns:minmax(0,1fr); } }

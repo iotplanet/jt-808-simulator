@@ -5,6 +5,7 @@ mod backup;
 mod codec;
 mod contract;
 mod dashboard;
+mod dashboard_activity;
 mod database;
 mod legacy_migration;
 mod local_files;
@@ -36,6 +37,7 @@ pub use backup::{BackupFile, BackupManifest, backup_workspace, restore_workspace
 pub use codec::*;
 pub use contract::*;
 pub use dashboard::*;
+pub use dashboard_activity::*;
 pub use database::{DatabaseHealth, DatabaseOptions, WorkspaceDatabase};
 pub use legacy_migration::*;
 pub use local_files::local_profile_resources;

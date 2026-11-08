@@ -1,3 +1,4 @@
+import {useViewState} from './view-state';
 import {useEffect,useRef,useState} from 'react';
 import {Chip} from '@heroui/react/chip';
 import type {AnomalyBody,PacketCursor} from './contracts';
@@ -15,22 +16,22 @@ import {useCursorPagination} from './use-cursor-pagination';
 export function AnomalyTool({adapter,runId,onFocus,onError}:{adapter:ProjectAdapter;runId:string;onFocus:(terminalId:string,first:string,last:string)=>void;onError:(error:unknown)=>void}){
  const pagination=useCursorPagination<PacketCursor>();const before=pagination.before;
  const page=useProjectPoll(()=>adapter.call('runAnomalies',{runId,query:{terminalId:null,from:null,until:null,before,limit:30}}),[adapter,runId,before],onError,3000);
- const [selection,setSelection]=useState<{id:string;revision:number}>();
- const [result,setResult]=useState<{selection:object;body:AnomalyBody}>();const [failed,setFailed]=useState(false);
+ const [selection,setSelection]=useViewState<{id:string;revision:number}>('selection');
+ const [result,setResult]=useViewState<{selection:object;body:AnomalyBody}|undefined>('result',undefined,'data');const [failed,setFailed]=useState(false);
  const body=result?.selection===selection?result?.body:undefined;
- const [eventId,setEventId]=useState<string>();
- const toggleAnomaly=(id:string)=>setSelection(previous=>previous?.id===id?undefined:{id,revision:(previous?.revision??0)+1});
+ const [eventId,setEventId]=useViewState<string>('eventId');
+ const toggleAnomaly=(id:string)=>{setEventId(undefined);setEventPage(0);setSelection(previous=>previous?.id===id?undefined:{id,revision:(previous?.revision??0)+1});};
  const error=useRef(onError);error.current=onError;
  useEffect(()=>{
-  let alive=true;setEventId(undefined);setFailed(false);
+  let alive=true;setFailed(false);
   if(selection)void adapter.call('runAnomaly',{runId,anomalyId:selection.id}).then(value=>{if(alive)setResult({selection,body:value});}).catch(e=>{if(alive){setFailed(true);error.current(e);}});
   return()=>{alive=false;};
  },[adapter,runId,selection]);
  const context=body?.state==='available'?body.context:undefined;
  const selected=context?.events.find(event=>event.id===eventId);
  const packet=selected?packetContent(selected):undefined;
- const [eventPage,setEventPage]=useState(0);
- useEffect(()=>setEventPage(0),[body]);
+ const [eventPage,setEventPage]=useViewState('eventPage',0);
+
  const eventDetail=selected&&<div className="monitor-step-detail"><div className="monitor-data-heading"><h3>所选事件</h3><StatusChip value={selected.direction}/><span className="hint">{recordingTime(selected.timestamp)}</span></div>
     {packet?.omitted&&<p className="monitor-data-notice">此事件保留了摘要，完整报文正文未保留。</p>}
     {packet?.error&&<p className="warning">解码提示：{packet.error}</p>}

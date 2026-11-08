@@ -11,7 +11,7 @@ import {PageNavigation} from './page-navigation';
 import {useCursorPagination} from './use-cursor-pagination';
 
 export function MetricTool({adapter,runId,terminalId,from,until,onError}:{adapter:ProjectAdapter;runId:string;terminalId:string;from:string;until:string;onError:(error:unknown)=>void}){
- const pagination=useCursorPagination<PacketCursor>();const before=pagination.before;
+ const pagination=useCursorPagination<PacketCursor>(`cursor:${terminalId}:${from}:${until}`);const before=pagination.before;
  const history=useProjectPoll(()=>terminalId?adapter.call('runMetrics',{runId,query:{terminalId,from:from||null,until:until||null,before,limit:50}}):Promise.resolve(null),[adapter,runId,terminalId,from,until,before],onError,5000);
  const cumulative=record(history?.cumulative[terminalId]);
  const amount=(counts:unknown,key:string)=>recordingCount(metricValue(counts,key));

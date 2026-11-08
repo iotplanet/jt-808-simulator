@@ -1,0 +1,51 @@
+/* Style the actual scroll slots only. HeroUI overlay backdrops and hidden tab
+   scrollbars retain their own behavior. No extra scroll containers or listeners. */
+:root {
+  --wb-scrollbar-size:8px;
+  --scrollbar-thumb:color-mix(in oklch,var(--wb-foreground) 28%,transparent);
+  --wb-scrollbar-thumb-hover:color-mix(in oklch,var(--wb-foreground) 45%,transparent);
+}
+
+:is(.project-shell,.project-auth) :is(
+  .project-tree,.project-main,.project-dashboard,.dashboard-activity-scroll,.dock-tool-content,
+  .shared-resource-library,.shared-scene-list,.shared-scene-editor,
+  .shared-resource-scene-fields,.scenario-step-list,.scenario-step-detail,.scenario-step-sidebar,
+  .table-scroll,.monitor-table-scroll,.table__scroll-container,.table__resizable-container,
+  .packet-detail-content,.monitor-tools-panel,.history-tools-panel,
+  .field-list,.hex-grid,.monitor-wire code,.project-auth-content,
+  .project-control-panel [data-slot=disclosure-body],
+  .cm-scroller,.cm-mergeView,.code-editor-loading
+),.project-dialog,.run-health-popover,.run-health-reasons {
+  scrollbar-width:thin;
+  scrollbar-color:var(--scrollbar-thumb) var(--scrollbar-track,transparent);
+  scrollbar-gutter:stable;
+
+  /* A non-auto standard width/color takes precedence over these pseudos in
+     Chromium. Reset both so Chromium and Tauri's WebKit use the fixed geometry. */
+  @supports selector(::-webkit-scrollbar) {
+    scrollbar-width:auto;
+    scrollbar-color:auto;
+
+    &::-webkit-scrollbar {
+      width:var(--wb-scrollbar-size);
+      height:var(--wb-scrollbar-size);
+    }
+    &::-webkit-scrollbar-track,&::-webkit-scrollbar-corner { background:transparent; }
+    &::-webkit-scrollbar-thumb {
+      min-height:24px;
+      min-width:24px;
+      border:2px solid transparent;
+      border-radius:var(--wb-scrollbar-size);
+      background:var(--scrollbar-thumb);
+      background-clip:padding-box;
+    }
+    &::-webkit-scrollbar-thumb:hover,&::-webkit-scrollbar-thumb:active {
+      background-color:var(--wb-scrollbar-thumb-hover);
+    }
+    &::-webkit-scrollbar-button { display:none; }
+  }
+}
+
+@media (forced-colors:active) {
+  :root { --scrollbar-thumb:CanvasText; --wb-scrollbar-thumb-hover:Highlight; }
+}

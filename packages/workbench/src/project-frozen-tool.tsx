@@ -1,3 +1,4 @@
+import {useViewState} from './view-state';
 import {useEffect,useRef,useState} from 'react';
 import {Chip} from '@heroui/react/chip';
 import type {Json,ProjectConfig} from './contracts';
@@ -9,7 +10,7 @@ import {frozenGroups,record,word} from './monitor-presenters';
 import {recordingBytes,recordingCount} from './recording-status';
 
 export function FrozenTool({adapter,runId,onError}:{adapter:ProjectAdapter;runId:string;onError:(error:unknown)=>void}){
- const [frozen,setFrozen]=useState<Json>();const [failed,setFailed]=useState(false);const [revision,setRevision]=useState(0);
+ const [frozen,setFrozen]=useViewState<Json|undefined>('frozen',undefined,'data');const [failed,setFailed]=useState(false);const [revision,setRevision]=useState(0);
  const error=useRef(onError);error.current=onError;
  useEffect(()=>{let alive=true;setFailed(false);void adapter.call('runFrozen',{runId}).then(value=>{if(alive)setFrozen(value);}).catch(e=>{if(alive){setFailed(true);error.current(e);}});return()=>{alive=false;};},[adapter,runId,revision]);
  return <ToolDataView name="冻结配置" value={frozen}>

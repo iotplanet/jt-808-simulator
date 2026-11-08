@@ -1,3 +1,4 @@
+import {useViewState} from './view-state';
 import {Chip} from '@heroui/react/chip';
 import {useEffect,useRef,useState} from 'react';
 import type {Json,ProjectRunMonitor} from './contracts';
@@ -11,11 +12,11 @@ import {useProjectPoll} from './project-poll';
 import {PageNavigation} from './page-navigation';
 
 export function ScenarioTool({adapter,runId,terminalId,monitor,onError,perform}:{adapter:ProjectAdapter;runId:string;terminalId:string;monitor?:ProjectRunMonitor;onError:(error:unknown)=>void;perform:Perform}){
- const [stepPage,setStepPage]=useState(0);
- const [detail,setDetail]=useState<string>();
+ const [stepPage,setStepPage]=useViewState(`stepPage:${terminalId}`,0);
+ const [detail,setDetail]=useViewState<string>(`detail:${terminalId}`);
  const page=useProjectPoll(()=>terminalId?adapter.call('runScenario',{runId,terminalId,offset:stepPage*50,limit:50}):Promise.resolve(null),[adapter,runId,terminalId,stepPage],onError);
- const [reference,setReference]=useState<Json>();
- const [referenceKind,setReferenceKind]=useState<'sessions'|'observe'>();
+ const [reference,setReference]=useViewState<Json|undefined>(`reference:${terminalId}`,undefined,'data');
+ const [referenceKind,setReferenceKind]=useViewState<'sessions'|'observe'>(`referenceKind:${terminalId}`);
  const [pending,setPending]=useState(false);
  const alive=useRef(true);useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  const referenceCall=(kind:'sessions'|'observe',enabled=true)=>void perform(async()=>{
@@ -46,7 +47,7 @@ export function ScenarioTool({adapter,runId,terminalId,monitor,onError,perform}:
   </section>
   <section className="monitor-data-section"><div className="monitor-data-heading"><h3>可选参考服务</h3><Chip size="sm" variant="soft" color="default">独立于 808 协议连接</Chip>{observation.state!==undefined&&<StatusChip value={observation.state}/>}</div>
    <p className="hint">查询参考服务的会话或接收服务端观察事件，需要项目已配置并启用相应参考适配器。不会自动开启，也不参与终端应答判定。{!active?' 当前运行已停止，参考操作不可用。':''}</p>
-   <div className="project-toolbar"><Button isDisabled={!active||pending} onPress={()=>referenceCall('sessions')}>查询参考会话</Button><Button isDisabled={!active||pending} onPress={()=>referenceCall('observe')}>启用该终端参考观察</Button><Button isDisabled={!active||pending} onPress={()=>referenceCall('observe',false)}>停止参考观察</Button></div>
+   <div className="project-toolbar"><Button isDisabled={!active||pending} onPress={()=>referenceCall('sessions')}>查询参考会话</Button><Button variant="primary" tone="success" isDisabled={!active||pending} onPress={()=>referenceCall('observe')}>启用该终端参考观察</Button><Button variant="danger" tone="danger" isDisabled={!active||pending} onPress={()=>referenceCall('observe',false)}>停止参考观察</Button></div>
    {Object.keys(observation).length>0&&<dl className="monitor-fact-grid"><MonitorFact title="连接尝试" tone="accent">{recordingCount(observation.connectionAttempts)}</MonitorFact><MonitorFact title="收到观察事件" tone="success">{recordingCount(observation.received)}</MonitorFact><MonitorFact title="观察记录丢弃" tone={count(observation.dropped)===undefined?'default':count(observation.dropped)===0?'success':'warning'}>{recordingCount(observation.dropped)}</MonitorFact><MonitorFact title="观察中断次数" tone={count(observation.gaps)===undefined?'default':count(observation.gaps)===0?'success':'warning'}>{recordingCount(observation.gaps)}</MonitorFact></dl>}
    {observation.lastError!=null&&<p className="warning">最近参考观察错误：{word(record(observation.lastError).message,'参考服务返回错误，详情见原始 JSON。')}</p>}
    {sessions&&<><p className="hint">本次查询最多 20 条 · {recordingTime(sessions.queriedAt)}{sessions.total===undefined?'':` · 服务端报告共 ${recordingCount(sessions.total)} 条`}</p>{!sessions.recognized?<p className="monitor-data-notice">参考服务返回了未识别的会话结构，请切换原始 JSON 查看原始响应。</p>:sessions.rows.length?<ToolTable label="参考服务会话" columns={['终端','协议版本','服务端会话信息']} rows={sessions.rows.map((session,i)=>({key:String(i),cells:[word(session.terminalId),word(session.protocolVersion??session.version),<ValueDetails value={session}/>]}))}/>:<Empty>参考服务本次查询未返回会话。</Empty>}</>}

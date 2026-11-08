@@ -1,7 +1,8 @@
+import {useViewState} from './view-state';
 import {Chip} from '@heroui/react/chip';
 import {Table} from '@heroui/react/table';
 import {CircleCheck,Clock3,TriangleAlert} from 'lucide-react';
-import {useState,type ReactNode} from 'react';
+import {type ReactNode} from 'react';
 import type {Json} from './contracts';
 import {JsonView} from './components';
 import {formatDateTime} from './display-time';
@@ -12,7 +13,7 @@ import {ExpandableTableRow} from './expandable-table-row';
 export type DataViewMode='visual'|'json';
 const views=[['visual','可视化'],['json','原始 JSON']] as const;
 export function ToolDataView({name,children,value,raw,view,onViewChange,context}:{name:string;children:ReactNode;value?:unknown;raw?:ReactNode;view?:DataViewMode;onViewChange?:(mode:DataViewMode)=>void;context?:ReactNode}){
- const [local,setLocal]=useState<DataViewMode>('visual');
+ const [local,setLocal]=useViewState<DataViewMode>('mode','visual');
  const active=view??local;
  return <ProjectToolTabs label={`${name}显示方式`} regionLabel={`${name}视图`} tabs={views} active={active} onSelect={onViewChange??setLocal} className="monitor-data-views" context={context}>
   {active==='json'?raw??<JsonView label={`${name}原始数据`} value={value as Json}/>:children}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [{
+      "title": "JT808 Simulator",
+      "width": 1440,
+      "height": 960,
+      "minWidth": 640,
+      "minHeight": 480,
+      "titleBarStyle": "Overlay",
+      "hiddenTitle": true,
+      "decorations": true,
+      "trafficLightPosition": { "x": 14, "y": 22 }
+    }]
+  }
+}

@@ -1,7 +1,7 @@
 import {formatDateTime} from './display-time';
 import {Chip} from '@heroui/react/chip';
 import {Popover} from '@heroui/react/popover';
-import {useState} from 'react';
+import {useState,type ReactNode} from 'react';
 import type {ProjectRunSummary,RunHealth} from './contracts';
 import {Button,Details} from './ui';
 import {recordingOnlyHealth,runHealthLabel,runHealthNotices,terminalConnectionSummary} from './project-health';
@@ -10,7 +10,7 @@ export function RunHealthBadge({health}:{health:RunHealth}){
  return <Chip size="sm" variant="soft" color={health.state==='degraded'?'warning':'default'} title="汇总本次运行的交互告警与记录完整性，包含累计状态；当前连接状态见终端列表。">{runHealthLabel(health)}</Chip>;
 }
 
-export function RunHealthSummary({run,snapshot,onShowAnomalies,onShowRecording,compact=false}:{run:ProjectRunSummary;snapshot?:unknown;onShowAnomalies?:()=>void;onShowRecording?:()=>void;compact?:boolean}){
+export function RunHealthSummary({run,snapshot,onShowAnomalies,onShowRecording,compact=false,trigger,triggerLabel,triggerIconOnly=false}:{run:ProjectRunSummary;snapshot?:unknown;onShowAnomalies?:()=>void;onShowRecording?:()=>void;compact?:boolean;trigger?:ReactNode;triggerLabel?:string;triggerIconOnly?:boolean}){
  const [open,setOpen]=useState(false);
  const connections=terminalConnectionSummary(snapshot);
  const notices=runHealthNotices(run.health,snapshot);
@@ -24,7 +24,7 @@ export function RunHealthSummary({run,snapshot,onShowAnomalies,onShowRecording,c
    <dl className="run-health-reasons">{notices.map(notice=><div key={notice.key}><dt>{notice.title}</dt><dd>{notice.description}</dd></div>)}</dl>
    <div className="run-health-footer">{receivedDate&&!Number.isNaN(receivedDate.getTime())&&<span className="hint">最近收报 <time dateTime={received!}>{formatDateTime(received)}</time></span>}{onShowRecording&&notices.some(notice=>notice.key==='observation queue overflow'||notice.key==='packet persistence failure')&&<Button variant="ghost" onPress={()=>{setOpen(false);onShowRecording();}}>查看记录状态</Button>}{onShowAnomalies&&!recordingOnly&&<Button variant="ghost" onPress={()=>{setOpen(false);onShowAnomalies();}}>查看异常上下文</Button>}</div>
  </>;
- if(compact)return <Popover isOpen={open} onOpenChange={setOpen}><Button variant="ghost" className={run.health.state==='degraded'?'warning':''} aria-label="查看运行状态与记录说明" title={notices.map(notice=>notice.title).join('；')||runHealthLabel(run.health)}>{run.health.state==='degraded'?`${runHealthLabel(run.health)}${notices.length?` · ${notices.length} 类`:''}`:'状态详情'}</Button><Popover.Content placement="bottom start" className="run-health-popover"><Popover.Dialog><Popover.Heading>运行状态与记录说明</Popover.Heading>{current}{notices.length?evidence:<p className="hint">{runHealthLabel(run.health)}。</p>}</Popover.Dialog></Popover.Content></Popover>;
+ if(compact)return <Popover isOpen={open} onOpenChange={setOpen}><Button variant="ghost" className={run.health.state==='degraded'?'warning':''} isIconOnly={triggerIconOnly} aria-label={triggerLabel??'查看运行状态与记录说明'} title={notices.map(notice=>notice.title).join('；')||runHealthLabel(run.health)}>{trigger??(run.health.state==='degraded'?`${runHealthLabel(run.health)}${notices.length?` · ${notices.length} 类`:''}`:'状态详情')}</Button><Popover.Content placement="bottom start" className="run-health-popover"><Popover.Dialog><Popover.Heading>运行状态与记录说明</Popover.Heading>{current}{notices.length?evidence:<p className="hint">{runHealthLabel(run.health)}。</p>}</Popover.Dialog></Popover.Content></Popover>;
  return <section className="run-health-summary" aria-label="运行状态说明">
   {current}
   {notices.length>0||run.health.state==='degraded'?<Details className="run-health-notices" summary={<span className="run-health-notice-heading"><span className="warning">{recordingOnly?'本次运行记录不完整':'本次运行状态说明'}</span><span className="run-health-notice-preview">{notices.length?notices.map(notice=>notice.title).join(' · '):'有异常记录，详情尚未提供'}</span></span>}>

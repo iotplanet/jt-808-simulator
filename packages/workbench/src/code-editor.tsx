@@ -3,6 +3,7 @@ import type {EditorView} from '@codemirror/view';
 import {Binary,Braces,Check,Copy,FileCode2,LockKeyhole,Search,TextQuote,WrapText} from 'lucide-react';
 import {Button} from './ui';
 import {formatJsonText,type CodeLanguage} from './code-editor-utils';
+import {useViewState} from './view-state';
 import './code-editor.css';
 
 const EditorEngine=lazy(()=>import('./code-editor-engine'));
@@ -16,12 +17,13 @@ export interface CodeEditorProps {
   rows?:number;
   filename?:string;
   className?:string;
+  fill?:boolean;
 }
 
-export const CodeEditor=memo(function CodeEditor({value,label,language='json',onChange,readOnly=false,rows=14,filename,className=''}:CodeEditorProps){
+export const CodeEditor=memo(function CodeEditor({value,label,language='json',onChange,readOnly=false,rows=14,filename,className='',fill=false}:CodeEditorProps){
   const editor=useRef<EditorView|null>(null);
   const current=useRef({value,onChange});current.current={value,onChange};
-  const [wrap,setWrap]=useState(true);
+  const [wrap,setWrap]=useViewState(`editor-wrap:${filename??label}`,true);
   const [position,setPosition]=useState({line:1,column:1});
   const [message,setMessage]=useState('');
   const [copied,setCopied]=useState(false);
@@ -52,7 +54,7 @@ export const CodeEditor=memo(function CodeEditor({value,label,language='json',on
       setCopied(true);setMessage('');
     }catch{setMessage('复制失败，请在编辑器中选择内容后复制。');}
   };
-  return <section className={`code-editor ${className}`} data-language={language} data-readonly={readOnly} aria-label={`${label}编辑器`}>
+  return <section className={`code-editor ${fill?'code-editor-fill':''} ${className}`} data-language={language} data-readonly={readOnly} aria-label={`${label}编辑器`}>
     <header className="code-editor-heading"><span className="code-editor-title" title={filename??label}><Icon size={14}/><span>{filename??label}</span></span><div className="code-editor-actions">
       <span className="code-editor-language">{languageNames[language]}</span>{readOnly&&<span className="code-editor-readonly"><LockKeyhole size={11}/>只读</span>}
       <Button variant="ghost" size="sm" isIconOnly aria-label={`${label}：搜索`} title="搜索 · ⌘/Ctrl F" onPress={()=>void search()}><Search size={13}/></Button>
@@ -60,7 +62,7 @@ export const CodeEditor=memo(function CodeEditor({value,label,language='json',on
       {!readOnly&&language==='json'&&<Button variant="ghost" size="sm" isIconOnly aria-label={`${label}：格式化 JSON`} title="格式化 JSON · ⌘/Ctrl Shift F" onPress={formatJson}><TextQuote size={13}/></Button>}
       <Button variant="ghost" size="sm" isIconOnly aria-label={`${label}：复制`} title={copied?'已复制':'复制内容'} onPress={()=>void copy()}>{copied?<Check size={13}/>:<Copy size={13}/>}</Button>
     </div></header>
-    <div className="code-editor-body" style={{height:`${Math.max(readOnly?2:5,Math.min(rows,28))*21+16}px`}}>
+    <div className="code-editor-body" style={fill?undefined:{height:`${Math.max(readOnly?2:5,Math.min(rows,28))*21+16}px`}}>
       <Suspense fallback={<pre className="code-editor-loading" aria-busy="true">{value.slice(0,65536)||'正在载入编辑器…'}</pre>}>
         <EditorEngine key={`${language}:${filename??label}`} {...{value,label,language,readOnly,wrap}} onChange={changed} onReady={ready} onPosition={moved} onFormat={formatJson}/>
       </Suspense>

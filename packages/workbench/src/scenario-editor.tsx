@@ -1,4 +1,6 @@
+import {ViewStateScope,useViewState,useViewRef} from './view-state';
 import {createContext,useCallback,useContext,useEffect,useId,useMemo,useRef,useState} from 'react';
+import type {ComponentProps} from 'react';
 import {createPortal} from 'react-dom';
 import {TextField} from '@heroui/react/textfield';
 import {Chip} from '@heroui/react/chip';
@@ -29,12 +31,12 @@ const useEditing=()=>useContext(EditingContext);
 
 /** Incomplete numeric/ID input stays visible; it cannot disappear on mode/step changes. */
 function DraftInput({label,value,commit,validate,inputMode,hint,placeholder}:{label:string;value:string;commit:(value:string)=>void;validate?:(value:string)=>string|undefined;inputMode?:'text'|'numeric'|'decimal';hint?:string;placeholder?:string}){
- const {pending,readOnly}=useEditing();const key=useId();const [draft,setDraft]=useState(value),[error,setError]=useState('');
- useEffect(()=>{setDraft(value);setError('');pending(key,undefined);},[value,key,pending]);
- useEffect(()=>()=>pending(key,undefined),[key,pending]);
+ const {pending,readOnly}=useEditing();const pendingKey=useId();const key=`field:${label}`;const [draft,setDraft]=useViewState(key,value),[error,setError]=useViewState(`${key}:error`,'');const committed=useViewRef(`${key}:committed`,value);
+ useEffect(()=>{if(committed.current!==value){committed.current=value;setDraft(value);setError('');pending(pendingKey,undefined);}else pending(pendingKey,error||undefined);},[value,pendingKey,pending]);
+ useEffect(()=>()=>pending(pendingKey,undefined),[pendingKey,pending]);
  return <TextField fullWidth variant="secondary" isReadOnly={readOnly} isInvalid={Boolean(error)} value={draft} onChange={next=>{
   setDraft(next);let problem=validate?.(next);if(!problem)try{commit(next);}catch(error){problem=error instanceof Error?error.message:String(error);}
-  setError(problem??'');pending(key,problem);
+  setError(problem??'');pending(pendingKey,problem);
  }}><Label>{label}</Label><Input inputMode={inputMode??'text'} aria-label={label} placeholder={placeholder}/>{(error||hint)&&<small className={error?'failure':'hint'}>{error||hint}</small>}</TextField>;
 }
 function EnumField({path,label,values,names}:{path:JsonPath;label:string;values:readonly string[];names?:readonly string[]}){
@@ -45,17 +47,18 @@ function EnumField({path,label,values,names}:{path:JsonPath;label:string;values:
  </Select></Label>;
 }
 function AddProperty({path,existing}:{path:JsonPath;existing:readonly string[]}){
- const {patch}=useEditing();const [name,setName]=useState(''),[type,setType]=useState('string');
+ const {patch}=useEditing();const [name,setName]=useViewState('addName',''),[type,setType]=useViewState('addType','string');
  return <div className="scenario-add-property"><Input aria-label={`${path.join('.')} 新字段名`} placeholder={path.at(-1)==='bindings'?'/data → 填入目标路径':'新字段 / 变量名'} value={name} onChange={event=>setName(event.target.value)}/><Select aria-label={`${path.join('.')} 新字段类型`} value={type} onValueChange={setType}>{Object.keys(scalarDefaults).map(key=><SelectOption key={key} value={key}>{typeLabels[key]}</SelectOption>)}</Select><Button isDisabled={!name||existing.includes(name)} onPress={()=>{patch([...path,name],scalarDefaults[type]);setName('');}}><Plus size={13}/>添加</Button></div>;
 }
 function JsonFragment({path,label}:{path:JsonPath;label:string}){
- const {text,scene,patch,readOnly,pending}=useEditing(),raw=nodeText(text,nodeAt(scene.root,path));const key=useId();const [draft,setDraft]=useState(raw),[error,setError]=useState('');
- useEffect(()=>{setDraft(raw);setError('');pending(key,undefined);},[raw,key,pending]);useEffect(()=>()=>pending(key,undefined),[key,pending]);
- return <div className="scenario-fragment"><CodeEditor label={`${label} JSON`} value={draft} readOnly={readOnly} onChange={value=>{setDraft(value);pending(key,value===raw?undefined:'字段 JSON 尚未应用');}} rows={8}/>{!readOnly&&<div className="project-toolbar"><Button className="primary" isDisabled={draft===raw} onPress={()=>{try{patch(path,draft);setError('');pending(key,undefined);}catch(error){setError(error instanceof Error?error.message:String(error));}}}>应用此字段 JSON</Button><Button isDisabled={draft===raw} onPress={()=>{setDraft(raw);setError('');pending(key,undefined);}}>还原此字段</Button></div>}{error&&<p className="failure">{error}</p>}</div>;
+ const {text,scene,patch,readOnly,pending}=useEditing(),raw=nodeText(text,nodeAt(scene.root,path));const pendingKey=useId();const key=`fragment:${pathKey(path)}`;const [draft,setDraft]=useViewState(key,raw),[error,setError]=useState('');const committed=useViewRef(`${key}:committed`,raw);
+ useEffect(()=>{if(committed.current!==raw){committed.current=raw;setDraft(raw);setError('');pending(pendingKey,undefined);return;}pending(pendingKey,draft!==raw?'字段 JSON 尚未应用':undefined);},[raw,pendingKey,pending]);useEffect(()=>()=>pending(pendingKey,undefined),[pendingKey,pending]);
+ return <div className="scenario-fragment"><CodeEditor label={`${label} JSON`} value={draft} readOnly={readOnly} onChange={value=>{setDraft(value);pending(pendingKey,value===raw?undefined:'字段 JSON 尚未应用');}} rows={8}/>{!readOnly&&<div className="project-toolbar"><Button className="primary" isDisabled={draft===raw} onPress={()=>{try{patch(path,draft);setError('');pending(pendingKey,undefined);}catch(error){setError(error instanceof Error?error.message:String(error));}}}>应用此字段 JSON</Button><Button tone="warning" isDisabled={draft===raw} onPress={()=>{setDraft(raw);setError('');pending(pendingKey,undefined);}}>还原此字段</Button></div>}{error&&<p className="failure">{error}</p>}</div>;
 }
-function ValueForm({path,label,removable=false,typed=false,depth=0}:{path:JsonPath;label:string;removable?:boolean;typed?:boolean;depth?:number}){
+function ValueForm(props:ComponentProps<typeof ValueFormContent>){return <ViewStateScope name={`value:${pathKey(props.path)}`}><ValueFormContent {...props}/></ViewStateScope>;}
+function ValueFormContent({path,label,removable=false,typed=false,depth=0}:{path:JsonPath;label:string;removable?:boolean;typed?:boolean;depth?:number}){
  const {text,scene,patch,readOnly}=useEditing(),node=nodeAt(scene.root,path),raw=nodeText(text,node);if(!node)return null;
- const caption=<div className="scenario-value-heading"><strong>{label}</strong>{!readOnly&&removable&&<Button variant="ghost" isIconOnly aria-label={`移除 ${label}`} onPress={()=>patch(path,undefined)}><Trash2 size={12}/></Button>}</div>;
+ const caption=<div className="scenario-value-heading"><strong>{label}</strong>{!readOnly&&removable&&<Button variant="ghost" tone="danger" isIconOnly aria-label={`移除 ${label}`} onPress={()=>patch(path,undefined)}><Trash2 size={12}/></Button>}</div>;
  if(depth>8)return <Details summary={label}><JsonFragment path={path} label={label}/></Details>;
  if(node.type==='object'){
   const keys=(node.children??[]).map(property=>String(property.children?.[0].value));
@@ -71,7 +74,7 @@ function ValueForm({path,label,removable=false,typed=false,depth=0}:{path:JsonPa
   patch([...path,children.length],next);
  }}><Plus size={13}/>添加{label}</Button>}<Details summary={`直接编辑${label} JSON`}><JsonFragment path={path} label={label}/></Details></section>;
  const options=path.at(-1)==='batchKind'||path.at(-1)==='kind';
- return <div className="scenario-scalar">{typed&&<div className="scenario-value-type"><Select aria-label={`${label} 值类型`} value={node.type} disabled={readOnly} onValueChange={type=>patch(path,scalarDefaults[type])}>{Object.keys(scalarDefaults).map(type=><SelectOption key={type} value={type}>{typeLabels[type]}</SelectOption>)}</Select>{!readOnly&&removable&&<Button variant="ghost" isIconOnly aria-label={`移除 ${label}`} onPress={()=>patch(path,undefined)}><Trash2 size={12}/></Button>}</div>}
+ return <div className="scenario-scalar">{typed&&<div className="scenario-value-type"><Select aria-label={`${label} 值类型`} value={node.type} disabled={readOnly} onValueChange={type=>patch(path,scalarDefaults[type])}>{Object.keys(scalarDefaults).map(type=><SelectOption key={type} value={type}>{typeLabels[type]}</SelectOption>)}</Select>{!readOnly&&removable&&<Button variant="ghost" tone="danger" isIconOnly aria-label={`移除 ${label}`} onPress={()=>patch(path,undefined)}><Trash2 size={12}/></Button>}</div>}
   {node.type==='boolean'?<Checkbox label={label} checked={Boolean(node.value)} disabled={readOnly} onChange={value=>patch(path,String(value))}>{label}</Checkbox>:options?<EnumField path={path} label={label} values={['normal','blindArea']} names={['正常批量','盲区补报']}/>:node.type==='null'?<Label>{label}<Select aria-label={`${label} 空值类型`} value="null" disabled={readOnly} onValueChange={type=>patch(path,scalarDefaults[type])}>{['null','string','number','object','array'].map(type=><SelectOption key={type} value={type}>{typeLabels[type]}</SelectOption>)}</Select></Label>:<DraftInput label={label} value={node.type==='string'?String(node.value):raw} inputMode={node.type==='number'?'decimal':'text'} validate={node.type==='number'?value=>/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(value)?undefined:'请输入完整的 JSON 数字。':undefined} commit={value=>patch(path,node.type==='string'?JSON.stringify(value):value)}/>}
  </div>;
 }
@@ -108,12 +111,12 @@ function StepForm({step,rename}:{step:VisualStep;rename:(id:string)=>void}){
  </>;
 }
 
-export function ScenarioEditor({value,onChange,label,filename,readOnly=false,onPendingChange}:{value:string;onChange:(value:string)=>void;label:string;filename?:string;readOnly?:boolean;onPendingChange?:(pending:boolean)=>void}){
- const [mode,setMode]=useState<'visual'|'json'>('visual'),[selected,setSelected]=useState<string>(),[newType,setNewType]=useState(()=>readVisualScenario(value).steps.length?'send':'connect'),[target,setTarget]=useState(''),[error,setError]=useState(''),[epoch,setEpoch]=useState(0),[pendingFields,setPendingFields]=useState<Record<string,string>>({});
+function ScenarioEditorContent({value,onChange,label,filename,readOnly=false,onPendingChange,fill=false}:{value:string;fill?:boolean;onChange:(value:string)=>void;label:string;filename?:string;readOnly?:boolean;onPendingChange?:(pending:boolean)=>void}){
+ const [mode,setMode]=useViewState<'visual'|'json'>('mode','visual'),[selected,setSelected]=useViewState<string>('step'),[newType,setNewType]=useViewState('newType',()=>readVisualScenario(value).steps.length?'send':'connect'),[target,setTarget]=useViewState('target',''),[error,setError]=useState(''),[epoch,setEpoch]=useViewState('epoch',0),[pendingFields,setPendingFields]=useState<Record<string,string>>({});
  const [deleting,setDeleting]=useState(false);
  const scene=useMemo(()=>readVisualScenario(value),[value]);
  const step=scene.steps.find(step=>pathKey(step.path)===selected),blocked=Object.keys(pendingFields).length>0;
- const history=useRef<{past:string[];future:string[];last:string}>({past:[],future:[],last:value});
+ const history=useViewRef<{past:string[];future:string[];last:string}>('history',{past:[],future:[],last:value});
  const [,refreshHistory]=useState(0);
  useEffect(()=>{if(history.current.last!==value)history.current={past:[],future:[],last:value};},[value]);
  const pending=useCallback((key:string,problem:string|undefined)=>setPendingFields(previous=>{
@@ -140,8 +143,8 @@ export function ScenarioEditor({value,onChange,label,filename,readOnly=false,onP
   {drag.source&&createPortal(<div ref={drag.previewRef} className="scenario-drag-preview" role="status"><GripVertical size={16}/><div><strong>{drag.source.label}</strong><small>{drag.hint}</small></div></div>,drag.rootRef.current!.ownerDocument.body)}
   <ProjectToolTabs label={`${label}编辑方式`} tabs={modes} active={mode} onSelect={mode=>{if(blocked){setError('当前有未完成输入，请先修正或还原。');return;}setMode(mode);setError('');}} context={<div className="scenario-editor-actions">{readOnly?<Chip size="sm" variant="soft">固定引用 · 只读</Chip>:<><Button variant="ghost" isIconOnly aria-label="撤销场景编辑" isDisabled={!history.current.past.length||blocked} onPress={()=>undo()}><Undo2 size={14}/></Button><Button variant="ghost" isIconOnly aria-label="重做场景编辑" isDisabled={!history.current.future.length||blocked} onPress={()=>undo(true)}><Redo2 size={14}/></Button></>}</div>}>
    {error&&<p role="alert" className="scenario-editor-notice warning">{error}</p>}
-   {blocked&&<div role="alert" className="scenario-editor-notice warning"><span>有 {Object.keys(pendingFields).length} 项输入尚未应用到 JSON，请先修正。{Object.values(pendingFields)[0]}</span><Button onPress={()=>{setPendingFields({});setEpoch(value=>value+1);setError('');}}>还原未完成输入</Button></div>}
-   {mode==='json'?<CodeEditor label={label} filename={filename} readOnly={readOnly} value={value} onChange={commit} rows={24}/>:scene.issue?<div className="scenario-visual-unavailable"><Braces size={25}/><h3>暂时无法使用可视化编排</h3><p>{scene.issue}</p><Button className="primary" onPress={()=>setMode('json')}>打开 JSON 源码</Button><p className="hint">场景原文已保留。修正后可以切回可视化。</p></div>:<EditingContext.Provider value={{text:value,scene,readOnly,patch,pending}}>
+   {blocked&&<div role="alert" className="scenario-editor-notice warning"><span>有 {Object.keys(pendingFields).length} 项输入尚未应用到 JSON，请先修正。{Object.values(pendingFields)[0]}</span><Button tone="warning" onPress={()=>{setPendingFields({});setEpoch(value=>value+1);setError('');}}>还原未完成输入</Button></div>}
+   {mode==='json'?<CodeEditor fill={fill} label={label} filename={filename} readOnly={readOnly} value={value} onChange={commit} rows={24}/>:scene.issue?<div className="scenario-visual-unavailable"><Braces size={25}/><h3>暂时无法使用可视化编排</h3><p>{scene.issue}</p><Button className="primary" onPress={()=>setMode('json')}>打开 JSON 源码</Button><p className="hint">场景原文已保留。修正后可以切回可视化。</p></div>:<EditingContext.Provider value={{text:value,scene,readOnly,patch,pending}}><ViewStateScope name={`step:${selected??'settings'}:${epoch}`}>
     <div className="scenario-builder-layout"><aside className="scenario-step-sidebar" aria-label="场景步骤编排">
      <div className="scenario-step-list-heading"><strong><Layers3 size={15}/>执行步骤</strong><Chip size="sm" variant="soft" color="accent">{scene.steps.length} 步</Chip></div>
      <Button variant="ghost" className={`scenario-settings-button ${!step?'is-active':''}`} aria-pressed={!step} onPress={()=>select(undefined)}><Settings2 size={14}/>场景设置 / 初始变量</Button>
@@ -157,13 +160,15 @@ export function ScenarioEditor({value,onChange,label,filename,readOnly=false,onP
      {!readOnly&&<div className={`scenario-root-drop ${drag.target?.key==='root'?'is-drop-target':''}`} {...drag.dropProps('root',['steps'],nodeAt(scene.root,['steps'])?.children?.length??0,'根步骤末尾')}>拖到这里，移到根步骤末尾</div>}
     </aside><section className="scenario-step-detail" aria-label={step?`步骤参数 ${step.id}`:'场景设置'} key={`${selected??'settings'}:${epoch}`}>
      {step?<>
-      {!readOnly&&<div className="scenario-step-actions"><Button isDisabled={step.index===0||blocked} aria-label="上移步骤" onPress={()=>applyMove(step.path,step.parent,step.index-1)}><ArrowUp size={14}/>上移</Button><Button isDisabled={step.index>=(nodeAt(scene.root,step.parent)?.children?.length??0)-1||blocked} aria-label="下移步骤" onPress={()=>applyMove(step.path,step.parent,step.index+2)}><ArrowDown size={14}/>下移</Button><Button isDisabled={blocked} onPress={()=>work(()=>{const next=duplicateScenarioStep(value,step.path);commit(next.text);setSelected(pathKey(next.path));})}><Copy size={13}/>复制步骤</Button><Button variant="ghost" isDisabled={blocked} onPress={()=>setDeleting(value=>!value)}><Trash2 size={13}/>删除步骤</Button></div>}
+      {!readOnly&&<div className="scenario-step-actions"><Button isDisabled={step.index===0||blocked} aria-label="上移步骤" onPress={()=>applyMove(step.path,step.parent,step.index-1)}><ArrowUp size={14}/>上移</Button><Button isDisabled={step.index>=(nodeAt(scene.root,step.parent)?.children?.length??0)-1||blocked} aria-label="下移步骤" onPress={()=>applyMove(step.path,step.parent,step.index+2)}><ArrowDown size={14}/>下移</Button><Button isDisabled={blocked} onPress={()=>work(()=>{const next=duplicateScenarioStep(value,step.path);commit(next.text);setSelected(pathKey(next.path));})}><Copy size={13}/>复制步骤</Button><Button variant="ghost" tone="danger" isDisabled={blocked} onPress={()=>setDeleting(value=>!value)}><Trash2 size={13}/>删除步骤</Button></div>}
       {deleting&&<div role="alert" className="scenario-editor-notice warning"><span>删除 {scenarioStepLabel(step)}{['loop','periodic'].includes(step.type)?' 及全部子步骤':''}？关联请求需重新检查。</span><Button className="danger" onPress={()=>work(()=>{commit(deleteScenarioStep(value,step.path));setSelected(undefined);})}>确认删除步骤</Button><Button onPress={()=>setDeleting(false)}>保留步骤</Button></div>}
       <StepForm step={step} rename={id=>commit(renameScenarioStep(value,step.path,id))}/>
       {!readOnly&&<div className="scenario-move-target"><Select aria-label="移动到步骤序列" value={target} disabled={blocked} onValueChange={setTarget}><SelectOption value="">选择目标序列</SelectOption>{containers.map(container=><SelectOption key={container.key} value={container.key}>{container.title}</SelectOption>)}</Select><Button isDisabled={!target||blocked} onPress={()=>{const container=containers.find(item=>item.key===target);if(container)applyMove(step.path,container.path,nodeAt(scene.root,container.path)?.children?.length??0);}}>移动到末尾</Button></div>}
      </>:<><div className="scenario-form-heading"><h3>场景设置</h3><Chip size="sm" variant="soft" color="accent">格式版本 1</Chip></div><DraftInput label="场景显示名称" value={stringAt(scene.root,['name'])} commit={name=>patch(['name'],JSON.stringify(name))}/><p className="hint">连接地址、TCP / UDP 和终端号码取自终端配置。左侧步骤按顺序执行；周期块独立运行。</p>{nodeAt(scene.root,['variables'])?<ValueForm path={['variables']} label="初始变量" typed/>:!readOnly&&<Button onPress={()=>patch(['variables'],'{}')}><Plus size={13}/>配置初始变量</Button>}<p className="hint">变量名不能覆盖 terminal. / generation. 内置变量。设置数字、文本等值时请保留正确类型。</p></>}
     </section></div>
-   </EditingContext.Provider>}
+   </ViewStateScope></EditingContext.Provider>}
   </ProjectToolTabs>
  </section>;
 }
+
+export function ScenarioEditor(props:ComponentProps<typeof ScenarioEditorContent>){return <ViewStateScope name={`scene:${props.filename??props.label}`}><ScenarioEditorContent {...props}/></ViewStateScope>;}

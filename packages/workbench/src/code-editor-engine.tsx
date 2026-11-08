@@ -1,8 +1,10 @@
-import {memo,useCallback,useEffect,useMemo} from 'react';
+import {memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef} from 'react';
 import CodeMirror,{EditorState,type BasicSetupOptions} from '@uiw/react-codemirror';
 import {EditorView,keymap,type ViewUpdate} from '@codemirror/view';
 import {json,jsonParseLinter} from '@codemirror/lang-json';
-import {StreamLanguage} from '@codemirror/language';
+import {StreamLanguage,foldState} from '@codemirror/language';
+import {historyField} from '@codemirror/commands';
+import {useViewContext} from './view-state';
 import {linter} from '@codemirror/lint';
 import {useResolvedTheme} from './theme';
 import {codeEditorTheme,codeHighlight} from './code-editor-theme';
@@ -25,6 +27,13 @@ interface Props {
   onFormat:()=>void;
 }
 export default memo(function CodeEditorEngine({value,label,language,readOnly,wrap,onChange,onReady,onPosition,onFormat}:Props){
+  const context=useViewContext(),viewRef=useRef<EditorView|null>(null),restoreFrame=useRef(0);
+  const stateKey=`editor:${language}:${label}`;
+  const saved=useMemo(()=>context?.store.read<{json:Record<string,unknown>;top:number;left:number}>(context.scope,stateKey)?.value,[context,stateKey]);
+  const fields=useMemo(()=>({history:historyField,fold:foldState}),[]);
+  const initialState=useMemo(()=>saved?.json.doc===value?{json:saved.json,fields}:undefined,[]);
+  const created=useCallback((view:EditorView)=>{viewRef.current=view;onReady(view);if(initialState&&saved){view.scrollDOM.scrollTop=saved.top;view.scrollDOM.scrollLeft=saved.left;restoreFrame.current=requestAnimationFrame(()=>{restoreFrame.current=0;view.scrollDOM.scrollTop=saved.top;view.scrollDOM.scrollLeft=saved.left;});}},[onReady,initialState,saved]);
+  useLayoutEffect(()=>()=>{cancelAnimationFrame(restoreFrame.current);const view=viewRef.current;if(view&&context)context.store.write(context.scope,stateKey,{json:view.state.toJSON(fields),top:view.scrollDOM.scrollTop,left:view.scrollDOM.scrollLeft},'data');},[context,stateKey,fields]);
   const theme=useResolvedTheme();
   const extensions=useMemo(()=>[
     codeEditorTheme(theme==='dark'),
@@ -44,5 +53,5 @@ export default memo(function CodeEditorEngine({value,label,language,readOnly,wra
     if(update.selectionSet||update.docChanged){const head=update.state.selection.main.head,line=update.state.doc.lineAt(head);onPosition(line.number,head-line.from+1);}
   },[onPosition]);
   useEffect(()=>()=>onReady(null),[onReady]);
-  return <CodeMirror value={value} height="100%" theme="none" {...{extensions,basicSetup,readOnly,onChange}} indentWithTab={!readOnly} onCreateEditor={onReady} onUpdate={updated}/>;
+  return <CodeMirror value={value} height="100%" theme="none" {...{extensions,basicSetup,readOnly,onChange,initialState}} indentWithTab={!readOnly} onCreateEditor={created} onUpdate={updated}/>;
 });

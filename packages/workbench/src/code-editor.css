@@ -1,6 +1,6 @@
 :root {
   --editor-font:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
-  --editor-background:#171a20; --editor-property:#e6a0ac; --editor-string:#8fc7ad;
+  --editor-background:#14161a; --editor-property:#d99aa7; --editor-string:#8fc7ad;
   --editor-number:#e3bd7c; --editor-keyword:#b8a3e5; --editor-punctuation:#adb5c4;
   --editor-line-number:#6e7786; --editor-guide:#282d36;
   --editor-active-line:#ffffff05; --editor-selection:#416bd547; --editor-search:#bd942e45;
@@ -33,8 +33,10 @@
 .code-editor-readonly { display:flex; align-items:center; gap:4px; margin-right:6px; color:var(--wb-muted); font-size:10px; }
 .code-editor-body { min-width:0; min-height:58px; max-height:75vh; overflow:hidden; resize:vertical; }
 .code-editor-body>div { height:100%; }
+.code-editor-fill { display:flex; flex-direction:column; min-height:160px; }
+.code-editor-fill>.code-editor-body { flex:1; min-height:0; max-height:none; resize:none; }
+.code-editor-fill>.code-editor-heading,.code-editor-fill>.code-editor-status,.code-editor-fill>.code-editor-message { flex:none; }
 .code-editor .cm-editor { min-width:0; }
-.code-editor .cm-scroller { scrollbar-width:thin; }
 .code-editor .cm-search { font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; font-size:12px; }
 .code-editor-loading { margin:0; padding:8px 12px 8px 48px; max-height:100%; overflow:auto; color:var(--wb-muted); font:12px/21px var(--editor-font); white-space:pre-wrap; overflow-wrap:anywhere; }
 .code-editor-status { display:flex; align-items:center; gap:14px; padding:4px 10px; border-top:1px solid var(--editor-guide); color:var(--wb-muted); font:10px/16px var(--editor-font); }

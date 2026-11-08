@@ -488,6 +488,25 @@ async fn authenticated_project_http_preserves_origin_file_and_upload_boundaries(
     }
     let capability = service.value(&cookie, "capabilities", json!({})).await;
     assert_eq!(capability["executionLocation"], "web-server");
+    let activity = service
+        .value(
+            &cookie,
+            "dashboardActivity",
+            json!({"from":"2026-11-08T00:00:00Z","until":"2026-11-09T00:00:00Z"}),
+        )
+        .await;
+    assert_eq!(activity["hours"], json!([]));
+    assert!(
+        service
+            .rpc(
+                &cookie,
+                "dashboardActivity",
+                json!({"from":"2026-01-01T00:00:00Z","until":"2026-11-09T00:00:00Z"})
+            )
+            .await
+            .status()
+            .is_client_error()
+    );
     let encoded=service.value(&cookie,"codecEncode",json!({"message":{"header":{"messageId":2,"version":"2019","phoneNumber":"00000000000000000001","serialNumber":0,"encryption":0,"reserved":false,"packet":null},"body":{"type":"heartbeat"}}})).await;
     assert_eq!(encoded["header"]["phoneNumber"], "00000000000000000001");
     let decoded = service

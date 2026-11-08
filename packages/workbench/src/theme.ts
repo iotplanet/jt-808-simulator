@@ -28,6 +28,6 @@ export class ThemeController {
   private apply() { if (!this.destroyed) this.render(resolveTheme(this.value, this.media.matches), this.value); }
 }
 export const semanticColors = {
-  dark: { background: "#1c2026", panel: "#232830", foreground: "#d5d9e1", muted: "#a0a8b6", send: "#6bcde4", receive: "#b4a1f5", success: "#67d9a0", warning: "#f0c66e", failure: "#fb91a1" },
+  dark: { background: "#181a1f", panel: "#1c1f25", foreground: "#c4c9d2", muted: "#969eac", send: "#70c4d6", receive: "#b19bef", success: "#73c99a", warning: "#dfbb76", failure: "#ed91a2" },
   light: { background: "#fafbfc", panel: "#f1f3f7", foreground: "#303640", muted: "#626b7a", send: "#006579", receive: "#6944af", success: "#127044", warning: "#885500", failure: "#bd2348" },
 };
