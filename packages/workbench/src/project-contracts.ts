@@ -2,6 +2,7 @@ import type {DashboardSnapshot} from './dashboard-model.ts';
 import type {ActivityData} from './dashboard-activity-model.ts';
 import type {AnomalyBody,AnomalyPage,Capabilities,CodecInspection,CodecMessage,Edition,HostKind,Json,MetricHistory,PacketBody,PacketPage,PacketQuery,Profile,ProjectConfig,ProjectDetails,ProjectDocument,ProjectIntentState,ProjectRunMonitor,ProjectRunSummary,ProjectSummary,ResourceDocument,RetentionStatus,RunGroupSummary,ScenarioPage,SessionSummary,TimelineEntry,UserSummary,SharedResourceData,SharedResourceKind,SharedResourceDetails,SharedResourcePage,SharedResourceUsagePage,SharedResourceUpdatePreview,ResourceTarget} from './contracts.ts';
 import type {ProjectSort} from './project-tree-preferences.ts';
+import type {ServerProbeResult} from './contracts.ts';
 export interface ProjectSelection {projectId:string;revision:number}
 export interface StartProjects {controlEpoch:string;requestId:string;projects:ProjectSelection[]}
 export interface StopProjects {controlEpoch:string;requestId:string;projectIds:string[]}
@@ -11,6 +12,7 @@ export interface AccountContext {generation:string;session:SessionSummary;notice
 export interface Initialization {registrationOpen:boolean;legacy:'empty'|'claimRequired'|'inProgress'|'complete'}
 export interface ProjectRunHistoryPage {entries:ProjectRunSummary[];total:number;offset:number;limit:number}
 export interface ProjectOperations {
+  serverProbe:{input:{host:string;port:number;transport:'tcp'|'udp'};output:ServerProbeResult};
   sharedResourceList:{input:{kind?:SharedResourceKind;offset:number;limit:number};output:SharedResourcePage};
   sharedResourceGet:{input:{resourceId:string;revision?:number};output:SharedResourceDetails};
   sharedResourceCreate:{input:{name:string;description:string;data:SharedResourceData};output:SharedResourceDetails};

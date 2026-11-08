@@ -10,8 +10,8 @@
 .dock-rail-button { position:relative; flex-shrink:0; }
 .dock-rail-button[aria-pressed=true] { color:var(--wb-send); }
 .dock-unread { position:absolute; top:5px; right:4px; width:5px; height:5px; border-radius:50%; background:var(--wb-warning); }
-.dock-projects { grid-column:2; position:relative; min-height:0; min-width:0; display:flex; border-radius:var(--dock-corner-radius); overflow:hidden; background:var(--wb-sidebar); }
-.dock-projects>.task-explorer { flex:1; border-radius:0; }
+.dock-projects { grid-column:2; position:relative; min-height:0; min-width:0; display:flex; border-radius:var(--dock-corner-radius); overflow:hidden; background:var(--wb-background); }
+.dock-projects>.task-explorer { flex:1; border-radius:0; background:inherit; }
 .dock-projects .explorer-heading { padding-right:40px; min-height:40px; font-size:12px; }
 .dock-panel-hide { position:absolute; top:6px; right:5px; }
 .dock-center { grid-column:4; min-width:0; min-height:0; display:flex; flex-direction:column; border-radius:var(--dock-corner-radius); overflow:hidden; }

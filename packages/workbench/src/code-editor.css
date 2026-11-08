@@ -1,14 +1,13 @@
 :root {
   --editor-font:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
-  --editor-background:#14161a; --editor-property:#d99aa7; --editor-string:#8fc7ad;
+  --editor-background:var(--background); --editor-property:#d99aa7; --editor-string:#8fc7ad;
   --editor-number:#e3bd7c; --editor-keyword:#b8a3e5; --editor-punctuation:#adb5c4;
-  --editor-line-number:#6e7786; --editor-guide:#282d36;
+  --editor-line-number:var(--muted); --editor-guide:var(--border);
   --editor-active-line:#ffffff05; --editor-selection:#416bd547; --editor-search:#bd942e45;
 }
 :root[data-theme="light"] {
-  --editor-background:#fff; --editor-property:#9c3f57; --editor-string:#287350;
+  --editor-property:#9c3f57; --editor-string:#287350;
   --editor-number:#915b13; --editor-keyword:#7650a8; --editor-punctuation:#586576;
-  --editor-line-number:#8993a2; --editor-guide:#edf0f4;
   --editor-active-line:#3568d408; --editor-selection:#3568d42b; --editor-search:#e6ba5b57;
 }
 .code-editor {

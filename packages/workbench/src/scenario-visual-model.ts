@@ -12,6 +12,27 @@ export const stringAt=(root:Node|undefined,path:JsonPath)=>{const node=nodeAt(ro
 export const scenarioStepTitle=(step:Pick<VisualStep,'alias'|'type'>)=>step.alias.trim()||stepDefinitions.find(definition=>definition.type===step.type)?.title||step.type;
 /** Human labels keep the ID visible when aliases are duplicated. */
 export const scenarioStepLabel=(step:Pick<VisualStep,'alias'|'id'>)=>step.alias.trim()?`${step.alias.trim()} · ${step.id}`:step.id;
+/** Summaries read tokens directly so large counts and unknown data remain exact. */
+export function scenarioStepSummary(text:string,step:VisualStep):string {
+ const value=(key:string)=>{const node=nodeAt(step.node,[key]);return node?.type==='string'?String(node.value):nodeText(text,node);};
+ const duration=(key:string)=>value(key).replace(/^(\d+(?:\.\d+)?)(ms|s|m|h)$/,(raw,n,unit)=>`${n} ${{ms:'毫秒',s:'秒',m:'分钟',h:'小时'}[unit as 'ms'|'s'|'m'|'h']}`);
+ const children=nodeAt(step.node,['steps'])?.children?.length??0;
+ switch(step.type){
+  case 'connect':return '连接 · 使用终端配置';
+  case 'disconnect':return '断开 · 当前终端连接';
+  case 'delay':return `等待 · ${duration('duration')||'未设置时长'}`;
+  case 'send':{const kind=stringAt(step.node,['message','type']);return `发送 · ${{registration:'0x0100 终端注册',authentication:'0x0102 终端鉴权',heartbeat:'0x0002 终端心跳',position:'0x0200 位置上报',batchLocation:'0x0704 批量位置'}[kind]??(kind||'未设置报文')}`;}
+  case 'rawSend':return '发送 · 原始 Hex 字节';
+  case 'wait':return `应答 · ${value('request')||'未关联请求'} · 超时 ${duration('timeout')||'未设置'}`;
+  case 'extract':return `提取 · ${value('request')||'未关联请求'} → ${value('variable')||'未设置变量'}`;
+  case 'assert':return `断言 · ${value('request')||'未关联请求'} · ${value('path')||'未设置路径'}`;
+  case 'loop':return `循环 · ${value('count')||'0'} 次 · ${children} 个子步骤`;
+  case 'periodic':return `周期 · 每 ${duration('interval')||'未设置'} · ${children} 个子步骤`;
+  case 'generateLocation':return `位置数据 → ${value('variable')||'未设置变量'}`;
+  case 'waitState':return `状态 · ${value('state')||'未设置'} · 超时 ${duration('timeout')||'未设置'}`;
+  default:return `自定义步骤 · ${step.type}`;
+ }
+}
 const startsWith=(path:JsonPath,prefix:JsonPath)=>prefix.every((part,index)=>path[index]===part);
 function parse(text:string):Node {
  const errors:ParseError[]=[];const root=parseTree(text,errors,{allowTrailingComma:false,disallowComments:true});
@@ -54,6 +75,26 @@ export function patchScenario(text:string,path:JsonPath,raw:string|undefined):st
  const placeholder=applyEdits(text,modify(text,path,null,{formattingOptions:{tabSize:2,insertSpaces:true,eol:'\n'}}));
  const inserted=nodeAt(parse(placeholder),path);if(!inserted)throw new Error('无法添加此字段。');
  return placeholder.slice(0,inserted.offset)+raw+placeholder.slice(inserted.offset+inserted.length);
+}
+
+/** Compared fragments stay textual; invalid input must not replace the form. */
+function patchComparedFragment(text:string,path:JsonPath,raw:string,label:string,validate:(node:Node)=>void):string {
+ let fragment:Node;
+ try{fragment=parse(raw);}catch{throw new Error(`${label} JSON 尚未完整或存在语法错误，请继续编辑。`);}
+ validate(fragment);
+ const next=patchScenario(text,path,raw),scene=readVisualScenario(next);
+ if(scene.issue)throw new Error(scene.issue.replaceAll('JSON 源码',`${label} JSON`));
+ return next;
+}
+export function patchScenarioMessage(text:string,path:JsonPath,raw:string):string {
+ return patchComparedFragment(text,path,raw,'报文',message=>{if(message.type!=='object'||!stringAt(message,['type']).trim())throw new Error('报文 JSON 需要是对象，并包含非空字符串 type。');});
+}
+export function patchScenarioBindings(text:string,path:JsonPath,raw:string):string {
+ return patchComparedFragment(text,path,raw,'变量绑定',bindings=>{if(bindings.type!=='object')throw new Error('变量绑定 JSON 需要是对象，键为目标路径，值为变量名。');});
+}
+/** General configuration accepts every JSON type, including typed assertions. */
+export function patchScenarioValue(text:string,path:JsonPath,raw:string):string {
+ return patchComparedFragment(text,path,raw,'配置',()=>{});
 }
 export function renameScenarioStep(text:string,path:JsonPath,id:string):string {
  const scene=readVisualScenario(text);if(!scene.root)throw new Error(scene.issue);

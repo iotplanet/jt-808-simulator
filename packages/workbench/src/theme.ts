@@ -14,6 +14,13 @@ export function useResolvedTheme():ResolvedTheme {
 }
 export function preference(value: string | null): ThemePreference { return value === "light" || value === "system" ? value : "dark"; }
 export function resolveTheme(value: ThemePreference, darkSystem: boolean): ResolvedTheme { return value === "system" ? darkSystem ? "dark" : "light" : value; }
+/** Select HeroUI's built-in theme and clear the former inline workbench palette. */
+export function applyDocumentTheme(theme:ResolvedTheme,preference:ThemePreference){
+ const root=document.documentElement;
+ root.dataset.theme=theme;root.dataset.themePreference=preference;
+ root.classList.toggle('dark',theme==='dark');root.classList.toggle('light',theme==='light');
+ for(const key of ['background','panel','foreground','muted','send','receive','success','warning','failure'])root.style.removeProperty(`--wb-${key}`);
+}
 export class ThemeController {
   private host:Pick<HostAdapter, "preference" | "setPreference">;
   private media:Pick<MediaQueryList, "matches" | "addEventListener" | "removeEventListener">;
@@ -27,6 +34,7 @@ export class ThemeController {
   stop() { this.destroyed = true; this.media.removeEventListener("change", this.changed); }
   private apply() { if (!this.destroyed) this.render(resolveTheme(this.value, this.media.matches), this.value); }
 }
+/** Historical palette for the legacy Workbench; ProjectApp uses HeroUI tokens. */
 export const semanticColors = {
   dark: { background: "#181a1f", panel: "#1c1f25", foreground: "#c4c9d2", muted: "#969eac", send: "#70c4d6", receive: "#b19bef", success: "#73c99a", warning: "#dfbb76", failure: "#ed91a2" },
   light: { background: "#fafbfc", panel: "#f1f3f7", foreground: "#303640", muted: "#626b7a", send: "#006579", receive: "#6944af", success: "#127044", warning: "#885500", failure: "#bd2348" },

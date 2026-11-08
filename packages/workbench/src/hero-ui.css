@@ -1,29 +1,25 @@
 @import "@heroui/styles";
 @source "./**/*.{ts,tsx}";
 
-/* Theme colors only. HeroUI owns radii, borders, shadows, sizing and states.
-   Keep its derived hover/focus/soft colors and light/dark shadow tokens intact. */
+/* HeroUI owns the palette and component states. Workbench surfaces refer to
+   library tokens in one direction; never redefine the library from --wb-*. */
 :root {
-  /* Lighter window frame around a darker canvas makes dock corners legible. */
-  --wb-background:#181a1f; --wb-panel:#1c1f25; --wb-foreground:#c4c9d2; --wb-muted:#969eac;
-  --wb-border:#30343c; --wb-raised:#22252c; --wb-accent:#5279cf;
-  --wb-chrome:#292b30; --wb-sidebar:#1b1d22; --wb-selected:#253550;
-  --wb-send:#70c4d6; --wb-receive:#b19bef; --wb-success:#73c99a; --wb-warning:#dfbb76; --wb-failure:#ed91a2;
-  --wb-input:var(--wb-panel);
+  --wb-background:var(--background); --wb-panel:var(--surface);
+  --wb-foreground:var(--foreground); --wb-muted:var(--muted);
+  --wb-border:var(--border); --wb-raised:var(--surface-secondary); --wb-accent:var(--accent);
+  --wb-chrome:var(--surface-secondary); --wb-sidebar:var(--surface); --wb-selected:var(--accent-soft);
+  --wb-input:var(--field-background);
+  --wb-success:var(--success-soft-foreground); --wb-warning:var(--warning-soft-foreground); --wb-failure:var(--danger-soft-foreground);
+  /* Traffic directions and source syntax have no corresponding HeroUI role. */
+  --wb-send:#70c4d6; --wb-receive:#b19bef;
 }
 :root[data-theme="light"] {
-  --wb-background:#fafbfc; --wb-panel:#f1f3f7; --wb-foreground:#303640; --wb-muted:#626b7a;
-  --wb-border:#e2e6ed; --wb-raised:#e9edf4; --wb-accent:#3568d4;
-  --wb-chrome:#e9ecf1; --wb-sidebar:#fafbfc; --wb-selected:#e4ebf8;
+  --wb-send:#006579; --wb-receive:#6944af;
 }
-:root,:root.dark,:root.light {
-  --background:var(--wb-background); --foreground:var(--wb-foreground);
-  --surface:var(--wb-panel); --surface-secondary:var(--wb-raised);
-  --overlay:var(--surface); --field-background:var(--surface);
-  --field-foreground:var(--foreground); --muted:var(--wb-muted); --border:var(--wb-border);
-  --default:var(--wb-raised); --accent:var(--wb-accent);
-}
-:root.light { --surface:#fff; --surface-secondary:var(--wb-panel); }
+
+/* Avoid HeroUI's permanent translateZ(0) layer for idle button text in WebKit.
+   Pressed buttons keep the library's scale and transition feedback. */
+.wb-button:not(:active):not([data-pressed="true"]) { transform:none; }
 
 /* Semantic palettes only: HeroUI still supplies each variant's shape and states. */
 .wb-button[data-tone=accent] {
@@ -56,13 +52,6 @@ pre,code,.mono,.code-editor { font-family:"SFMono-Regular",Consolas,"Liberation 
 .receive { color:var(--wb-receive); }
 
 /* Content/layout constraints, deliberately independent of component skin. */
-/* Keep an unchecked project checkbox distinct from the dark tree surface.
-   Rebind the width alias here because the inherited alias resolves at :root. */
-.project-tree-row>.wb-checkbox {
-  --field-background:var(--wb-raised);
-  --field-border:var(--wb-muted); --field-border-hover:var(--wb-foreground);
-  --field-border-width:var(--border-width); --border-width-field:var(--field-border-width);
-}
 .label:has(>.input,>.textarea,>.wb-select) { display:flex; flex-direction:column; gap:8px; min-width:0; }
 .input,.wb-select { min-width:0; }
 .wb-select [data-slot=select-value] { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

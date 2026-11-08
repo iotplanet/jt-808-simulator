@@ -1,13 +1,11 @@
 .project-dashboard {
  --dashboard-cyan:var(--wb-send); --dashboard-violet:var(--wb-receive);
- --dashboard-canvas:#141518; --surface:#1c1d20; --surface-secondary:#242529;
- --dashboard-number:#f1f2f4;
+ --dashboard-canvas:var(--background); --dashboard-number:var(--foreground);
  --dashboard-divider:color-mix(in oklch,var(--wb-foreground) 9%,transparent);
  flex:1; min-width:0; overflow:auto; padding:24px;
  container-type:inline-size; display:flex; flex-direction:column; gap:18px;
  background:var(--dashboard-canvas);
 }
-:root[data-theme="light"] .project-dashboard { --dashboard-canvas:var(--wb-background); --surface:#fff; --surface-secondary:var(--wb-panel); --dashboard-number:var(--wb-foreground); }
 .project-dashboard>* { flex-shrink:0; }
 .dashboard-tone-accent { --dashboard-tone:var(--accent); }
 .dashboard-tone-success { --dashboard-tone:var(--success); }

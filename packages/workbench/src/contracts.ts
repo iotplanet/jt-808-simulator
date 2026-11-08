@@ -40,6 +40,7 @@ export type SharedResourceData={kind:'server';host:string;tcpPort:number|null;ud
 export interface SharedResourceSummary {id:string;kind:SharedResourceKind;name:string;description:string;revision:number;latestRevision:number;deleted:boolean;createdAt:string;updatedAt:string;compatibleVersions:Edition[];server?:{host:string;tcpPort:number|null;udpPort:number|null}}
 export interface SharedResourceDetails extends SharedResourceSummary {data:SharedResourceData}
 export interface SharedResourcePage {entries:SharedResourceSummary[];total:number;offset:number;limit:number}
+export interface ServerProbeResult {target:{host:string;port:number;transport:'tcp'|'udp'};status:'tcpConnected'|'udpResponded'|'udpUnconfirmed'|'connectionRefused'|'resolveFailed'|'timedOut'|'failed';durationMs:number;remoteAddress:string|null;detail:string|null}
 export interface SharedResourceUsage {projectId:string;projectName:string;projectRevision:number;activeRun:boolean;bindings:ResourceBinding[]}
 export interface SharedResourceUsagePage {entries:SharedResourceUsage[];total:number;offset:number;limit:number}
 export interface ResourceChange {target:ResourceTarget;before:Json;after:Json}

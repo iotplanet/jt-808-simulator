@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {addScenarioStep,deleteScenarioStep,duplicateScenarioStep,moveScenarioStep,patchScenario,readVisualScenario,renameScenarioStep,scenarioStepLabel,scenarioStepTitle,visibleScenarioRequests} from '../src/scenario-visual-model.ts';
+import {addScenarioStep,deleteScenarioStep,duplicateScenarioStep,moveScenarioStep,patchScenario,patchScenarioBindings,patchScenarioMessage,patchScenarioValue,readVisualScenario,renameScenarioStep,scenarioStepLabel,scenarioStepSummary,scenarioStepTitle,visibleScenarioRequests} from '../src/scenario-visual-model.ts';
 import {inspectScenarioText,stepDefinitions} from '../src/scenario-authoring.ts';
 
 const source=readFileSync(new URL('../../../examples/scenarios/register-location.json',import.meta.url),'utf8');
@@ -26,6 +26,33 @@ test('all supported actions can be inserted with unique nested identifiers',()=>
  const scene=readVisualScenario(text);assert.equal(scene.issue,undefined);
  assert.equal(new Set(scene.steps.map(step=>step.id)).size,scene.steps.length);
  for(const definition of stepDefinitions)assert.equal(scene.steps.filter(step=>step.type===definition.type).length>=2,true);
+});
+
+test('automatic message patches reject incomplete or ambiguous input and preserve precise source',()=>{
+ const path=['steps',1,'message'],raw='{ "type":"authentication", "data":{"authenticationCode":"0001","custom":18446744073709551615,"escaped":"\\u0031"}, "unknown":-0 }';
+ const next=patchScenarioMessage(source,path,raw);
+ assert.ok(next.includes(raw));assert.equal(next,patchScenario(source,path,raw));assert.equal(readVisualScenario(next).issue,undefined);
+ for(const value of ['{"type":','null','[]','{"type":null}','{"type":""}','{"type":"heartbeat","type":"authentication"}','{"type":"authentication","data":{"imei":"a","imei":"b"}}'])assert.throws(()=>patchScenarioMessage(source,path,value));
+ assert.throws(()=>patchScenarioMessage(source,path,'{"type":"heartbeat","unknown":"'+'x'.repeat(1024*1024)+'"}'),/1 MiB/);
+ const future='{ "type":"futureMessage", "data":{"sequence":18446744073709551614} }';assert.ok(patchScenarioMessage(source,path,future).includes(future));
+});
+
+test('binding comparison edits preserve exact source and reject incomplete or ambiguous objects',()=>{
+ const path=['steps',4,'bindings'],base=patchScenario(source,['variables'],'{"seed":18446744073709551615,"zero":-0}');
+ const raw='{ "/data/authenticationCode":"authCode", "/data/imei":"\\u0074erminal.imei", "/data/softwareVersion":"terminal.softwareVersion" }';
+ const next=patchScenarioBindings(base,path,raw);assert.ok(next.includes(raw));assert.ok(next.includes('18446744073709551615'));assert.ok(next.includes('"zero":-0'));assert.equal(next,patchScenario(base,path,raw));assert.equal(readVisualScenario(next).issue,undefined);
+ for(const invalid of ['{"/data/imei":','null','[]','"terminal.imei"','1','{"/data/imei":"a","/data/imei":"b"}'])assert.throws(()=>patchScenarioBindings(base,path,invalid));
+ assert.equal(readVisualScenario(patchScenarioBindings(base,path,'{}')).issue,undefined);
+ assert.throws(()=>patchScenarioBindings(base,path,'{"/data/custom":"'+'x'.repeat(1024*1024)+'"}'),/1 MiB/);
+});
+
+test('general configuration comparison preserves all JSON types and exact nested tokens',()=>{
+ const path=['steps',0,'config'];
+ for(const raw of ['{"base":{"latitude":31230400,"future":18446744073709551615},"escaped":"\\u0031","zero":-0}','[{"sequence":18446744073709551614}]','null','true','18446744073709551615','"000001"']){
+  const next=patchScenarioValue(precise,path,raw);checkPrecise(next);assert.ok(next.includes(raw));assert.equal(readVisualScenario(next).issue,undefined);
+ }
+ for(const raw of ['{"base":','{"base":{"latitude":1,"latitude":2}}','[1,]','{"deep":'+('['.repeat(70))+'0'+(']'.repeat(70))+'}'])assert.throws(()=>patchScenarioValue(precise,path,raw));
+ assert.throws(()=>patchScenarioValue(precise,path,'{"large":"'+'x'.repeat(1024*1024)+'"}'),/1 MiB/);
 });
 
 test('all actions support optional display aliases independently from stable IDs and references',()=>{
@@ -80,4 +107,12 @@ test('invalid, duplicate-key and oversized documents fall back without modifying
  }
  assert.equal(readVisualScenario(document([{id:'future',type:'futureAction',value:42}])).steps[0].type,'futureAction');
  assert.throws(()=>patchScenario(source,['name'],'{"bad":'),/JSON/);
+});
+
+
+test('step summaries explain protocol actions without rounding source tokens',()=>{
+ const text='{ "formatVersion":1,"name":"summaries","steps":[{"id":"pause","type":"delay","duration":"500ms"},{"id":"register","type":"send","message":{"type":"registration"}},{"id":"reply","type":"wait","request":"register","timeout":"5s"},{"id":"repeat","type":"loop","count":18446744073709551615,"steps":[]},{"id":"pulse","type":"periodic","interval":"30s","steps":[]},{"id":"custom","type":"futureStep","payload":18446744073709551614}]}';
+ const scene=readVisualScenario(text);assert.equal(scene.issue,undefined);
+ assert.deepEqual(scene.steps.map(step=>scenarioStepSummary(text,step)),['等待 · 500 毫秒','发送 · 0x0100 终端注册','应答 · register · 超时 5 秒','循环 · 18446744073709551615 次 · 0 个子步骤','周期 · 每 30 秒 · 0 个子步骤','自定义步骤 · futureStep']);
+ assert.ok(text.includes('18446744073709551614'));
 });

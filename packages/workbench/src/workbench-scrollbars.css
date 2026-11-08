@@ -2,23 +2,24 @@
    scrollbars retain their own behavior. No extra scroll containers or listeners. */
 :root {
   --wb-scrollbar-size:8px;
-  --scrollbar-thumb:color-mix(in oklch,var(--wb-foreground) 28%,transparent);
-  --wb-scrollbar-thumb-hover:color-mix(in oklch,var(--wb-foreground) 45%,transparent);
+  --wb-scrollbar-ink:var(--scrollbar-thumb);
+  --wb-scrollbar-thumb-hover:color-mix(in oklch,var(--foreground) 28%,transparent);
 }
 
 :is(.project-shell,.project-auth) :is(
   .project-tree,.project-main,.project-dashboard,.dashboard-activity-scroll,.dock-tool-content,
-  .shared-resource-library,.shared-scene-list,.shared-scene-editor,
-  .shared-resource-scene-fields,.scenario-step-list,.scenario-step-detail,.scenario-step-sidebar,
+  .shared-resource-library:not(.shared-scene-workspace) .shared-resource-views>.project-hero-tools>.project-tool-panel,.shared-scene-list,.shared-scene-editor,
+  .shared-scene-auxiliary,.scenario-step-menu,.scenario-step-list,.scenario-step-detail,.scenario-step-sidebar,
   .table-scroll,.monitor-table-scroll,.table__scroll-container,.table__resizable-container,
   .packet-detail-content,.monitor-tools-panel,.history-tools-panel,
   .field-list,.hex-grid,.monitor-wire code,.project-auth-content,
   .project-control-panel [data-slot=disclosure-body],
   .cm-scroller,.cm-mergeView,.code-editor-loading
-),.project-dialog,.run-health-popover,.run-health-reasons {
+),.project-dialog,.run-health-popover,.run-health-reasons,
+.shared-resource-inspector :is(.drawer__body,.table__scroll-container,.cm-scroller,.cm-mergeView) {
   scrollbar-width:thin;
-  scrollbar-color:var(--scrollbar-thumb) var(--scrollbar-track,transparent);
-  scrollbar-gutter:stable;
+  scrollbar-color:var(--wb-scrollbar-ink) var(--scrollbar-track,transparent);
+  scrollbar-gutter:var(--wb-scrollbar-gutter,stable);
 
   /* A non-auto standard width/color takes precedence over these pseudos in
      Chromium. Reset both so Chromium and Tauri's WebKit use the fixed geometry. */
@@ -36,7 +37,7 @@
       min-width:24px;
       border:2px solid transparent;
       border-radius:var(--wb-scrollbar-size);
-      background:var(--scrollbar-thumb);
+      background:var(--wb-scrollbar-ink);
       background-clip:padding-box;
     }
     &::-webkit-scrollbar-thumb:hover,&::-webkit-scrollbar-thumb:active {
@@ -44,6 +45,18 @@
     }
     &::-webkit-scrollbar-button { display:none; }
   }
+}
+
+/* Keep the project navigator quiet at rest without changing its scroll gutter.
+   Wheel/touchpad scrolling occurs while hovered; keyboard use reveals it too. */
+.project-shell .project-tree {
+  --wb-scrollbar-size:6px;
+  --wb-scrollbar-ink:transparent;
+}
+.project-shell .project-tree:is(:hover,:focus-within) { --wb-scrollbar-ink:var(--scrollbar-thumb); }
+
+@media (hover:none),(forced-colors:active) {
+  .project-shell .project-tree { --wb-scrollbar-ink:var(--scrollbar-thumb); }
 }
 
 @media (forced-colors:active) {

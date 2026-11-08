@@ -13,7 +13,7 @@ import type {Capabilities,SharedResourceKind,HostAdapter,Json,Profile,ProjectCon
 import {hostError} from './contracts';
 import type {AccountConnection,AccountContext,Initialization,ProjectAdapter,ProjectOperations,UserWorkspaceSnapshot} from './project-contracts';
 import {ProjectControls,draftOf,initialProject,selections,recordProjectControl,type ProjectControlReceipt,type ProjectDraft} from './project-state';
-import {ThemeController,semanticColors} from './theme';
+import {ThemeController,applyDocumentTheme} from './theme';
 import {JsonEditor,JsonView,Empty} from './components';
 import {CodeEditor} from './code-editor';
 import {ProjectMonitor,ProjectHistory,useProjectTask,type ProjectHistoryState} from './project-monitor';
@@ -45,7 +45,7 @@ import {Dropdown} from '@heroui/react/dropdown';
 import {projectSortOptions,readProjectTreePreferences,writeProjectTreePreferences,type ProjectSort} from './project-tree-preferences';
 
 function useTheme(){const [theme,setTheme]=useState<ThemePreference>('dark');const controller=useRef<ThemeController|null>(null);
- useEffect(()=>{const c=new ThemeController({preference:async key=>localStorage.getItem(`jt808.${key}`),setPreference:async(key,value)=>localStorage.setItem(`jt808.${key}`,value)},window.matchMedia('(prefers-color-scheme: dark)'),(resolved,preference)=>{document.documentElement.dataset.theme=resolved;document.documentElement.dataset.themePreference=preference;document.documentElement.classList.toggle('dark',resolved==='dark');document.documentElement.classList.toggle('light',resolved==='light');for(const [key,value]of Object.entries(semanticColors[resolved]))document.documentElement.style.setProperty(`--wb-${key}`,value);setTheme(preference);});controller.current=c;void c.start();return()=>c.stop();},[]);
+ useEffect(()=>{const c=new ThemeController({preference:async key=>localStorage.getItem(`jt808.${key}`),setPreference:async(key,value)=>localStorage.setItem(`jt808.${key}`,value)},window.matchMedia('(prefers-color-scheme: dark)'),(resolved,preference)=>{applyDocumentTheme(resolved,preference);setTheme(preference);});controller.current=c;void c.start();return()=>c.stop();},[]);
  return {theme,select:(v:ThemePreference)=>void controller.current?.select(v)};
 }
 function ProjectDialog({children,onDismiss,error}:{children:ReactNode;onDismiss:()=>void;error?:string}){
@@ -211,7 +211,7 @@ function ProjectWorkbench({adapter,account,initial,theme,onError,accountActions}
    <div className="project-tree-row">
     <Button variant="ghost" size="sm" isIconOnly className="project-tree-toggle" aria-label={`${expanded?'收起':'展开'}项目 ${name}`} aria-expanded={expanded} aria-controls={`project-views-${p.id}`} onPress={()=>toggleProject(p.id)}><ChevronDown size={13} className={expanded?'':'tree-closed'}/></Button>
     <div role="treeitem" className="project-tree-title" draggable={false} onDragStart={event=>event.preventDefault()} aria-label={name} aria-expanded={expanded} aria-selected={current}><Button variant="ghost" aria-label={name} title={`${name} · 已保存配置 r${p.revision} · 拖动调整项目顺序；Alt+↑ / ↓ 上移、下移`} onPointerDown={event=>treeDrag.start(event,{id:p.id,name})} onKeyDown={event=>{if(event.key==='F2'){event.preventDefault();renameProject(p);}else if(event.altKey&&(event.key==='ArrowUp'||event.key==='ArrowDown')){event.preventDefault();if(!reorderDisabled)moveProjectByKey(p.id,event.key==='ArrowUp'?-1:1);}}} onPress={()=>openProjectView({projectId:p.id,name:p.name,view:'overview'})}><FolderOpen size={14}/><strong>{name}</strong>{drafts[p.id]?.dirty&&<span title="有未保存草稿">●</span>}</Button><ProjectTreeStatus project={p} name={name}/></div><Button variant="ghost" size="sm" isIconOnly className="project-tree-rename" aria-label={`重命名项目 ${name}`} title="重命名项目（F2）" onPress={()=>renameProject(p)}><Pencil size={12}/></Button>
-    <Checkbox label={`选中项目 ${name}`} checked={checked.includes(p.id)} onChange={selected=>setChecked(prev=>selected?[...prev,p.id]:prev.filter(id=>id!==p.id))}/>
+    <Checkbox variant="secondary" label={`选中项目 ${name}`} checked={checked.includes(p.id)} onChange={selected=>setChecked(prev=>selected?[...prev,p.id]:prev.filter(id=>id!==p.id))}/>
    </div>
    <div id={`project-views-${p.id}`} role="group" aria-label={`${name} 的项目视图`} className="project-tree-nodes" hidden={!expanded}>{expanded&&nodes.map(([id,label,Icon])=><Button key={id} aria-current={current&&node===id?'page':undefined} className={current&&node===id?'selected':''} variant={current&&node===id?'secondary':'ghost'} onPress={()=>selectTab({projectId:p.id,name:p.name,view:id})}><Icon size={13}/>{label}</Button>)}</div>
   </div>;

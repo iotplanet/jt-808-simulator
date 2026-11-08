@@ -30,7 +30,7 @@ test('shared resource forms and pinned selectors render with HeroUI and preserve
   for(const text of ['公共资源类型','测试服务器','场景库','资源名称','主机 / IP','TCP 端口','UDP 端口','保存公共资源','127.0.0.1 指运行模拟器的服务器'])assert.ok(servers.includes(text),text);
   assert.ok(servers.includes('data-slot="tabs"'));
   for(const value of ['开发环境','127.0.0.1','3927','3721'])assert.ok(servers.includes(`value="${value}"`),`HeroUI TextField retains ${value}`);
-  assert.ok(servers.includes('data-slot="textfield"'));assert.ok(servers.includes('data-slot="input-group"'));assert.ok(servers.includes('data-slot="fieldset"'));
+  assert.ok(servers.includes('data-slot="textfield"'));assert.ok(servers.includes('data-slot="input-group"'));assert.ok(!servers.includes('data-slot="disclosure"'),'server fields are directly editable without a nested disclosure');
   assert.ok(!servers.includes('Rust 无网络预检'),'save guidance uses product language');
   const scenes=render({kind:'scenario',form:{...form,kind:'scenario'},template:newScenarioTemplate({})});
   for(const text of ['从模板新建场景','生成并进入编排','返回可视化编排','心跳间隔'])assert.ok(scenes.includes(text),text);
@@ -77,6 +77,15 @@ test('shared resource forms and pinned selectors render with HeroUI and preserve
   for(const text of ['可视化编排','JSON 源码','执行步骤','新增步骤类型','编辑步骤 pulse','编辑步骤 heartbeat','18446744073709551615'])assert.ok(visual.includes(text),text);
   const readonly=renderToStaticMarkup(React.createElement(ScenarioEditor,{label:'引用场景',value:sceneText,readOnly:true,onChange:()=>mutations++}));
   assert.ok(readonly.includes('固定引用 · 只读'));assert.ok(!readonly.includes('新增步骤类型'));assert.ok(!readonly.includes('draggable="true"'));assert.ok(readonly.includes('readOnly=""'));
+  const bindingScene='{"formatVersion":1,"name":"只读绑定","steps":[{"id":"auth","type":"send","message":{"type":"authentication","data":{"imei":null}},"bindings":{"/data/imei":"terminal.imei"}}]}';
+  const readonlyBindings=renderToStaticMarkup(React.createElement(ScenarioEditor,{label:'只读绑定',value:bindingScene,readOnly:true,defaultStep:true,onChange:()=>mutations++}));
+  for(const text of ['变量绑定布局','上下布局','左右对照','/data/imei','terminal.imei'])assert.ok(readonlyBindings.includes(text),text);
+  assert.ok(readonlyBindings.includes('scenario-bindings-form'));assert.ok(!readonlyBindings.includes('新字段名'));assert.ok(!readonlyBindings.includes('aria-label="还原变量绑定 JSON"'));assert.equal(mutations,0);
+  const nestedScene='{"formatVersion":1,"name":"嵌套配置","steps":[{"id":"generate","type":"generateLocation","variable":"position","config":{"base":{"latitude":31230400,"extras":[{"id":49,"value":"0C"}]},"count":18446744073709551615}}]}';
+  const nested=renderToStaticMarkup(React.createElement(ScenarioEditor,{label:'只读位置',value:nestedScene,readOnly:true,defaultStep:true,onChange:()=>mutations++}));
+  for(const text of ['步骤参数配置','位置生成配置布局','直接编辑位置生成配置 JSON','18446744073709551615','位置附加项'])assert.ok(nested.includes(text),text);
+  for(const text of ['直接编辑起始位置 JSON','直接编辑位置附加项 JSON','直接编辑位置附加项 1 JSON','新字段名','应用此字段 JSON'])assert.ok(!nested.includes(text),text);
+  assert.equal(mutations,0);
   const fallback=renderToStaticMarkup(React.createElement(ScenarioEditor,{label:'不完整场景',value:'{ incomplete',onChange:()=>mutations++}));
   assert.ok(fallback.includes('场景原文已保留'));assert.ok(fallback.includes('打开 JSON 源码'));assert.equal(mutations,0);
   const comparison=renderToStaticMarkup(React.createElement(CodeDiff,{before:'{"sequence":18446744073709551615}',after:'{"sequence":1}',beforeLabel:'原项目配置',afterLabel:'新资源配置',label:'公共资源差异'}));

@@ -10,7 +10,7 @@ test("theme persists locally, follows the system and ignores system changes in f
   controller = new ThemeController(host, media, (theme, preference) => result = { theme, preference }); await controller.start(); assert.deepEqual(result, { theme: "light", preference: "light" }); controller.stop();
 });
 function luminance(hex) { return hex.match(/[0-9a-f]{2}/gi).map(value => parseInt(value, 16) / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4).reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i], 0); }
-test("all semantic text colors exceed 4.5:1 on both page and panel surfaces", () => {
+test("legacy workbench semantic text colors exceed 4.5:1 on both page and panel surfaces", () => {
   for (const [theme, colors] of Object.entries(semanticColors)) for (const surface of ["background", "panel"]) for (const key of ["foreground", "muted", "send", "receive", "success", "warning", "failure"]) {
     const values = [luminance(colors[surface]), luminance(colors[key])].sort((a, b) => a - b); assert.ok((values[1] + 0.05) / (values[0] + 0.05) >= 4.5, `${theme} ${key} on ${surface}`);
   }

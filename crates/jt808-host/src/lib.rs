@@ -27,6 +27,7 @@ mod remembered_session;
 mod report_artifacts;
 mod retention;
 mod run;
+mod server_probe;
 mod shared_resources;
 mod storage;
 pub use accounts::{
@@ -59,5 +60,6 @@ pub use reference::*;
 pub use registry::*;
 pub use retention::RetentionStatus;
 pub use run::*;
+pub use server_probe::{ServerProbeResult, ServerProbeStatus};
 pub use shared_resources::*;
 pub use storage::ResourceDocument;

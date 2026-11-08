@@ -20,18 +20,93 @@ Web and Desktop SHALL expose the same resource library outside project navigatio
 - **WHEN** a user creates a named server with TCP and UDP ports or creates a scenario from a template
 - **THEN** the resource is selectable by that user's projects without exporting or reimporting JSON
 
+#### Scenario: Compare server configuration without expanding rows
+- **WHEN** a user browses saved server resources
+- **THEN** each row groups its name and description and shows the saved host, configured TCP/UDP ports, revision and update time without opening the editor
+- **AND** transport tags describe configuration rather than connection health, and the total count and pagination remain in the table footer
+
+#### Scenario: Test a draft server endpoint from the execution host
+- **WHEN** an authenticated user chooses the test action beside a valid TCP or UDP port in a new or existing server form
+- **THEN** the shared Rust host probes the current unsaved endpoint with a three-second total deadline and at most eight concurrent probes, without saving the form or creating a terminal or run
+- **AND** TCP success means a connection was established and closed without application data; UDP sends an empty datagram and distinguishes a received response from an unconfirmed send, without declaring a silent port closed
+- **AND** the form reports timing, resolution errors, refused connections and timeouts, and discards stale results when the host, port or resource editor changes
+
 #### Scenario: Inspect usage before editing a saved resource
-- **WHEN** a user opens an existing server's inline editor or chooses version and project usage from a scenario editor without modifying or saving the resource
+- **WHEN** a user chooses version and project usage from an existing server or scenario editor without modifying or saving the resource
 - **THEN** the workbench displays project usage and saved-revision update controls without requiring a source save
 - **AND** the saved revision is labeled explicitly and unsaved library edits are excluded from project updates and retained afterwards
 
+### Requirement: Compact server editing and separate saved-version inspection
+Web and Desktop SHALL provide a compact inline server form without nested disclosures or duplicate headings. History and project usage SHALL open in an independent drawer, retaining the exact editor draft and separately tracking the loaded saved revision and unsubmitted version input. Saving SHALL advance the edit base and preserve the expanded row, list order and scroll position until an explicit list refresh.
+
+#### Scenario: Save and continue editing without moving the resource row
+- **WHEN** a user saves an existing server resource and edits it again
+- **THEN** the same row remains expanded at its prior list position, the next save uses the newly saved revision, and project references remain unchanged
+- **AND** explicit list refresh may restore the server's canonical ordering
+
+#### Scenario: Inspect a historical revision without replacing the current draft
+- **WHEN** a user edits an endpoint, opens the drawer, reads an older version and inspects or updates project references
+- **THEN** the preview and project update use the explicitly loaded saved version, while closing the drawer restores the untouched endpoint draft
+- **AND** project usage is loaded on demand in its drawer tab and is not repeated below the inline form or scene editor
+
 ### Requirement: Scenario document workspace
-Web and Desktop SHALL present the shared scenario library as a paged navigator beside an independent document editor, with separate scrolling for execution steps and parameters. Saved resource metadata SHALL be available on demand and new resource metadata SHALL start expanded. Version and project usage details SHALL remain available without being repeated below the visual editor.
+Web and Desktop SHALL provide a paged scenario navigator and an independent document editor with separately scrolling steps and parameters. The editor SHALL group metadata and variables in settings, use a compact document toolbar, and expose saved versions and project usage on demand.
 
 #### Scenario: Switch scene documents while editing
 - **WHEN** a user edits a shared scenario, switches to another scenario and reopens the first
-- **THEN** its resource form and exact source draft are retained separately from the other document, and the editor is outside a table collection
+- **THEN** its resource form, exact source draft, selected step and scrolling context are retained separately from the other document, and the editor is outside a table collection
 - **AND** closing tool windows does not remount the document, and switching to JSON displays a source editor that uses available workspace height
+
+#### Scenario: Browse and edit a scene as a document
+- **WHEN** a user opens or reselects a shared scenario
+- **THEN** it remains open, the navigator and step list can be resized, the navigator can be collapsed, and step summaries explain configured actions without requiring IDs
+- **AND** resource metadata and variables share scene settings, existing documents initially select the first step, and new blank documents start in settings
+- **AND** the add-step menu identifies whether the new step follows the selection or belongs inside a selected loop or periodic block, while drag targets appear during dragging
+
+#### Scenario: Save only actual changes and retain editing context
+- **WHEN** a user changes a shared scenario or restores its exact saved contents
+- **THEN** the dirty marker reflects exact name, description and source differences, and saving an unchanged existing document is disabled
+- **AND** the save action and document save shortcut create the next immutable revision, leave project references unchanged, and preserve the selected step after saving
+- **AND** discarding changes restores only the current document's saved baseline and leaves other document drafts intact
+
+#### Scenario: Inspect basic validation without confusing it with execution
+- **WHEN** a user inspects the compact validation status in the scene footer
+- **THEN** details show basic format and request-reference issues with source locations, explicitly distinguish project preflight and network execution, and retain access to the authoring guide
+
+#### Scenario: Edit the same scene draft in a full-screen modal
+- **WHEN** a user enters full-screen editing from a shared scene document toolbar and returns to the workspace
+- **THEN** Web and Desktop use a HeroUI full-screen modal with the same draft, retaining selected steps, unfinished fields, undo and redo history, source mode and scrolling context
+- **AND** saving and saved-version inspection remain available inside the modal, a newly created scene stays full-screen after its first save, and save errors are visible within the modal
+- **AND** exiting does not save or discard changes, Escape closes the topmost menu or drawer before the editor, and dismissal is disabled while saving or importing
+- **AND** document toolbars respect the host's native window-button inset, and the add-step menu uses the same icons and semantic colors as the step list
+
+#### Scenario: Compare message fields and JSON in resizable panes
+- **WHEN** a user chooses the side-by-side layout in a send step's message section
+- **THEN** Web and Desktop display independently scrolling message-body fields and the complete message JSON with a draggable separator, keyboard width adjustment and a double-click reset
+- **AND** the document retains its layout and preferred width across step and full-screen changes, temporarily stacks the panes when space is insufficient, and preserves unapplied JSON while changing layouts
+- **AND** only one complete message JSON editor is shown, valid message edits synchronize to the form without a transient disabled or faded state, and field edits preserve untouched exact numbers, unknown data and variable bindings
+
+#### Scenario: Keep incomplete message JSON without overwriting the last valid form
+- **WHEN** a user edits the complete message JSON into incomplete syntax, duplicate properties or an invalid message envelope
+- **THEN** the editor retains that exact input and the last valid form, explains the problem beside the JSON, and prevents saving or overwriting the pending JSON from the message-body fields or type selector
+- **AND** repairing the input automatically resumes synchronization without an apply action, a local reset restores the last synchronized message, and successful synchronization retains the JSON editor's focus and caret without a global pending-input banner
+- **AND** local synchronization status reserves stable height and reset space, and message inputs and selectors use the default HeroUI field appearance with aligned controls and consistent label gaps
+
+#### Scenario: Compare variable bindings independently from message content
+- **WHEN** a user chooses side-by-side editing in a send step's variable bindings section
+- **THEN** the workbench displays the binding form and a single complete bindings JSON editor in independently scrolling panes, with pointer and keyboard resizing and a double-click reset
+- **AND** binding layout and width are retained separately from message layout and width, both sections can be compared simultaneously, and narrow sections temporarily stack the panes
+- **AND** form and JSON edits synchronize without an apply action or transient disabled state for valid input; incomplete, duplicate-key or non-object JSON retains the exact draft and last valid form, blocks conflicting form changes and saving, and offers a local reset
+- **AND** changing layout or full-screen presentation retains unfinished binding JSON, read-only project resources remain read-only, and edits preserve the rest of the exact scenario source
+- **AND** binding entries group the complete readable target path, value type, source variable and removal action in HeroUI cards, while advanced step settings use a compact independent disclosure without changing draft preservation or request renaming behavior
+
+#### Scenario: Group step parameters and compare complete configuration blocks
+- **WHEN** a user edits ordinary step parameters or a configuration with a direct JSON editor
+- **THEN** related scalar parameters such as request and timeout share a bordered panel with responsive aligned fields, and complete configuration blocks offer stacked and side-by-side layouts with pointer and keyboard resizing, independent scrolling and a double-click reset
+- **AND** location generation, initial variables, raw-send request metadata and object or array assertion values each retain their own layout and width, with temporary stacking in narrow containers
+- **AND** each block has a single JSON editor covering its complete value; nested fields, objects and arrays remain editable through the form without duplicate child JSON editors
+- **AND** valid JSON edits synchronize without an apply action or transient disabling, preserve exact numeric tokens and unknown fields, and keep the source editor mounted when its JSON value changes type
+- **AND** incomplete or duplicate-key JSON retains the exact draft and last valid form, blocks conflicting field changes and saving, offers a local reset, and survives layout and full-screen changes; fixed project resources remain read-only
 
 ### Requirement: Pinned project bindings
 Projects SHALL retain concrete executable configuration and the identity and fixed revision of each selected library resource. Common servers and group-specific targets SHALL support TCP/UDP endpoints; project-local overrides and detached resources SHALL remain supported.

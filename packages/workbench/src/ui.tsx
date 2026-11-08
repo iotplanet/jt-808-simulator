@@ -31,10 +31,10 @@ export function Select({children,value,onValueChange,disabled,className='',...pr
   <HeroSelect.Popover className="wb-select-popover"><ListBox aria-label={props['aria-label']}>{options.map(option=><ListBox.Item key={option.value} id={`option:${option.value}`} data-value={option.value} textValue={textOf(option.label)} isDisabled={option.disabled}>{option.label}</ListBox.Item>)}</ListBox></HeroSelect.Popover>
  </HeroSelect>;
 }
-export function Checkbox({children,label,checked,onChange,disabled,className=''}:{children?:ReactNode;label:string;checked:boolean;onChange:(selected:boolean)=>void;disabled?:boolean;className?:string}){
- return <HeroCheckbox className={`wb-checkbox ${className}`} aria-label={label} isSelected={checked} onChange={onChange} isDisabled={disabled}><HeroCheckbox.Content aria-label={label}><HeroCheckbox.Control><HeroCheckbox.Indicator/></HeroCheckbox.Control>{children&&<Label>{children}</Label>}</HeroCheckbox.Content></HeroCheckbox>;
+export function Checkbox({children,label,checked,onChange,disabled,className='',variant}:{children?:ReactNode;label:string;checked:boolean;onChange:(selected:boolean)=>void;disabled?:boolean;className?:string;variant?:ComponentProps<typeof HeroCheckbox>['variant']}){
+ return <HeroCheckbox variant={variant} className={`wb-checkbox ${className}`} aria-label={label} isSelected={checked} onChange={onChange} isDisabled={disabled}><HeroCheckbox.Content aria-label={label}><HeroCheckbox.Control><HeroCheckbox.Indicator/></HeroCheckbox.Control>{children&&<Label>{children}</Label>}</HeroCheckbox.Content></HeroCheckbox>;
 }
-export function Details({summary,actions,children,defaultOpen=false,className=''}:{summary:ReactNode;actions?:ReactNode;children:ReactNode;defaultOpen?:boolean;className?:string}){
+export function Details({summary,actions,children,defaultOpen=false,className='',keepMounted=false}:{summary:ReactNode;actions?:ReactNode;children:ReactNode;defaultOpen?:boolean;className?:string;keepMounted?:boolean}){
  const [expanded,setExpanded]=useViewState(`details:${textOf(summary)}`,defaultOpen);
- return <Disclosure className={`wb-details ${className}`} isExpanded={expanded} onExpandedChange={setExpanded}><Disclosure.Heading><Disclosure.Trigger><Disclosure.Indicator/>{summary}</Disclosure.Trigger>{actions}</Disclosure.Heading><Disclosure.Content><Disclosure.Body>{expanded&&<ViewStateScope name={`details:${textOf(summary)}`}>{children}</ViewStateScope>}</Disclosure.Body></Disclosure.Content></Disclosure>;
+ return <Disclosure className={`wb-details ${className}`} isExpanded={expanded} onExpandedChange={setExpanded}><Disclosure.Heading><Disclosure.Trigger><Disclosure.Indicator/>{summary}</Disclosure.Trigger>{actions}</Disclosure.Heading><Disclosure.Content><Disclosure.Body>{(expanded||keepMounted)&&<ViewStateScope name={`details:${textOf(summary)}`}>{children}</ViewStateScope>}</Disclosure.Body></Disclosure.Content></Disclosure>;
 }

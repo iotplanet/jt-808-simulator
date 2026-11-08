@@ -1,4 +1,8 @@
 import type {GroupConfig,ProjectConfig,ResourceBinding,ResourceTarget} from './contracts.ts';
+/** Compare exact source text; merely opening a document is not a modification. */
+export function resourceDraftChanged(draft:{name:string;description:string;content:string},saved:typeof draft|undefined):boolean {
+ return !saved||draft.name!==saved.name||draft.description!==saved.description||draft.content!==saved.content;
+}
 export function sameTarget(a:ResourceTarget,b:ResourceTarget):boolean{return a.type===b.type&&(a.type==='commonServer'||a.type==='groupServer'&&b.type==='groupServer'&&a.index===b.index||a.type==='scenario'&&b.type==='scenario'&&a.path===b.path);}
 export function targetLabel(target:ResourceTarget):string{return target.type==='commonServer'?'公共服务器':target.type==='groupServer'?`分组 ${target.index+1} 服务器`:`场景 · ${target.path}`;}
 export function bindingFor(config:ProjectConfig,target:ResourceTarget):ResourceBinding|undefined{return config.resourceBindings?.find(binding=>sameTarget(binding.target,target));}

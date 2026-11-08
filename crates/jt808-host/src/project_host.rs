@@ -47,6 +47,7 @@ pub struct ProjectHost {
     closing: Arc<AtomicBool>,
     closed: Arc<tokio::sync::OnceCell<Result<()>>>,
     activity_slot: Arc<tokio::sync::Semaphore>,
+    probe_slots: Arc<tokio::sync::Semaphore>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +59,11 @@ pub struct ProjectHost {
     deny_unknown_fields
 )]
 pub enum ProjectCall {
+    ServerProbe {
+        host: String,
+        port: u16,
+        transport: jt808_scenario::Transport,
+    },
     SharedResourceList {
         kind: Option<SharedResourceKind>,
         offset: u32,
@@ -335,6 +341,7 @@ impl ProjectHost {
             closing: Arc::new(AtomicBool::new(false)),
             closed: Arc::new(tokio::sync::OnceCell::new()),
             activity_slot: Arc::new(tokio::sync::Semaphore::new(1)),
+            probe_slots: Arc::new(tokio::sync::Semaphore::new(8)),
         })
     }
     pub fn accounts(&self) -> &AccountService {
@@ -375,6 +382,21 @@ impl ProjectHost {
                 | ProjectCall::LegacyClaim { .. }
         );
         let result = match request {
+            ProjectCall::ServerProbe {
+                host,
+                port,
+                transport,
+            } => value(
+                crate::server_probe::probe(
+                    jt808_scenario::ServerAddress {
+                        host,
+                        port,
+                        transport,
+                    },
+                    self.probe_slots.clone(),
+                )
+                .await?,
+            ),
             ProjectCall::SharedResourceList {
                 kind,
                 offset,

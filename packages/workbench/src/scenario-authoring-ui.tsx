@@ -1,5 +1,6 @@
 import {useDeferredValue,useMemo,useState} from 'react';
 import {Table} from '@heroui/react/table';
+import {Popover} from '@heroui/react/popover';
 import {BookOpen,CheckCircle2,FilePlus2,TriangleAlert} from 'lucide-react';
 import type {Edition} from './contracts';
 import {Button,Checkbox,Details,Input,Label,Select,SelectOption} from './ui';
@@ -30,10 +31,11 @@ export function ScenarioTemplateForm({value,onChange,resources,versions,onCreate
  </form>;
 }
 
-export function ScenarioTextDiagnostics({content,onGuide}:{content:string;onGuide:()=>void}){
+export function ScenarioTextDiagnostics({content,onGuide,compact=false}:{content:string;onGuide:()=>void;compact?:boolean}){
  const deferred=useDeferredValue(content);
  const diagnostics=useMemo(()=>inspectScenarioText(deferred),[deferred]);
  const pending=deferred!==content,hasErrors=diagnostics.some(item=>item.tone==='error');
+ if(compact)return <section className="scenario-diagnostics-compact" aria-label="场景基础格式检查" aria-busy={pending}><Popover><Button variant="ghost" tone={hasErrors?'danger':diagnostics.length?'warning':undefined} aria-label="查看场景检查详情">{diagnostics.length?<TriangleAlert size={14}/>:<CheckCircle2 size={14}/>}<span>{pending?'正在检查…':hasErrors?`${diagnostics.length} 项检查提示`:diagnostics.length?'场景内容提示':'基础检查通过'}</span></Button><Popover.Content placement="top start" className="scenario-diagnostics-popover"><Popover.Dialog><Popover.Heading>场景基础检查</Popover.Heading>{pending?<p>正在检查场景…</p>:diagnostics.length>0?<ul>{diagnostics.map((item,index)=><li key={index} className={item.tone==='error'?'failure':'warning'}><code>{item.path}</code><p>第 {item.line} 行，第 {item.column} 列 · {item.message}</p></li>)}</ul>:<p>JSON、步骤字段和请求引用的基础检查通过。</p>}<p className="hint">此处不执行协议预检，也不会连接服务端。Rust 在保存时校验报文内容、变量绑定和版本兼容性；分配到项目后仍需预检。</p><Button variant="ghost" onPress={onGuide}>查看编写指南</Button></Popover.Dialog></Popover.Content></Popover><span className="scenario-preflight-note">未执行项目预检</span></section>;
  return <section className="scenario-text-diagnostics" aria-label="场景基础格式检查" aria-busy={pending}>
   <div className="scenario-diagnostic-heading">{diagnostics.length?<TriangleAlert size={14}/>:<CheckCircle2 size={14}/>}<strong>{pending?'正在检查场景…':hasErrors?'场景基础格式需要修正':diagnostics.length?'场景内容提示':'场景基础格式检查通过'}</strong><Button variant="ghost" onPress={onGuide}>查看编写指南</Button></div>
   {!pending&&diagnostics.length>0&&<ul>{diagnostics.map((item,index)=><li key={index} className={item.tone==='error'?'failure':'warning'}><code>{item.path}</code><span>第 {item.line} 行，第 {item.column} 列 · {item.message}</span></li>)}</ul>}
