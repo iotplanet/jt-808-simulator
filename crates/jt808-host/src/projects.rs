@@ -344,7 +344,7 @@ impl ProjectService {
     /// Preflight only. All resources are supplied in memory, never looked up
     /// using client-supplied paths on the host filesystem.
     pub(crate) fn prepare(&self, config: &ProjectConfig) -> Result<PreparedRun> {
-        let mut profile = config.profile.clone();
+        let mut profile = config.resolved_profile()?;
         profile.server = profile.server.normalized()?;
         for group in &mut profile.groups {
             let target = group.server(&profile.server).normalized()?;

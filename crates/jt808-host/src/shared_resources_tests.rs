@@ -346,7 +346,7 @@ async fn project_bindings_materialize_mixed_ports_and_explicit_updates_are_atomi
         .await
         .unwrap();
     assert!(updated.is_empty());
-    assert_eq!(preview.projects[0].changes[0].after["port"], 5000);
+    assert_eq!(preview.projects[0].changes[0].after["tcpPort"], 5000);
     p.save(
         &alice,
         b.summary.id.clone(),
@@ -832,6 +832,182 @@ async fn missing_transport_ports_and_forged_inheritance_are_rejected() {
         Some(3927)
     );
     p.create(&alice, "independent group".into(), "".into(), applied)
+        .await
+        .unwrap();
+    accounts.database().shutdown().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn project_dual_ports_resolve_freeze_and_export_without_library() {
+    let (root, accounts, p, alice, bob) = setup().await;
+    let mut c = config();
+    c.server_defaults = Some(ProjectServerDefaults {
+        host: "localhost".into(),
+        tcp_port: Some(7626),
+        udp_port: Some(7627),
+    });
+    for (index, group) in c.profile.groups.iter_mut().enumerate() {
+        group.server = Some(ServerOverrides {
+            transport: Some(if index == 2 {
+                Transport::Udp
+            } else {
+                Transport::Tcp
+            }),
+            ..Default::default()
+        });
+    }
+    c.profile.groups[1].server = Some(ServerOverrides {
+        transport: Some(Transport::Udp),
+        host: Some("independent.example.test".into()),
+        port: Some(9999),
+    });
+    let original = serde_json::to_value(&c).unwrap();
+    let prepared = p.prepare(&c).unwrap();
+    let profile = &prepared.effective.profile;
+    assert_eq!(profile.groups[0].server(&profile.server).port, 7626);
+    assert_eq!(profile.groups[1].server(&profile.server).port, 9999);
+    assert_eq!(profile.groups[2].server(&profile.server).port, 7627);
+    assert_eq!(serde_json::to_value(&c).unwrap(), original);
+    let a = p
+        .create(&alice, "dual ports".into(), "".into(), c.clone())
+        .await
+        .unwrap();
+    let exported = p
+        .export_project(&alice, a.summary.id.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&exported.document.config).unwrap(),
+        original
+    );
+    let imported = p
+        .import_document(
+            &bob,
+            crate::ProjectImportRequest {
+                name: "portable".into(),
+                content: serde_json::to_string(&exported.document).unwrap(),
+                resources: Default::default(),
+                profile: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        p.prepare(&imported.project.revision.config)
+            .unwrap()
+            .effective
+            .profile
+            .groups[2]
+            .server(&profile.server)
+            .port,
+        7627
+    );
+    let cli = p.export_profile(&alice, a.summary.id).await.unwrap();
+    assert_eq!(cli.profile.groups[2].server(&cli.profile.server).port, 7627);
+    assert_eq!(
+        cli.profile.groups[1].server(&cli.profile.server).host,
+        "independent.example.test"
+    );
+    let mut untrusted = exported.document.clone();
+    untrusted.config.resource_bindings.push(ResourceBinding {
+        target: ResourceTarget::GroupServer { index: 1 },
+        resource_id: "unavailable-source".into(),
+        revision: 1,
+        name: "untrusted provenance".into(),
+        inherited: true,
+    });
+    let imported = p
+        .import_document(
+            &bob,
+            crate::ProjectImportRequest {
+                name: "untrusted links".into(),
+                content: serde_json::to_string(&untrusted).unwrap(),
+                resources: Default::default(),
+                profile: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        imported
+            .project
+            .revision
+            .config
+            .resolved_profile()
+            .unwrap()
+            .groups[1]
+            .server(&cli.profile.server)
+            .port,
+        9999
+    );
+    assert_eq!(
+        cli.profile.groups[0].range.start.as_str(),
+        c.profile.groups[0].range.start.as_str()
+    );
+    c.server_defaults.as_mut().unwrap().udp_port = None;
+    let error = p.prepare(&c).unwrap_err();
+    assert!(error.message.contains("UDP"));
+    assert!(serde_json::to_string(&error).unwrap().contains("groups[2]"));
+    c.profile.groups[2].server.as_mut().unwrap().port = Some(8888);
+    p.prepare(&c).unwrap();
+    assert_eq!(
+        prepared.effective.profile.groups[2]
+            .server(&profile.server)
+            .port,
+        7627,
+        "prepared snapshot is immutable"
+    );
+    c.server_defaults = None;
+    assert_eq!(
+        c.resolved_profile().unwrap().groups[0]
+            .server(&c.profile.server)
+            .port,
+        c.profile.server.port,
+        "legacy semantics remain intact"
+    );
+    accounts.database().shutdown().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn pinned_dual_defaults_validate_unused_port_and_allow_udp_only_targets() {
+    let (root, accounts, p, alice, _) = setup().await;
+    let source = p
+        .shared_resource_create(&alice, "dual".into(), "".into(), server(4000))
+        .await
+        .unwrap();
+    let mut c = config();
+    apply_resource(&mut c, &source, &ResourceTarget::CommonServer, false).unwrap();
+    c.server_defaults.as_mut().unwrap().udp_port = Some(7777);
+    assert!(
+        p.create(&alice, "forged".into(), "".into(), c)
+            .await
+            .is_err()
+    );
+    let udp = p
+        .shared_resource_create(
+            &alice,
+            "udp".into(),
+            "".into(),
+            SharedResourceData::Server {
+                host: "localhost".into(),
+                tcp_port: None,
+                udp_port: Some(3721),
+            },
+        )
+        .await
+        .unwrap();
+    let mut c = config();
+    for group in &mut c.profile.groups {
+        group.server = Some(ServerOverrides {
+            transport: Some(Transport::Udp),
+            ..Default::default()
+        });
+    }
+    apply_resource(&mut c, &udp, &ResourceTarget::CommonServer, false).unwrap();
+    assert_eq!(c.profile.server.transport, Transport::Udp);
+    p.create(&alice, "udp only".into(), "".into(), c)
         .await
         .unwrap();
     accounts.database().shutdown().await.unwrap();

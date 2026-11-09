@@ -6,7 +6,7 @@ import {bindingFor,detachResource,remapGroupBindings,resourceDraftChanged,sameTa
 function config(){const config=structuredClone(initialProject);config.resources['scenarios/exact.json']='{"formatVersion":1,"name":"exact","variables":{"seed":18446744073709551615},"steps":[]}';config.resourceBindings=[{target:{type:'commonServer'},resourceId:'dev',revision:1,name:'dev'},{target:{type:'groupServer',index:0},resourceId:'dev',revision:1,name:'dev',inherited:true},{target:{type:'groupServer',index:1},resourceId:'independent',revision:2,name:'other'},{target:{type:'groupServer',index:2},resourceId:'dev',revision:1,name:'dev',inherited:true},{target:{type:'scenario',path:'scenarios/exact.json'},resourceId:'scene',revision:4,name:'exact'}];return config;}
 
 test('detaching a source preserves concrete project data and makes inherited groups independent',()=>{
- const before=config(),after=detachResource(before,{type:'commonServer'});
+ const before=config();delete before.serverDefaults;const after=detachResource(before,{type:'commonServer'});
  assert.equal(bindingFor(after,{type:'commonServer'}),undefined);assert.equal(bindingFor(before,{type:'commonServer'}).resourceId,'dev');
  assert.equal(bindingFor(after,{type:'groupServer',index:0}).inherited,false);assert.equal(bindingFor(after,{type:'groupServer',index:1}).resourceId,'independent');
  assert.deepEqual(after.profile,before.profile);assert.equal(after.resources['scenarios/exact.json'],before.resources['scenarios/exact.json']);

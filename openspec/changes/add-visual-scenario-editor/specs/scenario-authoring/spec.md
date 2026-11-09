@@ -29,6 +29,12 @@ The visual editor SHALL support adding, duplicating and deleting all current ste
 - **WHEN** a user moves a step to a different sequence
 - **THEN** its complete subtree is retained and the destination sequence determines its new execution order
 
+#### Scenario: 从步骤操作栏选择移动目标
+- **WHEN** 用户在步骤参数上方打开“移动到…”菜单
+- **THEN** 菜单列出主流程末尾及可用循环、周期的子步骤末尾，并显示名称、所属层级与步骤 ID
+- **AND** 选择目标直接移动完整子树，可撤销；自身及其后代不作为目标，已经位于目标末尾的选项禁用
+- **AND** 参数表单底部不再重复展示目标选择与移动按钮，未完成输入及只读引用沿用原有编辑限制
+
 #### Scenario: Drag with a pointer in Web or Desktop
 - **WHEN** a user holds a step handle and moves the pointer beyond the activation threshold
 - **THEN** the editor displays a drag preview and highlights the insertion point before or after the hovered row, or inside a destination container

@@ -20,7 +20,7 @@ export function ProjectActions({busy,canSave,dirty,running,selectionCount,revisi
     <Dropdown.Section aria-label={`${scope}的运行操作`}>
      <Header>{selectionCount?`选中 ${selectionCount} 个项目`:'运行操作'}</Header>
      <Dropdown.Item id="preview" textValue={selectionCount?'预检选中项目':'预检'}><ClipboardCheck size={15} className="text-accent"/><Label>{selectionCount?'预检选中项目':'预检'}</Label></Dropdown.Item>
-     {running?<Dropdown.Item id="start" textValue="启动已保存修订"><Play size={15} className="text-success-soft-foreground"/><Label className="text-success-soft-foreground">启动已保存修订</Label></Dropdown.Item>:<Dropdown.Item id="stop" textValue="停止" variant="danger"><Square size={15} className="text-danger"/><Label>停止</Label></Dropdown.Item>}
+     {running?<Dropdown.Item key="start" id="start" textValue="启动已保存修订"><Play size={15} className="text-success-soft-foreground"/><Label className="text-success-soft-foreground">启动已保存修订</Label></Dropdown.Item>:<Dropdown.Item key="stop" id="stop" textValue="停止" variant="danger"><Square size={15} className="text-danger"/><Label>停止</Label></Dropdown.Item>}
     </Dropdown.Section>
     <Separator/>
     <Dropdown.Section aria-label="当前项目的文件与管理操作">

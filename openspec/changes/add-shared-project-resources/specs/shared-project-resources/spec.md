@@ -37,7 +37,12 @@ Web and Desktop SHALL expose the same resource library outside project navigatio
 - **AND** the saved revision is labeled explicitly and unsaved library edits are excluded from project updates and retained afterwards
 
 ### Requirement: Compact server editing and separate saved-version inspection
-Web and Desktop SHALL provide a compact inline server form without nested disclosures or duplicate headings. History and project usage SHALL open in an independent drawer, retaining the exact editor draft and separately tracking the loaded saved revision and unsubmitted version input. Saving SHALL advance the edit base and preserve the expanded row, list order and scroll position until an explicit list refresh.
+Web 和 Desktop SHALL 使用紧凑的服务器行内表单，不嵌套折叠区域或重复标题。历史版本与项目引用 SHALL 在独立抽屉中展示，保留精确编辑草稿，并分别保留已读取的版本和尚未提交的版本输入。保存已有服务器 SHALL 更新编辑基线，并保留展开状态、列表顺序和滚动位置，直到用户主动刷新列表。新建服务器保存成功后 SHALL 返回列表，新服务器行默认收起。
+
+#### Scenario: 新建服务器后返回收起的列表
+- **WHEN** 用户成功保存一个新的服务器资源
+- **THEN** 工作台展示服务器列表，新服务器行处于收起状态
+- **AND** 点击该行可展开已保存的配置，以第一个修订作为编辑基线
 
 #### Scenario: Save and continue editing without moving the resource row
 - **WHEN** a user saves an existing server resource and edits it again
@@ -119,6 +124,25 @@ Projects SHALL retain concrete executable configuration and the identity and fix
 - **WHEN** a user selects a library scenario that has no existing pinned path for that source revision
 - **THEN** its generated path contains a creation-time prefix, a short stable suffix and its revision, with numeric collision handling that preserves existing project resources
 - **AND** selecting an already pinned revision reuses its original path, including historical paths, without rewriting references or source IDs
+
+### Requirement: 项目默认服务器按传输协议继承
+
+项目 SHALL 支持主机、TCP 端口和 UDP 端口组成的默认服务器配置，允许仅配置一种端口。每个终端分组 SHALL 明确选择传输协议，并可独立覆盖地址和端口或固定引用其他公共服务器；缺少所需端口时 SHALL 在预检拒绝，不得借用另一协议的端口。
+
+#### Scenario: 双端口继承与独立覆盖
+- **WHEN** 用户配置双端口默认服务器并新增或切换 TCP / UDP 分组
+- **THEN** 继承分组使用相应端口，独立覆盖和独立公共资源引用保持原有目标
+- **AND** 解除公共默认引用后保留两个端口及继承关系，活动运行保持冻结快照
+
+#### Scenario: 旧项目兼容及独立导出
+- **WHEN** 宿主读取没有双端口字段的旧项目，或导出新项目为 CLI profile
+- **THEN** 旧项目保持既有解析行为，CLI 导出为各分组写入实际连接目标且不增加公共资源库依赖
+- **AND** 项目导入导出保留双端口和号段字符串，无需新的 SQLite 结构迁移
+
+#### Scenario: 紧凑的默认配置及行内分组编辑
+- **WHEN** 用户打开终端配置并点击分组行
+- **THEN** 默认服务器及场景集中在紧凑卡片，分组表展示最终目标与来源，行内编辑区按基础、号段、连接及场景分区
+- **AND** 再次点击行或“收起编辑”仅折叠，顶部保存才提交修订，窄窗口及 Web / Desktop 使用相同行为
 
 ### Requirement: Explicit updates and frozen execution
 Resource edits SHALL leave projects and runs unchanged. The user SHALL be able to inspect changes and explicitly update selected project references using expected project and resource revisions; accepted updates create new project revisions without mutating active or recovery snapshots.

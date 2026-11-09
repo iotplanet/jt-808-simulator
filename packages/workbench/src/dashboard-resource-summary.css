@@ -13,6 +13,6 @@
 .dashboard-summary-outcome-legend>span { display:flex; align-items:center; gap:4px; color:var(--muted); font-size:10px; }
 .dashboard-summary-outcome-legend i { width:5px; height:5px; flex-shrink:0; border-radius:50%; background:var(--dashboard-tone); }
 .dashboard-summary-outcome-legend strong { color:var(--foreground); font-weight:550; font-variant-numeric:tabular-nums; }
-.dashboard-tone-muted { --dashboard-tone:var(--muted); }
+.dashboard-tone-muted { --dashboard-tone:var(--muted); --dashboard-number:var(--muted); }
 @container (min-width:1150px) { .dashboard-resource-summary { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 @container (max-width:540px) { .dashboard-resource-summary { grid-template-columns:minmax(0,1fr); } }

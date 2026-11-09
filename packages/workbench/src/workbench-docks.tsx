@@ -2,6 +2,10 @@ import {useEffect,useRef,useState} from 'react';
 import type {CSSProperties,KeyboardEvent,PointerEvent,ReactNode} from 'react';
 import {Activity,Bell,BookOpen,FolderOpen,Info,Library,LayoutDashboard,PanelLeftClose,PanelRightClose,PanelBottomClose} from 'lucide-react';
 import {Button} from './ui';
+import {Chip} from '@heroui/react/chip';
+import {Details} from './ui';
+import {CodeEditor} from './code-editor';
+import type {WorkbenchNotification} from './workbench-notifications';
 import {formatDateTime} from './display-time';
 import {runHealthLabel} from './project-health';
 import type {ProjectSummary} from './contracts';
@@ -10,7 +14,6 @@ import {defaultWorkbenchLayout,dockSizes,readWorkbenchLayout,toggleTool,writeWor
 import './workbench-docks.css';
 
 const runStates={accepted:'已接受',running:'运行中',stopping:'停止中',finished:'已结束'};
-export interface WorkbenchNotification {id:number;at:string;kind:'success'|'error';message:string}
 export function useWorkbenchLayout(scope:string){
  const [layout,setLayout]=useState(()=>readWorkbenchLayout(scope));
  useEffect(()=>writeWorkbenchLayout(scope,layout),[scope,layout]);
@@ -60,8 +63,8 @@ function DockResize({axis,layout,setLayout,actual,max}:{axis:'left'|'right'|'bot
 }
 export function ProjectInspector({project,draft,onOpen}:{project?:ProjectSummary;draft?:ProjectDraft;onOpen:(view:'overview'|'config'|'monitor')=>void}){
  if(!project)return <div className="dock-empty"><Info size={24}/><strong>选择一个项目</strong><p>打开项目页签后，在这里查看项目修订、连接与运行状态。</p></div>;
- const profile=draft?.config.profile;
- return <div className="dock-inspector"><h3>{draft?.name??project.name}</h3><p>{(draft?.description??project.description)||'尚未填写项目说明'}</p><dl><dt>已保存修订</dt><dd>r{project.revision}</dd><dt>当前草稿</dt><dd>{draft?.dirty?'未保存':'已同步'}{draft&&` · 基于 r${draft.baseRevision}`}</dd><dt>运行状态</dt><dd>{project.activeRun?`${runStates[project.activeRun.lifecycle]} · ${runHealthLabel(project.activeRun.health)}`:'已停止'}</dd>{project.activeRun&&<><dt>活动修订</dt><dd>r{project.activeRun.revision}</dd></>}{profile&&<><dt>默认服务器</dt><dd><code>{profile.server.host}:{profile.server.port}</code></dd><dt>终端分组</dt><dd>{profile.groups.length} 组</dd><dt>场景</dt><dd><code>{profile.scenario??'未设置'}</code></dd></>}</dl><div className="dock-inspector-actions"><Button onPress={()=>onOpen('overview')}>项目概览</Button><Button onPress={()=>onOpen('config')}>终端配置</Button><Button onPress={()=>onOpen('monitor')}>终端监控</Button></div>{project.activeRun&&project.activeRun.revision!==project.revision&&<p className="warning">活动运行使用启动时接受的修订，后续保存不会切换正在运行的终端。</p>}</div>;
+ const profile=draft?.config.profile;const serverDefaults=draft?.config.serverDefaults;
+ return <div className="dock-inspector"><h3>{draft?.name??project.name}</h3><p>{(draft?.description??project.description)||'尚未填写项目说明'}</p><dl><dt>已保存修订</dt><dd>r{project.revision}</dd><dt>当前草稿</dt><dd>{draft?.dirty?'未保存':'已同步'}{draft&&` · 基于 r${draft.baseRevision}`}</dd><dt>运行状态</dt><dd>{project.activeRun?`${runStates[project.activeRun.lifecycle]} · ${runHealthLabel(project.activeRun.health)}`:'已停止'}</dd>{project.activeRun&&<><dt>活动修订</dt><dd>r{project.activeRun.revision}</dd></>}{profile&&<><dt>默认服务器</dt><dd><code>{serverDefaults?`${serverDefaults.host} · TCP ${serverDefaults.tcpPort??'未配置'} / UDP ${serverDefaults.udpPort??'未配置'}`:`${profile.server.host}:${profile.server.port}`}</code></dd><dt>终端分组</dt><dd>{profile.groups.length} 组</dd><dt>场景</dt><dd><code>{profile.scenario??'未设置'}</code></dd></>}</dl><div className="dock-inspector-actions"><Button onPress={()=>onOpen('overview')}>项目概览</Button><Button onPress={()=>onOpen('config')}>终端配置</Button><Button onPress={()=>onOpen('monitor')}>终端监控</Button></div>{project.activeRun&&project.activeRun.revision!==project.revision&&<p className="warning">活动运行使用启动时接受的修订，后续保存不会切换正在运行的终端。</p>}</div>;
 }
 export function WorkspaceHelp({library}:{library:boolean}){
  return <div className="dock-help"><h3>{library?'公共资源工作区':'工作区操作'}</h3><p>{library?'选择资源后在右侧编辑；场景步骤和参数独立滚动。已有项目固定引用保存时的版本。':'从项目树打开配置、场景和监控。每个项目独立运行，页签切换保留未保存的项目草稿。'}</p><h4>项目操作</h4><p>标题栏右侧提供保存和启动 / 停止，主题和账号入口位于其后。预检、导出、复制及删除在省略号菜单中；勾选多个项目时，运行按钮显示操作数量，文件和管理操作仍只作用于当前项目。</p><h4>工具窗口</h4><p>再次点击四周的同一图标可以收起窗口。拖动分隔线调整大小，双击还原；聚焦分隔线后也可用方向键调整。</p><h4>键盘操作</h4><dl><dt>⌘ / Ctrl + 反斜杠</dt><dd>展开 / 收起项目树</dd><dt>⌘ / Ctrl + S</dt><dd>保存当前项目</dd><dt>Alt + 1…6</dt><dd>切换当前项目视图</dd><dt>Esc</dt><dd>焦点位于工具窗口时收起（编辑输入除外）</dd></dl><p>窗口尺寸和展开状态按执行端、账号保存在当前设备。关闭窗口或离开页面后，宿主中已启动的项目继续运行。</p></div>;
@@ -71,5 +74,5 @@ export function RunsTool({projects,total,onOpen}:{projects:ProjectSummary[];tota
  return <div className="dock-runs">{runs.length?<><div className="dock-run-columns"><span>项目</span><span>运行状态</span><span>修订</span><span>开始时间</span></div>{runs.map(project=><Button key={project.id} variant="ghost" className="dock-run-row" onPress={()=>onOpen(project)} aria-label={`监控运行项目 ${project.name}`}><span><Activity size={13}/>{project.name}</span><span>{runStates[project.activeRun!.lifecycle]} · {runHealthLabel(project.activeRun!.health)}</span><span>r{project.activeRun!.revision}</span><time>{formatDateTime(project.activeRun!.createdAt)}</time></Button>)}</>:<div className="dock-empty"><Activity size={24}/><p>当前工作区快照中没有活动运行。保存项目后，可从项目工具栏启动。</p></div>}{total>projects.length&&<p className="hint">显示工作区快照中的 {projects.length} 个项目（活动项目优先），账号共 {total} 个项目；完整统计见首页仪表盘。</p>}</div>;
 }
 export function NotificationsTool({items,onClear}:{items:WorkbenchNotification[];onClear:()=>void}){
- return <div className="dock-notifications">{items.length?<><div className="dock-notification-toolbar"><span>本次会话 · 最近 {items.length} 条</span><Button variant="ghost" tone="warning" size="sm" onPress={onClear}>清空通知</Button></div>{[...items].reverse().map(item=><div key={item.id} className={`dock-notification ${item.kind}`}><time>{formatDateTime(item.at)}</time><span>{item.message}</span></div>)}</>:<div className="dock-empty"><Bell size={24}/><p>暂无通知。保存、导入和运行控制的结果会记录在这里。</p></div>}</div>;
+ return <div className="dock-notifications">{items.length?<><div className="dock-notification-toolbar"><span>本次会话 · 最近 {items.length} 条</span><Button variant="ghost" tone="warning" size="sm" onPress={onClear}>清空通知</Button></div>{[...items].reverse().map(item=><div key={item.id} className={`dock-notification ${item.kind}`}><time>{formatDateTime(item.at)}</time><div className="dock-notification-message"><Chip size="sm" variant="soft" color={{success:'success',error:'danger',warning:'warning',info:'accent'}[item.kind] as 'success'|'danger'|'warning'|'accent'}>{{success:'成功',error:'错误',warning:'警告',info:'信息'}[item.kind]}</Chip><span>{item.message}</span>{item.detail&&<Details summary="原始错误详情"><CodeEditor label={`通知 ${item.id} 原始错误`} value={item.detail} language="text" readOnly rows={3}/></Details>}</div></div>)}</>:<div className="dock-empty"><Bell size={24}/><p>暂无通知。保存、导入和运行控制的结果会记录在这里。</p></div>}</div>;
 }

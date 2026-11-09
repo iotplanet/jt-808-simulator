@@ -1,4 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
+import {Card} from '@heroui/react/card';
+import {Chip} from '@heroui/react/chip';
+import {Waypoints} from 'lucide-react';
 import type {Edition,ProjectConfig,SharedResourceKind,SharedResourcePage,SharedResourceSummary} from './contracts';
 import {hostError} from './contracts';
 import type {ProjectAdapter} from './project-contracts';
@@ -6,6 +9,7 @@ import {ScenarioPicker} from './scenario-picker';
 import {SharedResourcePicker} from './shared-resource-picker';
 import {bindingFor} from './shared-resource-state';
 import {selectSharedScenario} from './project-scenario-selection';
+import {useWorkbenchNotifications} from './workbench-notifications';
 
 /** The visible selector is also the public-library entry point, for common and group scenes. */
 export function ProjectScenarioPicker({adapter,config,groupIndex,label,ariaLabel=label,versions,onConfigChange,onManageResources,onLibrary,onError}:{
@@ -13,10 +17,13 @@ export function ProjectScenarioPicker({adapter,config,groupIndex,label,ariaLabel
  onConfigChange:(config:ProjectConfig)=>void;onManageResources:(reference?:string)=>void;
  onLibrary:(resourceId?:string,kind?:SharedResourceKind)=>void;onError:(error:unknown)=>void;
 }) {
+ const notifications=useWorkbenchNotifications();
  const group=groupIndex===undefined?undefined:config.profile.groups[groupIndex];
  const value=groupIndex===undefined?config.profile.scenario:group?.scenario;
  const effective=value??config.profile.scenario;
  const origin=effective?bindingFor(config,{type:'scenario',path:effective}):undefined;
+ const inherited=groupIndex!==undefined&&value===undefined;
+ const source=inherited?'继承默认':origin?'公共资源':groupIndex!==undefined?'独立选择':effective?.startsWith('builtin:')?'内置场景':'项目场景';
  const [open,setOpen]=useState(false),[page,setPage]=useState(0),[catalog,setCatalog]=useState<SharedResourcePage>(),[loading,setLoading]=useState(false),[applying,setApplying]=useState(false),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
  const current=useRef({config,onConfigChange,onError});current.current={config,onConfigChange,onError};const generation=useRef(0),mounted=useRef(true);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;generation.current++;};},[]);
@@ -28,7 +35,7 @@ export function ProjectScenarioPicker({adapter,config,groupIndex,label,ariaLabel
    const next=await selectSharedScenario(adapter,config,resource,versions,groupIndex);
    if(!mounted.current||request!==generation.current)return;
    if(current.current.config!==config)throw new Error('项目草稿已变化，请重新选择公共场景，避免覆盖其他修改。');
-   current.current.onConfigChange(next);
+   current.current.onConfigChange(next);notifications?.notify('info',`已引用公共场景 ${resource.name} · v${resource.revision}，保存项目后生效。`);
   }catch(error){if(mounted.current&&request===generation.current)current.current.onError(error);}
   finally{if(mounted.current&&request===generation.current)setApplying(false);}
  };
@@ -37,6 +44,6 @@ export function ProjectScenarioPicker({adapter,config,groupIndex,label,ariaLabel
    onConfigChange(target?.type==='scenario'?{...next,profile:groupIndex===undefined?{...next.profile,scenario:target.path}:{...next.profile,groups:next.profile.groups.map((group,index)=>index===groupIndex?{...group,scenario:target.path}:group)}}:next);
   }}/>;
  return <div className="project-scenario-picker">
-  <ScenarioPicker {...{label,ariaLabel,value,versions,onManageResources,origin,actions}} onChange={assign} resources={config.resources} inherit={groupIndex===undefined?undefined:{reference:config.profile.scenario}} library={{entries:catalog?.entries??[],total:catalog?.total??0,page,loading,applying,error,onOpenChange:setOpen,onPageChange:setPage,onRetry:()=>setRefresh(value=>value+1),onSelect:resource=>void choose(resource),onManage:manage}}/>
+  <ScenarioPicker {...{label,ariaLabel,value,versions,onManageResources,origin,actions}} variant="secondary" heading={<div className="project-connection-heading"><Card.Title><Waypoints size={16}/>{groupIndex===undefined?'默认场景':'交互场景'}<Chip size="sm" variant="soft" color={!inherited&&origin?'accent':'default'}>{source}</Chip></Card.Title><Card.Description>{groupIndex===undefined?'未单独选择场景的分组使用此项。':'为本组单独选择，或继承项目默认场景。'}</Card.Description></div>} onChange={assign} resources={config.resources} inherit={groupIndex===undefined?undefined:{reference:config.profile.scenario}} library={{entries:catalog?.entries??[],total:catalog?.total??0,page,loading,applying,error,onOpenChange:setOpen,onPageChange:setPage,onRetry:()=>setRefresh(value=>value+1),onSelect:resource=>void choose(resource),onManage:manage}}/>
  </div>;
 }

@@ -1,0 +1,3 @@
+/* Keep HeroUI's surface, semantic variants, shape and motion; reserve the status bar. */
+.toast-region.workbench-notifications { bottom:calc(36px + env(safe-area-inset-bottom, 0px)); }
+.workbench-notifications .toast__description { white-space:pre-wrap; overflow-wrap:anywhere; max-height:min(240px,35dvh); overflow:auto; }

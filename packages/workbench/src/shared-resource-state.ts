@@ -8,6 +8,10 @@ export function targetLabel(target:ResourceTarget):string{return target.type==='
 export function bindingFor(config:ProjectConfig,target:ResourceTarget):ResourceBinding|undefined{return config.resourceBindings?.find(binding=>sameTarget(binding.target,target));}
 export function detachResource(config:ProjectConfig,target:ResourceTarget):ProjectConfig {
  const bindings=config.resourceBindings??[];
+ if(target.type==='commonServer'&&config.serverDefaults){
+  const inherited=new Set(bindings.flatMap(b=>b.target.type==='groupServer'&&b.inherited?[b.target.index]:[]));
+  return {...config,resourceBindings:bindings.filter(b=>b.target.type!=='commonServer'&&!(b.target.type==='groupServer'&&b.inherited)),profile:{...config.profile,groups:config.profile.groups.map((group,index)=>inherited.has(index)?{...group,server:{transport:group.server?.transport??config.profile.server.transport}}:group)}};
+ }
  const resourceBindings=bindings.filter(binding=>!sameTarget(binding.target,target)).map(binding=>target.type==='commonServer'&&binding.target.type==='groupServer'&&binding.inherited?{...binding,inherited:false}:binding);
  return {...config,resourceBindings};
 }

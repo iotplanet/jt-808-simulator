@@ -15,7 +15,7 @@
   .field-list,.hex-grid,.monitor-wire code,.project-auth-content,
   .project-control-panel [data-slot=disclosure-body],
   .cm-scroller,.cm-mergeView,.code-editor-loading
-),.project-dialog,.run-health-popover,.run-health-reasons,
+),.scenario-move-menu,.project-dialog,.run-health-popover,.run-health-reasons,
 .shared-resource-inspector :is(.drawer__body,.table__scroll-container,.cm-scroller,.cm-mergeView) {
   scrollbar-width:thin;
   scrollbar-color:var(--wb-scrollbar-ink) var(--scrollbar-track,transparent);

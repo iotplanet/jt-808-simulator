@@ -9,7 +9,7 @@ import {Dropdown} from '@heroui/react/dropdown';
 import {Header} from '@heroui/react/header';
 import {ToggleButton} from '@heroui/react/toggle-button';
 import {ToggleButtonGroup} from '@heroui/react/toggle-button-group';
-import {ArrowDown,ArrowUp,Braces,CheckCheck,ChevronDown,ChevronUp,Clock3,Columns2,Copy,Download,GripVertical,Layers3,Link2,Plus,Redo2,Repeat2,RotateCcw,Rows2,Send,Settings2,Trash2,Undo2,Unplug,Variable,Waypoints,Wifi} from 'lucide-react';
+import {ArrowDown,ArrowUp,Braces,CheckCheck,ChevronDown,ChevronUp,Clock3,Columns2,Copy,CornerDownRight,Download,GripVertical,Layers3,Link2,Plus,Redo2,Repeat2,RotateCcw,Rows2,Send,Settings2,Trash2,Undo2,Unplug,Variable,Waypoints,Wifi} from 'lucide-react';
 import {Button,Checkbox,Details,Input,Label,Select,SelectOption} from './ui';
 import {CodeEditor} from './code-editor';
 import {ProjectToolTabs} from './project-tool-tabs';
@@ -114,7 +114,7 @@ function ValueFormContent({path,label,removable=false,typed=false,depth=0,showHe
  const typeControl=typed&&<Select aria-label={`${label} 值类型`} value={node.type} disabled={readOnly} onValueChange={type=>patch(path,scalarDefaults[type])}>{Object.keys(scalarDefaults).map(type=><SelectOption key={type} value={type}>{typeLabels[type]}</SelectOption>)}</Select>;
  const remove=!readOnly&&removable&&<Button variant="ghost" tone="danger" isIconOnly aria-label={`移除 ${label}`} title={`移除 ${label}`} onPress={()=>patch(path,undefined)}><Trash2 size={13}/></Button>;
  const editor=node.type==='boolean'?<Checkbox label={label} checked={Boolean(node.value)} disabled={readOnly} onChange={value=>patch(path,String(value))}>{label}</Checkbox>:options?<EnumField path={path} label={label} values={['normal','blindArea']} names={['正常批量','盲区补报']}/>:node.type==='null'?<Label>{binding?'来源变量':label}<Select aria-label={`${label} 空值类型`} value="null" disabled={readOnly} onValueChange={type=>patch(path,scalarDefaults[type])}>{['null','string','number','object','array'].map(type=><SelectOption key={type} value={type}>{typeLabels[type]}</SelectOption>)}</Select></Label>:<DraftInput label={label} caption={binding?'来源变量':undefined} value={node.type==='string'?String(node.value):raw} inputMode={node.type==='number'?'decimal':'text'} validate={node.type==='number'?value=>/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(value)?undefined:'请输入完整的 JSON 数字。':undefined} commit={value=>patch(path,node.type==='string'?JSON.stringify(value):value)}/>;
- if(binding)return <Card className="scenario-binding-item"><Card.Header className="scenario-binding-heading"><span className="scenario-binding-path" title={label}><Link2 size={14}/><code>{label.startsWith('/data/')?<><span>/data/</span>{label.slice(6)}</>:label}</code></span>{remove}</Card.Header><Card.Content className="scenario-binding-controls">{typeControl&&<Label>值类型{typeControl}</Label>}{editor}</Card.Content></Card>;
+ if(binding)return <Card variant="secondary" className="scenario-binding-item"><Card.Header className="scenario-binding-heading"><span className="scenario-binding-path" title={label}><Link2 size={14}/><code>{label.startsWith('/data/')?<><span>/data/</span>{label.slice(6)}</>:label}</code></span>{remove}</Card.Header><Card.Content className="scenario-binding-controls">{typeControl&&<Label>值类型{typeControl}</Label>}{editor}</Card.Content></Card>;
  return <div className="scenario-scalar">{typed&&<div className="scenario-value-type">{typeControl}{remove}</div>}{editor}</div>;
 }
 function ComparisonForm(props:{kind:'message'|'bindings';path:JsonPath;jsonPending:boolean;onSyncPending:(pending:boolean)=>void}){
@@ -197,7 +197,7 @@ function StepForm({step,rename}:{step:VisualStep;rename:(id:string)=>void}){
 function ScenarioEditorContent({value,onChange,label,filename,readOnly=false,onPendingChange,fill=false,settingsContent,defaultStep=false,headingStart,headingActions}:{value:string;fill?:boolean;onChange:(value:string)=>void;label:string;filename?:string;readOnly?:boolean;onPendingChange?:(pending:boolean)=>void;settingsContent?:ReactNode;defaultStep?:boolean;headingStart?:ReactNode;headingActions?:ReactNode}){
  const compact=settingsContent!==undefined;
  const scene=useMemo(()=>readVisualScenario(value),[value]);
- const [mode,setMode]=useViewState<'visual'|'json'>('mode','visual'),[selected,setSelected]=useViewState<string|undefined>('step',()=>defaultStep&&scene.steps[0]?pathKey(scene.steps[0].path):undefined),[newType,setNewType]=useViewState('newType',()=>scene.steps.length?'send':'connect'),[target,setTarget]=useViewState('target',''),[error,setError]=useState(''),[epoch,setEpoch]=useViewState('epoch',0),[pendingFields,setPendingFields]=useState<Record<string,PendingField>>({});
+ const [mode,setMode]=useViewState<'visual'|'json'>('mode','visual'),[selected,setSelected]=useViewState<string|undefined>('step',()=>defaultStep&&scene.steps[0]?pathKey(scene.steps[0].path):undefined),[newType,setNewType]=useViewState('newType',()=>scene.steps.length?'send':'connect'),[error,setError]=useState(''),[epoch,setEpoch]=useViewState('epoch',0),[pendingFields,setPendingFields]=useState<Record<string,PendingField>>({});
  const [stepWidth,setStepWidth]=useViewState('stepWidth',240);
  const [messageLayout,setMessageLayout]=useViewState<MessageLayout>('messageLayout','stacked'),[messageWidth,setMessageWidth]=useViewState<number|undefined>('messageWidth',undefined);
  const [bindingsLayout,setBindingsLayout]=useViewState<MessageLayout>('bindingsLayout','stacked'),[bindingsWidth,setBindingsWidth]=useViewState<number|undefined>('bindingsWidth',undefined);
@@ -215,16 +215,22 @@ function ScenarioEditorContent({value,onChange,label,filename,readOnly=false,onP
  const commit=(next:string)=>{if(readOnly||next===value)return;const h=history.current;h.past.push(value);while(h.past.length>20||h.past.length>1&&h.past.reduce((sum,item)=>sum+item.length,0)>2*1024*1024)h.past.shift();h.future=[];h.last=next;onChange(next);setDeleting(false);};
  const work=(action:()=>void)=>{if(readOnly)return;if(blocked){setError('请先完成当前参数，或还原未完成输入。');return;}try{action();setError('');}catch(error){setError(error instanceof Error?error.message:String(error));}};
  const patch=(path:JsonPath,raw:string|undefined)=>commit(patchScenario(value,path,raw));
- const select=(key:string|undefined)=>{if(blocked){setError('请先完成当前参数，或还原未完成输入，再切换步骤。');return;}setSelected(key);setTarget('');setDeleting(false);setError('');};
- const applyMove=(source:JsonPath,parent:JsonPath,index:number)=>work(()=>{const next=moveScenarioStep(value,source,parent,index);commit(next.text);setSelected(pathKey(next.path));setTarget('');});
+ const select=(key:string|undefined)=>{if(blocked){setError('请先完成当前参数，或还原未完成输入，再切换步骤。');return;}setSelected(key);setDeleting(false);setError('');};
+ const applyMove=(source:JsonPath,parent:JsonPath,index:number)=>work(()=>{const next=moveScenarioStep(value,source,parent,index);commit(next.text);setSelected(pathKey(next.path));});
  const drag=useScenarioStepDrag({text:value,disabled:readOnly||blocked||mode!=='visual'||Boolean(scene.issue),onMove:applyMove,onError:setError});
- const containers=[{key:pathKey(['steps']),path:['steps'] as JsonPath,title:'根步骤'},...scene.steps.filter(item=>['loop','periodic'].includes(item.type)&&(!step||!(item.path.length>=step.path.length&&item.path.slice(0,step.path.length).every((part,i)=>part===step.path[i])))).map(item=>({key:pathKey([...item.path,'steps']),path:[...item.path,'steps'],title:`${scenarioStepLabel(item)} 的子步骤`}))];
+ const stepLabels=new Map(scene.steps.map(item=>[pathKey(item.path),scenarioStepLabel(item)]));
+ const containers=[{key:pathKey(['steps']),path:['steps'] as JsonPath,title:'主流程末尾',description:'场景的最外层步骤',type:'root'},
+  ...scene.steps.filter(item=>['loop','periodic'].includes(item.type)&&(!step||!(item.path.length>=step.path.length&&step.path.every((part,i)=>part===item.path[i])))).map(item=>({
+   key:pathKey([...item.path,'steps']),path:[...item.path,'steps'],title:`${scenarioStepTitle(item)} · 子步骤末尾`,type:item.type,
+   description:Array.from({length:item.path.length/2},(_,index)=>stepLabels.get(pathKey(item.path.slice(0,(index+1)*2)))).filter(Boolean).join(' / '),
+  })),
+ ].map(container=>({...container,atEnd:Boolean(step&&pathKey(step.parent)===container.key&&step.index===(nodeAt(scene.root,container.path)?.children?.length??0)-1)}));
  const add=(type=newType)=>work(()=>{
   const parent=step?['loop','periodic'].includes(step.type)?[...step.path,'steps']:step.parent:['steps'];
   const index=step&&!['loop','periodic'].includes(step.type)?step.index+1:nodeAt(scene.root,parent)?.children?.length??0;
   const next=addScenarioStep(value,parent,index,type),available=visibleScenarioRequests(readVisualScenario(next.text),next.path);
   if(['wait','extract','assert'].includes(type)&&available.length)next.text=patchScenario(next.text,[...next.path,'request'],JSON.stringify(available.at(-1)));
-  commit(next.text);setSelected(pathKey(next.path));setTarget('');
+  commit(next.text);setSelected(pathKey(next.path));
  });
  const undo=(redo=false)=>work(()=>{const h=history.current,from=redo?h.future:h.past,to=redo?h.past:h.future,next=from.pop();if(next===undefined)return;to.push(value);h.last=next;onChange(next);setDeleting(false);refreshHistory(n=>n+1);});
  return <section ref={drag.rootRef} className={`scenario-editor ${compact?'scenario-editor-document':''} ${drag.source?'is-dragging':''}`} aria-label={`${label}场景编辑器`} style={{'--scenario-step-width':`${stepWidth}px`} as CSSProperties}>
@@ -248,10 +254,21 @@ function ScenarioEditorContent({value,onChange,label,filename,readOnly=false,onP
      {!readOnly&&<div className={`scenario-root-drop ${drag.target?.key==='root'?'is-drop-target':''}`} {...drag.dropProps('root',['steps'],nodeAt(scene.root,['steps'])?.children?.length??0,'根步骤末尾')}>拖到这里，移到根步骤末尾</div>}
     </aside>{compact&&<EditorPaneResize label="步骤列表宽度" value={stepWidth} onChange={setStepWidth} initial={240}/>}<section className="scenario-step-detail" aria-label={step?`步骤参数 ${step.id}`:'场景设置'} key={`${selected??'settings'}:${epoch}`}>
      {step?<>
-      {!readOnly&&<div className="scenario-step-actions"><Button isDisabled={step.index===0||blocked} aria-label="上移步骤" onPress={()=>applyMove(step.path,step.parent,step.index-1)}><ArrowUp size={14}/>上移</Button><Button isDisabled={step.index>=(nodeAt(scene.root,step.parent)?.children?.length??0)-1||blocked} aria-label="下移步骤" onPress={()=>applyMove(step.path,step.parent,step.index+2)}><ArrowDown size={14}/>下移</Button><Button isDisabled={blocked} onPress={()=>work(()=>{const next=duplicateScenarioStep(value,step.path);commit(next.text);setSelected(pathKey(next.path));})}><Copy size={13}/>复制步骤</Button><Button variant="ghost" tone="danger" isDisabled={blocked} onPress={()=>setDeleting(value=>!value)}><Trash2 size={13}/>删除步骤</Button></div>}
+      {!readOnly&&<div className="scenario-step-actions">
+       <Button isDisabled={step.index===0||blocked} aria-label="上移步骤" onPress={()=>applyMove(step.path,step.parent,step.index-1)}><ArrowUp size={14}/>上移</Button>
+       <Button isDisabled={step.index>=(nodeAt(scene.root,step.parent)?.children?.length??0)-1||blocked} aria-label="下移步骤" onPress={()=>applyMove(step.path,step.parent,step.index+2)}><ArrowDown size={14}/>下移</Button>
+       <Dropdown><Button isDisabled={blocked||containers.every(container=>container.atEnd)} aria-label="移动步骤到其他位置" title="移动到主流程或循环的末尾"><CornerDownRight size={14}/>移动到…<ChevronDown size={12}/></Button>
+        <Dropdown.Popover placement="bottom start"><Dropdown.Menu className="scenario-move-menu" aria-label="移动步骤到其他位置" onAction={key=>{const container=containers.find(item=>item.key===key);if(container&&!container.atEnd)applyMove(step.path,container.path,nodeAt(scene.root,container.path)?.children?.length??0);}}>
+         <Dropdown.Section><Header>移到所选位置末尾</Header>{containers.map(container=><Dropdown.Item key={container.key} id={container.key} textValue={`${container.title} ${container.description}`} isDisabled={container.atEnd}>
+          <span className="scenario-move-menu-item">{container.type==='root'?<Layers3 size={14} aria-hidden="true"/>:<StepIcon type={container.type}/>}<strong>{container.title}</strong><small>{container.description}{container.atEnd?' · 已在此处末尾':pathKey(step.parent)===container.key?' · 当前序列':''}</small></span>
+         </Dropdown.Item>)}</Dropdown.Section>
+        </Dropdown.Menu></Dropdown.Popover>
+       </Dropdown>
+       <Button isDisabled={blocked} onPress={()=>work(()=>{const next=duplicateScenarioStep(value,step.path);commit(next.text);setSelected(pathKey(next.path));})}><Copy size={13}/>复制步骤</Button>
+       <Button variant="ghost" tone="danger" isDisabled={blocked} onPress={()=>setDeleting(value=>!value)}><Trash2 size={13}/>删除步骤</Button>
+      </div>}
       {deleting&&<div role="alert" className="scenario-editor-notice warning"><span>删除 {scenarioStepLabel(step)}{['loop','periodic'].includes(step.type)?' 及全部子步骤':''}？关联请求需重新检查。</span><Button className="danger" onPress={()=>work(()=>{commit(deleteScenarioStep(value,step.path));setSelected(undefined);})}>确认删除步骤</Button><Button onPress={()=>setDeleting(false)}>保留步骤</Button></div>}
       <StepForm step={step} rename={id=>commit(renameScenarioStep(value,step.path,id))}/>
-      {!readOnly&&<div className="scenario-move-target"><Select aria-label="移动到步骤序列" value={target} disabled={blocked} onValueChange={setTarget}><SelectOption value="">选择目标序列</SelectOption>{containers.map(container=><SelectOption key={container.key} value={container.key}>{container.title}</SelectOption>)}</Select><Button isDisabled={!target||blocked} onPress={()=>{const container=containers.find(item=>item.key===target);if(container)applyMove(step.path,container.path,nodeAt(scene.root,container.path)?.children?.length??0);}}>移动到末尾</Button></div>}
      </>:<><div className="scenario-form-heading"><h3>场景设置</h3><Chip size="sm" variant="soft" color="accent">格式版本 1</Chip></div>{settingsContent}{compact?<Details summary="场景文件名称（高级）"><DraftInput label="场景显示名称" value={stringAt(scene.root,['name'])} commit={name=>patch(['name'],JSON.stringify(name))}/><p className="hint">这是 JSON 内的 name，用于场景文件及执行记录；资源名称用于场景库和项目选择。修改其中一个不会自动替换另一个。</p></Details>:<DraftInput label="场景显示名称" value={stringAt(scene.root,['name'])} commit={name=>patch(['name'],JSON.stringify(name))}/>}<p className="hint">连接地址、TCP / UDP 和终端号码取自终端配置。左侧步骤按顺序执行；周期块独立运行。</p>{nodeAt(scene.root,['variables'])?<ValueForm path={['variables']} label="初始变量" typed/>:!readOnly&&<Button onPress={()=>patch(['variables'],'{}')}><Plus size={13}/>配置初始变量</Button>}<p className="hint">变量名不能覆盖 terminal. / generation. 内置变量。设置数字、文本等值时请保留正确类型。</p></>}
     </section></div>
    </ViewStateScope></EditingContext.Provider>}

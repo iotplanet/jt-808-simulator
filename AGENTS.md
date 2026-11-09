@@ -74,6 +74,8 @@ git diff --check
 
 ## 文档与 OpenSpec
 
+新增或改写的 OpenSpec 内容使用中文，保留 `Requirement`、`Scenario`、`WHEN`、`THEN`、`SHALL` 等格式关键字，以及必要的协议和接口标识。
+
 涉及行为或格式变化时检查相关 OpenSpec 变更，按任务范围维护设计、规格、任务及使用文档。用户指定 OpenSpec 工作流时，使用 `.agents/skills/` 中对应的技能；局部修复和文案调整无需自动创建新提案。
 
 ```sh

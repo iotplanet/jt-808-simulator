@@ -72,6 +72,7 @@ impl ProjectService {
     ) -> Result<ProfileExport> {
         let exported = self.export_project(user, project_id).await?;
         let mut config = exported.document.config;
+        config.profile = config.resolved_profile()?;
         let mut warnings = exported.warnings;
         let mut cli_arguments = vec![
             "load".into(),
@@ -254,6 +255,7 @@ fn from_profile(profile: Profile, resources: BTreeMap<String, String>) -> Projec
         profile,
         resources,
         resource_bindings: Vec::new(),
+        server_defaults: None,
         execution: ProjectExecutionPolicy {
             duration: RunDurationPolicy::Finite { duration },
             reconnect: ReconnectPolicy::Finite { attempts },
@@ -266,6 +268,26 @@ fn from_profile(profile: Profile, resources: BTreeMap<String, String>) -> Projec
 }
 fn sanitize(config: &mut ProjectConfig, warnings: &mut Vec<String>) -> Result<()> {
     if !config.resource_bindings.is_empty() {
+        if let Some(defaults) = &config.server_defaults {
+            for binding in &config.resource_bindings {
+                if let crate::ResourceTarget::GroupServer { index } = binding.target
+                    && binding.inherited
+                    && let Some(group) = config.profile.groups.get_mut(index as usize)
+                {
+                    let endpoint = group.server(&config.profile.server);
+                    // Incoming provenance is untrusted: removing links must never
+                    // discard a concrete target that differs from the defaults.
+                    if defaults.port(endpoint.transport) == Some(endpoint.port)
+                        && endpoint.host == defaults.host
+                    {
+                        group.server = Some(jt808_scenario::ServerOverrides {
+                            transport: Some(endpoint.transport),
+                            ..Default::default()
+                        });
+                    }
+                }
+            }
+        }
         config.resource_bindings.clear();
         warnings.push("Shared-resource links were detached; complete resolved server settings and original scenario texts are included.".into());
     }

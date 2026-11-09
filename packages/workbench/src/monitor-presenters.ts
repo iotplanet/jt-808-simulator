@@ -1,4 +1,5 @@
 import type {Json,PacketGap,ProjectConfig,ScenarioPage} from './contracts';
+import {groupServer} from './project-connections.ts';
 
 export function record(value:unknown):Record<string,unknown>{return value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
 export function word(value:unknown,fallback='未提供'):string{return typeof value==='string'&&value?value:fallback;}
@@ -54,7 +55,7 @@ export function metricValue(counts:unknown,key:string):number|undefined{return c
 export function frozenGroups(config:ProjectConfig){
  return config.profile.groups.map((group,index)=>({
   key:String(index),name:group.name||`分组 ${index+1}`,version:group.version,count:group.count,start:group.range.start,end:group.range.end,
-  server:{...config.profile.server,...group.server},scenario:group.scenario??config.profile.scenario??'未配置',
+  server:groupServer(config,index),scenario:group.scenario??config.profile.scenario??'未配置',
  }));
 }
 export function sessionPresentation(response:unknown){

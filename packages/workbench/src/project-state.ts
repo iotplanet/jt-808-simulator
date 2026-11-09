@@ -3,7 +3,8 @@ import type {ProjectAdapter,ProjectSelection,StartProjects,StopProjects} from '.
 import {requestId} from './project-adapters.ts';
 import {hostError} from './contracts.ts';
 export const initialProject:ProjectConfig={
- profile:{formatVersion:1,server:{transport:'tcp',host:'127.0.0.1',port:3927},scenario:'builtin:register-location',duration:'60s',rampUp:'1s',groups:[{name:'2011 TCP',version:'2011',range:{start:'013800000001',end:'013800000030'},count:30},{name:'2013 UDP',version:'2013',range:{start:'013900000001',end:'013900000030'},count:30,server:{transport:'udp',port:3721}},{name:'2019 TCP',version:'2019',range:{start:'00000000015800000001',end:'00000000015800000040'},count:40}]},
+ serverDefaults:{host:'127.0.0.1',tcpPort:3927,udpPort:3721},
+ profile:{formatVersion:1,server:{transport:'tcp',host:'127.0.0.1',port:3927},scenario:'builtin:register-location',duration:'60s',rampUp:'1s',groups:[{name:'2011 TCP',version:'2011',range:{start:'013800000001',end:'013800000030'},count:30,server:{transport:'tcp'}},{name:'2013 UDP',version:'2013',range:{start:'013900000001',end:'013900000030'},count:30,server:{transport:'udp'}},{name:'2019 TCP',version:'2019',range:{start:'00000000015800000001',end:'00000000015800000040'},count:40,server:{transport:'tcp'}}]},
  resources:{},execution:{duration:{mode:'finite',duration:'60s'},reconnect:{mode:'finite',attempts:3},failure:'continue',recovery:{source:'builtin'}},
  retention:{recentSeconds:86400,recentBytes:268435456,anomalyBeforeSeconds:30,anomalyAfterSeconds:30,anomalyBytes:67108864,metricBucketSeconds:60,metricRetentionSeconds:2592000,historyRuns:1000},reference:null,
 };

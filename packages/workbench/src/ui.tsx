@@ -24,7 +24,7 @@ function textOf(children:ReactNode):string{return Children.toArray(children).map
 interface OptionProps {value?:string|number;disabled?:boolean;children?:ReactNode}
 /** Declarative option data consumed by Select, never rendered as native options. */
 export function SelectOption(_props:OptionProps){return null;}
-export function Select({children,value,onValueChange,disabled,className='',...props}:{children:ReactNode;value:string|number;'aria-label':string;onValueChange:(value:string)=>void;disabled?:boolean;className?:string;id?:string;name?:string;title?:string}){
+export function Select({children,value,onValueChange,disabled,className='',...props}:{children:ReactNode;value:string|number;'aria-label':string;onValueChange:(value:string)=>void;disabled?:boolean;className?:string;id?:string;name?:string;title?:string;variant?:ComponentProps<typeof HeroSelect>['variant']}){
  const options=Children.toArray(children).filter(isValidElement<OptionProps>).map(option=>({value:String(option.props.value??textOf(option.props.children)),label:option.props.children,disabled:option.props.disabled}));
  return <HeroSelect {...props} className={`wb-select ${className}`} value={`option:${value}`} onChange={key=>onValueChange(String(key??'').replace(/^option:/,''))} isDisabled={disabled}>
   <HeroSelect.Trigger aria-label={props['aria-label']}><HeroSelect.Value/><HeroSelect.Indicator/></HeroSelect.Trigger>

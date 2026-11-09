@@ -1,5 +1,6 @@
 use crate::{
-    AuthenticatedUser, ProjectConfig, ProjectDetails, ProjectSelection, ProjectService,
+    AuthenticatedUser, ProjectConfig, ProjectDetails, ProjectSelection, ProjectServerDefaults,
+    ProjectService,
     projects::{details, not_found, validate_metadata, validate_resource_name},
     storage::{identity, invalid, io_error, timestamp},
 };
@@ -49,6 +50,21 @@ pub enum SharedResourceData {
     },
 }
 impl SharedResourceData {
+    fn defaults(&self) -> Result<ProjectServerDefaults> {
+        let Self::Server {
+            host,
+            tcp_port,
+            udp_port,
+        } = self
+        else {
+            return Err(invalid("resource is not a server preset", "resourceId"));
+        };
+        Ok(ProjectServerDefaults {
+            host: host.clone(),
+            tcp_port: *tcp_port,
+            udp_port: *udp_port,
+        })
+    }
     pub fn kind(&self) -> SharedResourceKind {
         match self {
             Self::Server { .. } => SharedResourceKind::Server,
@@ -564,7 +580,9 @@ pub fn apply_resource(
 ) -> Result<()> {
     match target {
         ResourceTarget::CommonServer => {
-            let endpoint = resource.data.endpoint(config.profile.server.transport)?;
+            let defaults = resource.data.defaults()?;
+            let previous_transport = config.profile.server.transport;
+            let endpoint = defaults.primary(previous_transport)?;
             let previous_common = config
                 .resource_bindings
                 .iter()
@@ -579,7 +597,9 @@ pub fn apply_resource(
                 let inherits = binding.is_some_and(|b| b.inherited)
                     || (!independent
                         && group.server.as_ref().is_none_or(|s| {
-                            s.host.is_none() && (!previous_common || s.port.is_none())
+                            s.host.is_none()
+                                && (s.port.is_none()
+                                    || (config.server_defaults.is_none() && !previous_common))
                         }));
                 if inherits {
                     let server = resource.data.endpoint(
@@ -587,7 +607,7 @@ pub fn apply_resource(
                             .server
                             .as_ref()
                             .and_then(|s| s.transport)
-                            .unwrap_or(endpoint.transport),
+                            .unwrap_or(previous_transport),
                     )?;
                     config.profile.groups[index].server = Some(ServerOverrides {
                         transport: Some(server.transport),
@@ -595,9 +615,15 @@ pub fn apply_resource(
                         port: Some(server.port),
                     });
                     bind(config, resource, target, true);
+                } else if endpoint.transport != previous_transport {
+                    let overrides = config.profile.groups[index]
+                        .server
+                        .get_or_insert_with(Default::default);
+                    overrides.transport.get_or_insert(previous_transport);
                 }
             }
             config.profile.server = endpoint;
+            config.server_defaults = Some(defaults);
             bind(config, resource, ResourceTarget::CommonServer, false);
         }
         ResourceTarget::GroupServer { index } => {
@@ -646,10 +672,14 @@ pub fn apply_resource(
 fn target_value(config: &ProjectConfig, target: &ResourceTarget) -> Result<Value> {
     match target {
         ResourceTarget::CommonServer => {
-            serde_json::to_value(&config.profile.server).map_err(io_error)
+            if let Some(defaults) = &config.server_defaults {
+                serde_json::to_value(defaults).map_err(io_error)
+            } else {
+                serde_json::to_value(&config.profile.server).map_err(io_error)
+            }
         }
         ResourceTarget::GroupServer { index } => config
-            .profile
+            .resolved_profile()?
             .groups
             .get(*index as usize)
             .map(|g| serde_json::to_value(g.server(&config.profile.server)).map_err(io_error))
@@ -685,8 +715,23 @@ pub(crate) fn validate_bindings(c: &Connection, owner: &str, config: &ProjectCon
                         "resourceBindings",
                     ));
                 }
-                serde_json::to_value(resource.data.endpoint(config.profile.server.transport)?)
-                    .map_err(io_error)?
+                if config.server_defaults.is_some() {
+                    if config.profile.server
+                        != resource
+                            .data
+                            .defaults()?
+                            .primary(config.profile.server.transport)?
+                    {
+                        return Err(invalid(
+                            "linked default endpoint changed; detach before editing",
+                            "resourceBindings",
+                        ));
+                    }
+                    serde_json::to_value(resource.data.defaults()?).map_err(io_error)?
+                } else {
+                    serde_json::to_value(resource.data.endpoint(config.profile.server.transport)?)
+                        .map_err(io_error)?
+                }
             }
             ResourceTarget::GroupServer { index } => {
                 if binding.inherited

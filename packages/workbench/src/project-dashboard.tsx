@@ -16,8 +16,8 @@ import {DashboardResourceSummary} from './dashboard-resource-summary';
 import './project-dashboard.css';
 
 type Tone='accent'|'success'|'warning'|'danger'|'cyan'|'violet';
-function Metric({label,value,unit,detail,badge}:{label:string;value:string;unit?:string;detail:ReactNode;badge:ReactNode}){
- return <section className="dashboard-metric" role="group" aria-label={label}>
+function Metric({label,value,unit,detail,badge,tone}:{label:string;value:string;unit?:string;detail:ReactNode;badge:ReactNode;tone?:Tone}){
+ return <section className={`dashboard-metric${tone?` dashboard-tone-${tone}`:''}`} role="group" aria-label={label}>
   <span className="dashboard-metric-label">{label}</span>
   <div className="dashboard-metric-main"><div className="dashboard-metric-value"><strong className={value.length>13?'dashboard-number is-long':'dashboard-number'} title={value}>{value}</strong>{unit&&<span className="dashboard-unit">{unit}</span>}</div>{badge}</div>
   <div className="dashboard-metric-detail">{detail}</div>
@@ -80,14 +80,14 @@ export const ProjectDashboard=memo(function ProjectDashboard({adapter,active=tru
   {!data?<Empty>{loading?'正在汇总当前账号的项目与运行指标…':'等待执行端恢复后重新读取统计。'}</Empty>:<>
    <div className="dashboard-metrics">
     <Card className="dashboard-metric-group" role="group" aria-label="项目与终端概况">
-     <Metric label="项目总览" value={count(data.projects.total)} unit="个" badge={<Chip size="sm" variant="soft" color="default">全部项目</Chip>} detail={<span>{count(data.configuration.terminals)} 台已配置终端</span>}/>
-     <Metric label="活动运行" value={count(data.projects.active)} unit="个" badge={<Chip size="sm" variant="soft" color={data.projects.active?'success':'default'}>{data.projects.active?'运行中':'暂无运行'}</Chip>} detail={<><span>{count(data.projects.continuous)} 个持续运行配置</span><span>{count(data.projects.autoRun)} 个启用自动运行</span></>}/>
-     <Metric label="当前在线终端" value={complete?count(live?.online):'同步中'} unit={complete?'台':undefined} badge={<Chip size="sm" variant="soft" color={!complete?'warning':live?.terminals?live.online===live.terminals?'success':'warning':'default'}>{!complete?'同步中':live?.terminals?`${percent(live.online,live.terminals).toFixed(1)}% 在线`:'暂无终端'}</Chip>} detail={<><span>活动运行规模 {count(live?.terminals)} 台</span><span>{count(live?.reconnecting)} 等待重连</span></>}/>
+     <Metric label="项目总览" tone="accent" value={count(data.projects.total)} unit="个" badge={<Chip size="sm" variant="soft" color="default">全部项目</Chip>} detail={<span>{count(data.configuration.terminals)} 台已配置终端</span>}/>
+     <Metric label="活动运行" tone="success" value={count(data.projects.active)} unit="个" badge={<Chip size="sm" variant="soft" color={data.projects.active?'success':'default'}>{data.projects.active?'运行中':'暂无运行'}</Chip>} detail={<><span>{count(data.projects.continuous)} 个持续运行配置</span><span>{count(data.projects.autoRun)} 个启用自动运行</span></>}/>
+     <Metric label="当前在线终端" tone={!complete||live?.terminals&&live.online<live.terminals?'warning':'success'} value={complete?count(live?.online):'同步中'} unit={complete?'台':undefined} badge={<Chip size="sm" variant="soft" color={!complete?'warning':live?.terminals?live.online===live.terminals?'success':'warning':'default'}>{!complete?'同步中':live?.terminals?`${percent(live.online,live.terminals).toFixed(1)}% 在线`:'暂无终端'}</Chip>} detail={<><span>活动运行规模 {count(live?.terminals)} 台</span><span>{count(live?.reconnecting)} 等待重连</span></>}/>
     </Card>
     <Card className="dashboard-metric-group" role="group" aria-label="协议交互概况">
-     <Metric label="活动运行发送帧" value={count(traffic?.sentFrames)} unit="帧" badge={<Chip size="sm" variant="soft" color={hasActiveRuns?'accent':'default'} className="dashboard-metric-badge dashboard-tone-cyan"><ArrowUpRight size={13}/>{hasActiveRuns?rateText(last?.sent):'暂无运行'}</Chip>} detail={<><span>{dashboardBytes(traffic?.sentBytes)}</span><span>{hasActiveRuns?'自各次启动累计':'最终数据见运行历史'}</span></>}/>
-     <Metric label="活动运行接收帧" value={count(traffic?.receivedFrames)} unit="帧" badge={<Chip size="sm" variant="soft" color={hasActiveRuns?'accent':'default'} className="dashboard-metric-badge dashboard-tone-violet"><ArrowDownLeft size={13}/>{hasActiveRuns?rateText(last?.received):'暂无运行'}</Chip>} detail={<><span>{dashboardBytes(traffic?.receivedBytes)}</span><span>{hasActiveRuns?'自各次启动累计':'最终数据见运行历史'}</span></>}/>
-     <Metric label="请求成功率" value={dashboardSuccess(traffic??{})} badge={<Chip size="sm" variant="soft" color={hasFailures?'danger':hasRequests?'success':'default'}>{hasFailures?'有失败请求':hasRequests?'交互正常':'暂无已完成请求'}</Chip>} detail={<><span>成功 {count(traffic?.successfulOperations)}</span><span>失败 {count(traffic?.failedOperations)}</span></>}/>
+     <Metric label="活动运行发送帧" tone="cyan" value={count(traffic?.sentFrames)} unit="帧" badge={<Chip size="sm" variant="soft" color={hasActiveRuns?'accent':'default'} className="dashboard-metric-badge dashboard-tone-cyan"><ArrowUpRight size={13}/>{hasActiveRuns?rateText(last?.sent):'暂无运行'}</Chip>} detail={<><span>{dashboardBytes(traffic?.sentBytes)}</span><span>{hasActiveRuns?'自各次启动累计':'最终数据见运行历史'}</span></>}/>
+     <Metric label="活动运行接收帧" tone="violet" value={count(traffic?.receivedFrames)} unit="帧" badge={<Chip size="sm" variant="soft" color={hasActiveRuns?'accent':'default'} className="dashboard-metric-badge dashboard-tone-violet"><ArrowDownLeft size={13}/>{hasActiveRuns?rateText(last?.received):'暂无运行'}</Chip>} detail={<><span>{dashboardBytes(traffic?.receivedBytes)}</span><span>{hasActiveRuns?'自各次启动累计':'最终数据见运行历史'}</span></>}/>
+     <Metric label="请求成功率" tone={hasFailures?'danger':hasRequests?'success':undefined} value={dashboardSuccess(traffic??{})} badge={<Chip size="sm" variant="soft" color={hasFailures?'danger':hasRequests?'success':'default'}>{hasFailures?'有失败请求':hasRequests?'交互正常':'暂无已完成请求'}</Chip>} detail={<><span>成功 {count(traffic?.successfulOperations)}</span><span>失败 {count(traffic?.failedOperations)}</span></>}/>
     </Card>
    </div>
    <div className="dashboard-scope-note"><Radio size={12}/><span>{hasActiveRuns?'仅汇总当前活动运行自各次启动以来的收发与请求，运行结束后移出；最终数据保留在对应项目的「运行历史」中。':'当前没有活动运行，收发计数为 0；已结束运行的最终数据请到对应项目的「运行历史」查看。'}成功率 = 成功 /（成功 + 失败），无已完成请求时显示 —。{!complete&&'部分运行正在启动或收尾，实时指标尚未齐全。'}</span></div>

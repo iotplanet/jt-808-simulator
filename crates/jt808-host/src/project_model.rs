@@ -88,8 +88,19 @@ impl Default for RetentionPolicy {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectServerDefaults {
+    pub host: String,
+    pub tcp_port: Option<u16>,
+    pub udp_port: Option<u16>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectConfig {
     pub profile: Profile,
+    /// Transport-specific project defaults; absent in legacy profile-based projects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_defaults: Option<ProjectServerDefaults>,
     /// Relative resource names and original JSON text preserve exact numbers.
     pub resources: BTreeMap<String, String>,
     pub execution: ProjectExecutionPolicy,

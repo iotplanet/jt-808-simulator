@@ -32,6 +32,14 @@ Non-goals: cross-account sharing/permissions, external synchronization, runtime 
 - Library scene compatibility can vary by terminal data → preflight with representative variables for discoverability, then actual per-project preflight when selected; original text remains untouched.
 - Old executables reject additive schema/config fields → pre-upgrade backup remains in existing database workflow; portable exports remove host-specific binding metadata.
 
+## 项目默认服务器双端口与分组编辑
+
+项目配置新增可选 `serverDefaults`，保存主机及可空的 `tcpPort` / `udpPort`。旧项目未声明该字段时沿用原 `profile.server` 语义；新的默认连接不再选择传输协议。分组明确选择 TCP / UDP，未独立覆盖的地址、端口按协议继承，缺少所需端口时预检拒绝。公共资源固定版本的两个端口一并物化到项目，解除引用后继续作为手动默认配置，独立分组目标保留。
+
+共享宿主在保存、运行、恢复和 CLI 导出时解析连接；CLI profile v1 不新增字段，各分组导出完整目标。项目导出保留双端口配置和继承关系，不依赖原账号资源库。新字段保存在修订 JSON，无需新增 SQLite 表结构或重写迁移。
+
+默认服务器和场景使用紧凑 HeroUI 卡片；分组表为主要入口，点击行展开或收起。行内编辑分为基础信息、号段、连接和场景，展示继承来源及最终目标。“收起编辑”仅折叠，顶部保存才提交项目修订。新增组、协议切换和引用解除均按同一规则解析。
+
 ## Migration Plan
 
 Add additive schema v7 inside the existing migration transaction and backup path. Existing configurations deserialize with empty bindings and retain all behavior. Verify upgrade/backup/restore, account isolation, exports and frozen runs in isolated workspaces.

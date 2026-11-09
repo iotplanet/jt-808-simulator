@@ -561,6 +561,7 @@ fn from_profile(profile: Profile, resources: BTreeMap<String, String>) -> Projec
         profile,
         resources,
         resource_bindings: Vec::new(),
+        server_defaults: None,
         execution: ProjectExecutionPolicy {
             duration: RunDurationPolicy::Finite { duration },
             reconnect: ReconnectPolicy::Finite { attempts },

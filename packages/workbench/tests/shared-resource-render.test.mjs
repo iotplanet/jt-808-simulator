@@ -57,12 +57,12 @@ test('shared resource forms and pinned selectors render with HeroUI and preserve
   const connectionProps={...sceneProps,onManageScenarios:()=>mutations++};
   const panels=renderToStaticMarkup(React.createElement(ProjectConnectionSettings,connectionProps));
   const [serverRegion,scenarioRegion]=panels.split('aria-label="公共场景配置"');
-  for(const text of ['服务器连接','公共服务器配置','公共主机','公共端口','公共传输','引用公共服务器','开发环境'])assert.ok(serverRegion.includes(text),text);
+  for(const text of ['默认服务器','公共服务器配置','公共主机','公共 TCP 端口','公共 UDP 端口','引用公共服务器','开发环境'])assert.ok(serverRegion.includes(text),text);
   assert.ok(!serverRegion.includes('账号公共定位'),'server controls contain only the server source');
   assert.ok(scenarioRegion.includes('账号公共定位'));assert.ok(!scenarioRegion.includes('公共主机'),'scenario controls do not mix in server fields');
   assert.ok(!panels.includes('选用前的项目内容'),'configuration diffs stay out of the page until explicitly requested');
   const groupPanels=renderToStaticMarkup(React.createElement(ProjectConnectionSettings,{...connectionProps,groupIndex:1}));
-  for(const text of ['分组 2服务器配置','分组 2 主机','分组 2 端口','分组 2 传输','继承 TCP','3721','继承 · 账号公共定位'])assert.ok(groupPanels.includes(text),text);
+  for(const text of ['分组 2服务器配置','分组 2 主机','分组 2 端口','分组 2 传输','继承项目默认服务器','3721','继承 · 账号公共定位'])assert.ok(groupPanels.includes(text),text);
   const tableEntries=[{id:'dev',kind:'server',name:'开发服务器',description:'TCP 与 UDP 混合联调',revision:3,server:{host:'dev.example.test',tcpPort:4927,udpPort:4721}},{id:'udp',kind:'server',name:'UDP 专用',description:'',revision:1,server:{host:'192.0.2.10',tcpPort:null,udpPort:5721}}];
   const serverTable=renderToStaticMarkup(React.createElement(SharedResourceSelectionTable,{kind:'server',entries:tableEntries,selected:'udp',selectedRevision:1,loading:false,disabled:false,onSelect:()=>mutations++}));
   for(const text of ['选择公共服务器','主机 / IP','TCP','UDP','版本','开发服务器','dev.example.test','4927','4721','192.0.2.10','5721','选择资源 UDP 专用','aria-selected="true"'])assert.ok(serverTable.includes(text),text);

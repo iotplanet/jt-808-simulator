@@ -14,6 +14,7 @@ mod native_host;
 mod packet_journal;
 #[cfg(test)]
 mod process_crash_tests;
+mod project_connections;
 mod project_events;
 mod project_exchange;
 mod project_host;

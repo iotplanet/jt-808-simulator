@@ -45,7 +45,8 @@ export interface SharedResourceUsage {projectId:string;projectName:string;projec
 export interface SharedResourceUsagePage {entries:SharedResourceUsage[];total:number;offset:number;limit:number}
 export interface ResourceChange {target:ResourceTarget;before:Json;after:Json}
 export interface SharedResourceUpdatePreview {resource:SharedResourceDetails;projects:{projectId:string;name:string;expectedRevision:number;activeRun:boolean;changes:ResourceChange[]}[]}
-export interface ProjectConfig { profile: Profile; resources: Record<string, string>; execution: ProjectExecutionPolicy; retention: RetentionPolicy; reference: Json | null;resourceBindings?:ResourceBinding[] }
+export interface ProjectServerDefaults {host:string;tcpPort:number|null;udpPort:number|null}
+export interface ProjectConfig { profile: Profile;serverDefaults?:ProjectServerDefaults|null; resources: Record<string, string>; execution: ProjectExecutionPolicy; retention: RetentionPolicy; reference: Json | null;resourceBindings?:ResourceBinding[] }
 export type RunLifecycle = "accepted" | "running" | "stopping" | "finished";
 export interface RunHealth { state: "healthy" | "degraded"; reasons: string[]; lastSentAt: string | null; lastReceivedAt: string | null; lastPersistedAt: string | null; droppedObservations: number }
 export interface ProjectRunSummary { id: string; projectId: string; revision: number; requestId: string; lifecycle: RunLifecycle; outcome: "passed" | "failed" | "cancelled" | "interrupted" | null; health: RunHealth; createdAt: string; updatedAt: string; deadlineAt: string | null; resumedFromRunId: string | null }

@@ -78,6 +78,6 @@ jt808 load --profile jt808-profile.json --continuous --output report.json
 
 ## 公共资源与固定引用
 
-工作区 SQLite v7 保存账号内公共服务器及场景库。项目配置可以附带可省略的 `resourceBindings`，每项包含 `target`（`commonServer`、`groupServer` + `index`、`scenario` + `path`）、`resourceId`、`revision`、`name` 及可选 `inherited`。缺少此字段的旧项目按空引用处理。具体端点仍在 profile 中，场景原文仍在 resources 中；运行和恢复不查询公共资源最新版本。
+工作区 SQLite v7 保存账号内公共服务器及场景库。项目配置可以附带可省略的 `resourceBindings`，每项包含 `target`（`commonServer`、`groupServer` + `index`、`scenario` + `path`）、`resourceId`、`revision`、`name` 及可选 `inherited`。缺少此字段的旧项目按空引用处理。项目可另带 `serverDefaults: {host, tcpPort, udpPort}`，端口可为 `null`，至少提供一种有效端口；未覆盖的分组地址和端口按分组传输协议继承。缺少该字段的旧项目保持 `profile.server` 的单端口语义。分组显式地址 / 端口优先，缺少所需协议端口时预检拒绝。该字段保存在不可变修订 JSON 中，无需新增 SQLite 结构迁移。场景原文仍在 resources 中；运行和恢复只解析项目快照，不查询公共资源最新版本。CLI profile 导出将默认配置解析为各分组完整端点，沿用 profile v1。
 
 `resourceBindings` 是执行端的来源元数据，普通项目保存会核验它与固定版本内容一致。项目导入/导出会清除此字段并给出提示，保留完整实际端点与场景，避免把本地资源 ID 误关联到其他账号或宿主。CLI profile 不包含此字段，仍使用现有通用格式。详情及操作流程见 [公共资源](shared-resources.md)。

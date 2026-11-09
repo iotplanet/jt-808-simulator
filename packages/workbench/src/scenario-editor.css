@@ -69,7 +69,7 @@
 .scenario-message-source-body>.hint { margin:8px 0; }
 .scenario-message-form.is-split .scenario-message-body { display:grid; grid-template-columns:var(--message-form-width) 4px minmax(0,1fr); height:clamp(360px,62vh,720px); overflow:hidden; }
 .scenario-bindings-form.is-split .scenario-message-body { height:clamp(360px,48vh,600px); }
-.scenario-message-form.is-split .scenario-message-fields { min-height:0; overflow:auto; padding-inline-end:12px; scrollbar-gutter:stable; }
+.scenario-message-form.is-split .scenario-message-fields { min-height:0; overflow:auto; padding:3px 12px 3px 3px; scrollbar-gutter:stable; }
 .scenario-message-form.is-split .scenario-message-source { display:flex; flex-direction:column; min-height:0; padding-inline-start:12px; overflow:hidden; }
 .scenario-message-form.is-split .scenario-message-source-heading { flex:none; }
 .scenario-message-form.is-split .scenario-message-source-body { display:flex; flex-direction:column; flex:1; min-height:0; overflow:hidden; }
@@ -103,15 +103,22 @@
 .scenario-add-property.scenario-binding-add { display:grid; grid-template-columns:minmax(0,1fr) 90px auto; padding-top:12px; border-top:1px solid var(--separator); }
 .scenario-binding-add-title { grid-column:1/-1; display:flex; align-items:center; gap:6px; margin-bottom:2px; font-size:12px; color:var(--muted); }
 .scenario-binding-add>.input { width:100%; }
-.scenario-advanced-panel { min-width:0; margin-top:12px; padding:12px 14px; border:1px solid var(--wb-border); border-radius:var(--radius,8px); background:var(--background); }
+.scenario-advanced-panel { min-width:0; margin-top:12px; padding:10px 14px; border:1px solid var(--wb-border); border-radius:var(--radius,8px); background:var(--background); }
+.scenario-advanced-panel>[data-slot=disclosure-heading] { margin:0; line-height:20px; }
 .scenario-advanced-title { display:inline-flex; align-items:center; gap:8px; font-size:13px; }
 .scenario-advanced-title>svg { color:var(--muted); }
+/* Keep the official focus ring inside the animated disclosure's clip edge. */
+.scenario-advanced-panel>[data-slot=disclosure-content] { margin-inline:-3px; padding-inline:3px; }
 .scenario-advanced-panel [data-slot=disclosure-body] { padding:14px 0 0; }
 .scenario-advanced-fields { width:100%; max-width:520px; }
 .scenario-advanced-fields .input { font-family:var(--font-mono,monospace); }
 .scenario-optional-fields { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
-.scenario-move-target { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding-top:16px; margin-top:24px; border-top:1px solid var(--wb-border); }
-.scenario-move-target .wb-select { flex:1; min-width:160px; }
+.scenario-move-menu { width:min(420px,calc(100vw - 32px)); max-height:min(480px,65vh); overflow:auto; }
+.scenario-move-menu-item { display:grid; grid-template-columns:16px minmax(0,1fr); gap:3px 8px; min-width:0; padding-block:3px; }
+.scenario-move-menu-item>svg { grid-column:1; grid-row:1; align-self:center; }
+.scenario-move-menu-item>strong,.scenario-move-menu-item>small { grid-column:2; white-space:normal; overflow-wrap:anywhere; }
+.scenario-move-menu-item>strong { font-size:13px; font-weight:500; }
+.scenario-move-menu-item>small { color:var(--muted); font-size:11px; }
 .scenario-editor-notice { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; padding:12px; background:var(--surface-secondary); border-radius:var(--radius,8px); margin:8px 0 14px; font-size:13px; }
 .scenario-visual-unavailable { display:grid; justify-items:start; gap:10px; padding:28px; border:1px solid var(--wb-border); border-radius:var(--radius-lg,12px); }
 .scenario-visual-unavailable h3,.scenario-visual-unavailable p { margin:0; }

@@ -46,12 +46,12 @@ test('code editors load on demand, preserve exact drafts and formatting undo, an
 });
 
 test('HEX editing and packet viewers preserve raw bytes and readonly content',async({page})=>{
-  await register(page);const config=structuredClone(initialProject);config.profile.server.port=7626;config.profile.rampUp='0s';config.profile.groups=[{...config.profile.groups[2],count:1}];config.execution.duration={mode:'continuous'};
+  await register(page);const config=structuredClone(initialProject);config.profile.server.port=7626;config.serverDefaults={host:'127.0.0.1',tcpPort:7626,udpPort:7627};config.profile.rampUp='0s';config.profile.groups=[{...config.profile.groups[2],count:1}];config.execution.duration={mode:'continuous'};
   const project=await rpc(page,'projectCreate',{name:'HEX 与只读编辑器',description:'',config});
   await page.getByRole('treeitem',{name:'HEX 与只读编辑器',exact:true}).click();await page.keyboard.press('Alt+6');
-  await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();const hex=page.getByRole('textbox',{name:'原始 Hex',exact:true});const raw='7E 00 7d 02\nzz 7E';await hex.fill(raw);await expect(hex).toHaveText(raw);
+  await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();const hex=page.getByRole('textbox',{name:'原始 Hex',exact:true});const raw='7E 00 7d 02\nzz 7E';await hex.fill(raw);await expect(hex).toHaveText(raw,{useInnerText:true});
   await expect(page.getByRole('button',{name:'原始 Hex：格式化 JSON',exact:true})).toHaveCount(0);
-  await page.keyboard.press('Alt+2');await page.keyboard.press('Alt+6');await expect(hex).toHaveText(raw);
+  await page.keyboard.press('Alt+2');await page.keyboard.press('Alt+6');await expect(hex).toHaveText(raw,{useInnerText:true});
   const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'editor-start',projects:[{projectId:project.summary.id,revision:1}]});const runId=started.members[0].runId;
   try{
     await page.keyboard.press('Alt+4');const wire=page.getByRole('textbox',{name:'报文原始 Hex',exact:true});await expect(wire).toBeVisible();await expect(wire).toHaveAttribute('aria-readonly','true');
