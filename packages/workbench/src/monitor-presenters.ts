@@ -58,12 +58,6 @@ export function frozenGroups(config:ProjectConfig){
   server:groupServer(config,index),scenario:group.scenario??config.profile.scenario??'未配置',
  }));
 }
-export function sessionPresentation(response:unknown){
- const envelope=record(response);const original=envelope.original;
- const body=record(original);const data=record(body.data);
- const rows=Array.isArray(original)?original:Array.isArray(body.records)?body.records:Array.isArray(data.records)?data.records:null;
- return {recognized:rows!==null,rows:(rows??[]).map(record),total:count(body.total)??count(data.total),queriedAt:envelope.queriedAt};
-}
 export type ManualTemplate='heartbeat'|'position'|'batchLocation';
 export interface PositionDraft {latitude:string;longitude:string;speed:string;altitude:string;direction:string}
 export const initialPosition:PositionDraft={latitude:'31.2304',longitude:'121.4737',speed:'12.3',altitude:'10',direction:'90'};

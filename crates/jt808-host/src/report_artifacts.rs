@@ -8,11 +8,96 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
-    io::Read,
+    io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 
 const MAX_REPORT_BYTES: u64 = 128 * 1024 * 1024;
+
+struct LimitedBuffer {
+    bytes: Vec<u8>,
+    limit: usize,
+    exceeded: bool,
+}
+impl Write for LimitedBuffer {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
+            self.exceeded = true;
+            return Err(io::Error::other("report exceeds byte budget"));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+fn bounded_json(report: &RunReport, limit: usize) -> Result<Option<Vec<u8>>> {
+    let mut output = LimitedBuffer {
+        bytes: Vec::new(),
+        limit,
+        exceeded: false,
+    };
+    match serde_json::to_writer(&mut output, report) {
+        Ok(()) => Ok(Some(output.bytes)),
+        Err(_) if output.exceeded => Ok(None),
+        Err(error) => Err(io_error(error)),
+    }
+}
+
+/// Deterministic size failures must not repeatedly allocate an oversized final report.
+/// Preserve cumulative comparison results, explicitly omit evidence and publish a valid report.
+pub(crate) fn encode_for_storage(mut report: RunReport, limit: usize) -> Result<(Vec<u8>, bool)> {
+    if let Some(bytes) = bounded_json(&report, limit)? {
+        return Ok((bytes, false));
+    }
+    let removed = report
+        .integrations
+        .get_mut("comparison")
+        .and_then(Value::as_object_mut)
+        .map(|comparison| {
+            let removed = comparison
+                .get_mut("records")
+                .and_then(Value::as_array_mut)
+                .map(|records| {
+                    let count = records.len();
+                    records.clear();
+                    count
+                })
+                .unwrap_or(0);
+            let dropped = comparison
+                .get("droppedRecords")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            comparison.insert(
+                "droppedRecords".into(),
+                (dropped.saturating_add(removed as u64)).into(),
+            );
+            comparison.insert("retainedBytes".into(), 0.into());
+            removed
+        })
+        .unwrap_or(0);
+    if removed > 0 {
+        report.history_gap = true;
+        report.integrations.insert("reportRetention".into(), serde_json::json!({
+            "reason":"reportByteBudget", "omittedComparisonRecords":removed,
+            "byteCapacity":limit,
+            "message":"Reference comparison evidence was omitted to fit the report budget; cumulative results are unchanged."
+        }));
+        if let Some(bytes) = bounded_json(&report, limit)? {
+            return Ok((bytes, true));
+        }
+    }
+    Err(io_error(
+        "report exceeded the host artifact size limit after reference evidence compaction",
+    ))
+}
+
+pub(crate) async fn encode(report: RunReport) -> Result<(Vec<u8>, bool)> {
+    tokio::task::spawn_blocking(move || encode_for_storage(report, MAX_REPORT_BYTES as usize))
+        .await
+        .map_err(io_error)?
+}
 pub(crate) struct PublishedReport {
     pub relative: String,
     pub checksum: String,
@@ -211,4 +296,65 @@ pub(crate) async fn reconcile(db: &WorkspaceDatabase) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn report() -> RunReport {
+        serde_json::from_value(json!({
+            "formatVersion":1,"runId":"report-budget-test",
+            "startedAt":"2026-01-01T00:00:00Z","endedAt":"2026-01-01T00:01:00Z",
+            "outcome":"cancelled",
+            "effectiveConfig":serde_json::from_str::<Value>(include_str!("../../../examples/mixed-profile.json")).unwrap(),
+            "groupPlan":[],"environment":{},"metrics":{"sentMessages":123},
+            "terminals":[],"failures":[],"droppedEvents":0,"droppedFailureSamples":0,
+            "lastSavedAt":null,"historyGap":false,
+            "integrations":{"comparison":{"counts":{"completed":100,"different":7},"requiredFailures":7,
+                "finished":true,"records":[{"trace":"x".repeat(128*1024)}],"droppedRecords":4,"retainedBytes":131072}}
+        })).unwrap()
+    }
+
+    #[test]
+    fn report_budget_omits_reference_evidence_once_and_preserves_outcome_and_counts() {
+        let original = report();
+        let expected_metrics = original.metrics.clone();
+        let expected_config = original.effective_config.clone();
+        let (bytes, omitted) = encode_for_storage(original, 16 * 1024).unwrap();
+        assert!(omitted);
+        assert!(bytes.len() <= 16 * 1024);
+        let restored: RunReport = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(restored.outcome, jt808_scenario::RunOutcome::Cancelled);
+        assert_eq!(restored.metrics, expected_metrics);
+        assert_eq!(restored.effective_config, expected_config);
+        assert!(restored.history_gap);
+        assert_eq!(
+            restored.integrations["comparison"]["counts"]["completed"],
+            100
+        );
+        assert_eq!(restored.integrations["comparison"]["requiredFailures"], 7);
+        assert_eq!(restored.integrations["comparison"]["records"], json!([]));
+        assert_eq!(restored.integrations["comparison"]["droppedRecords"], 5);
+        assert_eq!(
+            restored.integrations["reportRetention"]["omittedComparisonRecords"],
+            1
+        );
+        let (again, omitted_again) = encode_for_storage(restored, 16 * 1024).unwrap();
+        assert!(!omitted_again);
+        assert_eq!(bytes, again);
+    }
+
+    #[test]
+    fn bounded_writer_stops_before_growing_past_limit_and_small_reports_are_unchanged() {
+        let original = report();
+        assert!(bounded_json(&original, 16 * 1024).unwrap().is_none());
+        let mut small = original;
+        small.integrations.clear();
+        let expected = serde_json::to_vec(&small).unwrap();
+        let (bytes, omitted) = encode_for_storage(small, 16 * 1024).unwrap();
+        assert!(!omitted);
+        assert_eq!(bytes, expected);
+    }
 }

@@ -24,12 +24,7 @@ fn directory() -> PathBuf {
     p
 }
 fn host(path: &Path, limits: HostLimits) -> HostRegistry {
-    HostRegistry::open(
-        path,
-        ReferenceRuntime::new(Default::default(), None, "test-native").unwrap(),
-        limits,
-    )
-    .unwrap()
+    HostRegistry::open(path, "test-native".into(), limits).unwrap()
 }
 fn request(id: &str, port: u16) -> StartRequest {
     serde_json::from_value(json!({"requestId":id,"kind":"batch","profile":{"formatVersion":1,"server":{"transport":"tcp","host":"127.0.0.1","port":port},"duration":"900ms","scenario":"builtin:register-location","limits":{"reconnectAttempts":0,"responseTimeout":"200ms","shutdownGrace":"100ms"},"groups":[{"version":"2013","range":{"start":"0001","end":"9999"},"count":1}]}})).unwrap()

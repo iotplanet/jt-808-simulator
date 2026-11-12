@@ -124,7 +124,6 @@ impl WebApplication {
             .route("/api/v1/capabilities", get(capabilities))
             .route("/api/v1/codec/encode", post(codec_encode))
             .route("/api/v1/codec/decode", post(codec_decode))
-            .route("/api/v1/codec/compare", post(codec_compare))
             .route("/api/v1/snapshot", get(snapshot))
             .route("/api/v1/projects", get(projects).post(project_create))
             .route(
@@ -369,13 +368,6 @@ async fn codec_decode(
     Json(input): Json<Value>,
 ) -> WebResult<Json<Value>> {
     call(app, user, "codecDecode", input).await
-}
-async fn codec_compare(
-    State(app): State<WebApplication>,
-    Extension(user): Extension<AuthenticatedUser>,
-    Json(input): Json<Value>,
-) -> WebResult<Json<Value>> {
-    call(app, user, "compare", input).await
 }
 async fn snapshot(
     State(app): State<WebApplication>,

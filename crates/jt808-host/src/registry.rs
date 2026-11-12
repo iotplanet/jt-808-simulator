@@ -1,4 +1,4 @@
-use crate::{HostCall, HostedBatchExecution, ReferenceRuntime, stateless_call, storage::*};
+use crate::{HostCall, HostedBatchExecution, stateless_call, storage::*};
 use jt808_client::{
     ClientMetrics, OperationObserver, StructuredOperation, TerminalControl, TerminalEvent,
 };
@@ -171,13 +171,6 @@ struct Task {
     observation: Option<Arc<TaskObservation>>,
     stop_requested: bool,
     reservations: Vec<(String, String)>,
-    #[cfg(feature = "xtream")]
-    references: BTreeMap<String, TaskReferenceObservation>,
-}
-#[cfg(feature = "xtream")]
-struct TaskReferenceObservation {
-    handle: crate::ObservationHandle,
-    sequence: u64,
 }
 struct State {
     generation: String,
@@ -321,7 +314,7 @@ struct Inner {
     persistence: AsyncMutex<()>,
     storage: Storage,
     limits: HostLimits,
-    reference: Mutex<ReferenceRuntime>,
+    execution_location: String,
     updates: watch::Sender<String>,
     events: mpsc::Sender<TimelineEntry>,
     queue_drops: Arc<AtomicU64>,
@@ -671,7 +664,7 @@ impl HostRegistry {
     }
     pub fn open(
         root: impl AsRef<Path>,
-        reference: ReferenceRuntime,
+        execution_location: String,
         limits: HostLimits,
     ) -> Result<Self> {
         if limits.active_tasks == 0
@@ -717,8 +710,6 @@ impl HostRegistry {
                     observation: None,
                     stop_requested: false,
                     reservations: Vec::new(),
-                    #[cfg(feature = "xtream")]
-                    references: BTreeMap::new(),
                 },
             );
         }
@@ -741,7 +732,7 @@ impl HostRegistry {
             storage,
             persistence: AsyncMutex::new(()),
             limits,
-            reference: Mutex::new(reference),
+            execution_location,
             updates,
             events,
             queue_drops: Arc::new(AtomicU64::new(0)),
@@ -1067,7 +1058,7 @@ impl HostRegistry {
             last_saved_at: now,
         };
         // Durable acceptance and reservation occur under one lock, before spawning
-        // DNS resolution, connecting sockets, or sampling reference requests.
+        // DNS resolution, connecting sockets, or sending protocol traffic.
         self.0.storage.save_task(&id, &saved)?;
         state.requests.insert(request.request_id, id.clone());
         let observation = Arc::new(TaskObservation {
@@ -1078,10 +1069,9 @@ impl HostRegistry {
             drops: self.0.queue_drops.clone(),
             journal: None,
         });
-        let reference = self.0.reference.lock().expect("reference runtime").clone();
         let result = HostedBatchExecution::start_configured(
             prepared,
-            &reference,
+            &self.0.execution_location,
             BatchOptions {
                 operation_observer: Some(observation.clone()),
                 scenario_observer: Some(observation.clone()),
@@ -1100,8 +1090,6 @@ impl HostRegistry {
             observation: Some(observation),
             stop_requested: false,
             reservations,
-            #[cfg(feature = "xtream")]
-            references: BTreeMap::new(),
         };
         match result {
             Ok(run) => {
@@ -1138,14 +1126,6 @@ impl HostRegistry {
             && let Some(run) = &task.run
         {
             task.saved.summary.snapshot = observation.snapshot(run.control().snapshot(), true);
-        }
-        #[cfg(feature = "xtream")]
-        {
-            for reference in task.references.values() {
-                reference.handle.stop();
-            }
-            update_references(task, &self.0.events, &self.0.queue_drops);
-            task.references.clear();
         }
         match result {
             Ok(report) => {
@@ -1206,8 +1186,6 @@ impl HostRegistry {
         for task in state.tasks.values_mut() {
             if let (Some(run), Some(observation)) = (&task.run, &task.observation) {
                 task.saved.summary.snapshot = observation.snapshot(run.control().snapshot(), false);
-                #[cfg(feature = "xtream")]
-                update_references(task, &self.0.events, &self.0.queue_drops);
                 task.saved.summary.updated_at = timestamp();
                 changed = true;
                 if persist {
@@ -1345,89 +1323,6 @@ impl HostRegistry {
                 SimulatorError::new(ErrorCategory::Conflict, "final report is not yet available")
             })
     }
-    #[cfg(feature = "xtream")]
-    fn reference_target(task: &Task, terminal_id: &str) -> Result<crate::ObservationTarget> {
-        let observation = task
-            .observation
-            .as_ref()
-            .ok_or_else(|| invalid("task is not active", "taskId"))?;
-        let terminals = observation.terminals.lock().expect("terminal observations");
-        let terminal = terminals
-            .controls
-            .values()
-            .map(TerminalControl::snapshot)
-            .find(|terminal| terminal.id == terminal_id)
-            .ok_or_else(|| invalid("unknown terminal", "terminalId"))?;
-        Ok(crate::ObservationTarget {
-            terminal_id: terminal.id,
-            phone: terminal.phone_number,
-            version: terminal.version,
-        })
-    }
-    #[cfg(feature = "xtream")]
-    async fn reference_observe(&self, input: Value) -> Result<Value> {
-        let id = task_id(&input)?;
-        let terminal = string_field(&input, "terminalId")?;
-        let enabled = input
-            .get("enabled")
-            .and_then(Value::as_bool)
-            .ok_or_else(|| invalid("required boolean", "enabled"))?;
-        let mut state = self.0.state.lock().await;
-        let runtime = self.0.reference.lock().expect("reference runtime").clone();
-        let count: usize = state.tasks.values().map(|task| task.references.len()).sum();
-        let task = state
-            .tasks
-            .get_mut(&id)
-            .ok_or_else(|| invalid("unknown task", "taskId"))?;
-        if !enabled {
-            if let Some(reference) = task.references.remove(terminal) {
-                reference.handle.stop();
-            }
-        } else if !task.references.contains_key(terminal) {
-            if count >= runtime.observation_limit() {
-                return Err(SimulatorError::new(
-                    ErrorCategory::Capacity,
-                    "reference observation connection capacity reached",
-                ));
-            }
-            let target = Self::reference_target(task, terminal)?;
-            let handle = runtime.observe(
-                target,
-                crate::ObservationOptions {
-                    retention: 64,
-                    max_event_bytes: 32 * 1024,
-                    ..Default::default()
-                },
-            )?;
-            task.references.insert(
-                terminal.into(),
-                TaskReferenceObservation {
-                    handle,
-                    sequence: 0,
-                },
-            );
-        }
-        update_references(task, &self.0.events, &self.0.queue_drops);
-        let output = task.saved.summary.snapshot["referenceObservations"].clone();
-        self.publish(&mut state);
-        Ok(output)
-    }
-    #[cfg(feature = "xtream")]
-    async fn reference_sessions(&self, input: Value) -> Result<Value> {
-        let target = {
-            let state = self.0.state.lock().await;
-            let task = state
-                .tasks
-                .get(&task_id(&input)?)
-                .ok_or_else(|| invalid("unknown task", "taskId"))?;
-            Self::reference_target(task, string_field(&input, "terminalId")?)?
-        };
-        let runtime = self.0.reference.lock().expect("reference runtime").clone();
-        let value = runtime.sessions(&target, 1, 20).await?;
-        Ok(
-            json!({"source":"xtreamSessions","executionLocation":runtime.availability().execution_location,"target":target,"result":value}),
-        )
-    }
     pub async fn shutdown(&self) -> Result<()> {
         let runs = {
             let mut state = self.0.state.lock().await;
@@ -1555,23 +1450,6 @@ impl HostRegistry {
                 "task" => serialize(self.task(&task_id(&input)?).await?),
                 "stop" => serialize(self.stop(&task_id(&input)?).await?),
                 "report" => self.report(&task_id(&input)?).await,
-                "referenceObserve" | "referenceSessions" => {
-                    #[cfg(feature = "xtream")]
-                    {
-                        if operation == "referenceObserve" {
-                            self.reference_observe(input).await
-                        } else {
-                            self.reference_sessions(input).await
-                        }
-                    }
-                    #[cfg(not(feature = "xtream"))]
-                    {
-                        Err(SimulatorError::new(
-                            ErrorCategory::UnsupportedMessage,
-                            "xtream integration is not included in this build",
-                        ))
-                    }
-                }
                 "advance" => {
                     #[derive(Deserialize)]
                     #[serde(rename_all = "camelCase")]
@@ -1615,70 +1493,12 @@ impl HostRegistry {
                     format!("unknown host operation: {operation}"),
                 )),
             },
-            HostCall::ReferenceConfigure { settings } => {
-                let location = self
-                    .0
-                    .reference
-                    .lock()
-                    .expect("reference runtime")
-                    .availability()
-                    .execution_location;
-                let bearer = std::env::var("JT808_XTREAM_BEARER").ok();
-                let runtime = ReferenceRuntime::new(settings, bearer.as_deref(), location)?;
-                let result = serialize(runtime.availability());
-                *self.0.reference.lock().expect("reference runtime") = runtime;
-                result
-            }
-            request => {
-                let reference = self.0.reference.lock().expect("reference runtime").clone();
-                stateless_call(request, &reference).await
-            }
+            request => stateless_call(request, &self.0.execution_location).await,
         }
     }
 }
 fn parse<T: serde::de::DeserializeOwned>(input: Value) -> Result<T> {
     serde_json::from_value(input).map_err(|e| invalid(e.to_string(), "input"))
-}
-#[cfg(feature = "xtream")]
-fn update_references(task: &mut Task, events: &mpsc::Sender<TimelineEntry>, drops: &AtomicU64) {
-    let mut summaries = BTreeMap::new();
-    for (terminal, reference) in &mut task.references {
-        let snapshot = reference.handle.snapshot();
-        if let Some(first) = snapshot.events.front()
-            && first.sequence > reference.sequence.saturating_add(1)
-        {
-            drops.fetch_add(first.sequence - reference.sequence - 1, Ordering::Relaxed);
-        }
-        for event in snapshot
-            .events
-            .iter()
-            .filter(|event| event.sequence > reference.sequence)
-        {
-            let entry = TimelineEntry {
-                id: identity(),
-                task_id: task.saved.summary.id.clone(),
-                source: event.source.clone(),
-                terminal_id: Some(terminal.clone()),
-                message_id: None,
-                direction: "state".into(),
-                status: format!("reference:{}", event.event_code),
-                timestamp: event.received_at.clone(),
-                request_id: None,
-                detail: json!(event),
-            };
-            if events.try_send(entry).is_err() {
-                drops.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-        reference.sequence = snapshot.received;
-        let mut summary = serde_json::to_value(snapshot).expect("reference snapshot JSON");
-        summary
-            .as_object_mut()
-            .expect("reference object")
-            .remove("events");
-        summaries.insert(terminal.clone(), summary);
-    }
-    task.saved.summary.snapshot["referenceObservations"] = json!(summaries);
 }
 fn serialize(value: impl Serialize) -> Result<Value> {
     serde_json::to_value(value).map_err(io_error)

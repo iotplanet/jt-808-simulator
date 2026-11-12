@@ -2,8 +2,8 @@
 //! HTTP/IPC request cancellation only detaches the caller's reply.
 use crate::{
     AuthenticatedUser, HealthState, HostLimits, HostedBatchExecution, ProjectConfig,
-    ProjectFailurePolicy, ProjectRunSummary, ProjectService, ReconnectPolicy, ReferenceRuntime,
-    RunDurationPolicy, RunGroupMember, RunGroupSummary, RunHealth, TimelineEntry,
+    ProjectFailurePolicy, ProjectRunSummary, ProjectService, ReconnectPolicy, RunDurationPolicy,
+    RunGroupMember, RunGroupSummary, RunHealth, TimelineEntry,
     project_observation::Recent,
     projects::{details, not_found, run_summary, summary},
     registry::TaskObservation,
@@ -77,6 +77,7 @@ pub struct ProjectRunService {
     limits: HostLimits,
     execution_location: String,
     maintenance_health: crate::retention::MaintenanceHealth,
+    interaction_slots: Arc<tokio::sync::Semaphore>,
     #[cfg(test)]
     report_gate: Arc<Mutex<Option<Arc<TestGate>>>>,
     #[cfg(test)]
@@ -101,10 +102,6 @@ struct ActiveRun {
     failure_policy: ProjectFailurePolicy,
     policy_stopped: Arc<AtomicBool>,
     persistence_error: Arc<Mutex<Option<String>>>,
-    #[cfg(feature = "xtream")]
-    reference: ReferenceRuntime,
-    #[cfg(feature = "xtream")]
-    reference_observations: Arc<Mutex<BTreeMap<String, crate::ObservationHandle>>>,
 }
 #[cfg(test)]
 struct TestGate {
@@ -163,7 +160,6 @@ struct PreparedProject {
     reservations: BTreeSet<(String, String)>,
     run_id: String,
     deadline: Option<String>,
-    reference: ReferenceRuntime,
 }
 
 impl ProjectRunService {
@@ -197,6 +193,7 @@ impl ProjectRunService {
             limits: limits.clone(),
             execution_location,
             maintenance_health: Default::default(),
+            interaction_slots: Arc::new(tokio::sync::Semaphore::new(16)),
             #[cfg(test)]
             report_gate: Default::default(),
             #[cfg(test)]
@@ -673,6 +670,94 @@ impl ProjectRunService {
             Ok(json!({"requestId":format!("raw-{}",identity())}))
         }
     }
+    /// Wait only in the caller task. Protocol execution and observation never wait
+    /// for the UI. The client correlates replies by request, generation and serial.
+    pub async fn interact(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        terminal_id: String,
+        body: Option<jt808_protocol::MessageBody>,
+        raw: Option<jt808_protocol::HexBytes>,
+    ) -> Result<Value> {
+        let summary = self.get(user, run_id.clone()).await?;
+        if matches!(
+            summary.lifecycle,
+            crate::RunLifecycle::Stopping | crate::RunLifecycle::Finished
+        ) {
+            return Err(invalid("run is not accepting manual interactions", "runId"));
+        }
+        if body.is_some() == raw.is_some() {
+            return Err(invalid("provide exactly one of body or rawHex", "body"));
+        }
+        let _slot = self.interaction_slots.try_acquire().map_err(|_| {
+            SimulatorError::new(
+                ErrorCategory::Capacity,
+                "manual interaction capacity reached",
+            )
+        })?;
+        let run = self
+            .active
+            .lock()
+            .expect("active runs")
+            .get(&run_id)
+            .cloned()
+            .ok_or_else(not_found)?;
+        let control = run.observation.terminal_control(&terminal_id)?;
+        let terminal = control.snapshot();
+        let mut result = json!({"runId":run_id,"terminalId":terminal_id,
+            "phoneNumber":terminal.phone_number,"version":terminal.version});
+        if let Some(body) = body {
+            let message_id = body.message_id();
+            let request = control.send(body).await?;
+            result["sentAt"] = json!(timestamp());
+            result["requestId"] = json!(request.id);
+            result["messageId"] = json!(message_id);
+            result["serialNumber"] = json!(request.serial_number);
+            result["generation"] = json!(request.generation);
+            result["receipt"] = json!({"bytesWritten":request.receipt.bytes_written,"buffersWritten":request.receipt.buffers_written});
+            if request.expects_response() {
+                match request.wait_received().await {
+                    Ok(response) => {
+                        let error = response.business_error();
+                        result["state"] = json!(if error.is_some() { "failed" } else { "success" });
+                        result["error"] = json!(error);
+                        // Same payload bounds as packet inspection; large replies retain metadata.
+                        let omitted = response.message.body_length > 32 * 1024
+                            || response.message.frames.len() > 64;
+                        result["response"] = json!({"header":response.message.header,
+                            "originalMessageId":response.original_message_id,
+                            "originalSerialNumber":response.original_serial_number,
+                            "elapsedMicros":response.elapsed_micros,"payloadOmitted":omitted,
+                            "body":if omitted {Value::Null} else {json!(response.body)},
+                            "frames":if omitted {Value::Null} else {json!(response.message.frames.iter().map(|f| &f.wire).collect::<Vec<_>>())}});
+                    }
+                    Err(error) => {
+                        result["state"] = json!(match error.category {
+                            ErrorCategory::Timeout => "timeout",
+                            ErrorCategory::Cancelled | ErrorCategory::Interrupted => "cancelled",
+                            _ => "failed",
+                        });
+                        result["error"] = json!(error);
+                    }
+                }
+            } else {
+                result["state"] = json!("sent");
+                result["responseExpected"] = json!(false);
+            }
+        } else {
+            let bytes = raw.expect("raw selected");
+            result["raw"] = json!(true);
+            result["wireBytes"] = json!(bytes.as_bytes().len());
+            let receipt = control.send_raw(bytes).await?;
+            result["receipt"] = json!({"bytesWritten":receipt.bytes_written,"buffersWritten":receipt.buffers_written});
+            result["sentAt"] = json!(timestamp());
+            result["state"] = json!("sent");
+            result["responseExpected"] = json!(false);
+        }
+        result["finishedAt"] = json!(timestamp());
+        Ok(result)
+    }
     pub async fn advance(
         &self,
         user: &AuthenticatedUser,
@@ -733,114 +818,6 @@ impl ProjectRunService {
         Ok(
             json!({"progress":progress,"steps":page,"total":steps.map_or(0,Vec::len),"offset":offset,"dropped":scene.get("droppedSteps").unwrap_or(&Value::Null),"historyGap":true}),
         )
-    }
-    pub async fn reference_sessions(
-        &self,
-        user: &AuthenticatedUser,
-        run_id: String,
-        terminal_id: String,
-        page: u32,
-        limit: u32,
-    ) -> Result<Value> {
-        self.get(user, run_id.clone()).await?;
-        page_limit(limit)?;
-        #[cfg(feature = "xtream")]
-        {
-            let run = self
-                .active
-                .lock()
-                .expect("active runs")
-                .get(&run_id)
-                .cloned()
-                .ok_or_else(not_found)?;
-            let terminal = run.observation.terminal_control(&terminal_id)?.snapshot();
-            run.reference
-                .sessions(
-                    &crate::ObservationTarget {
-                        terminal_id: terminal.id,
-                        phone: terminal.phone_number,
-                        version: terminal.version,
-                    },
-                    page,
-                    limit,
-                )
-                .await
-        }
-        #[cfg(not(feature = "xtream"))]
-        {
-            let _ = (terminal_id, page);
-            Err(SimulatorError::new(
-                ErrorCategory::UnsupportedMessage,
-                "xtream integration is not included in this build",
-            ))
-        }
-    }
-    pub async fn reference_observe(
-        &self,
-        user: &AuthenticatedUser,
-        run_id: String,
-        terminal_id: String,
-        enabled: bool,
-    ) -> Result<Value> {
-        self.get(user, run_id.clone()).await?;
-        #[cfg(feature = "xtream")]
-        {
-            // A single short lock covers count and insertion across all users.
-            let active = self.active.lock().expect("active runs");
-            let total = active
-                .values()
-                .map(|r| {
-                    r.reference_observations
-                        .lock()
-                        .expect("reference observations")
-                        .len()
-                })
-                .sum::<usize>();
-            let run = active.get(&run_id).ok_or_else(not_found)?;
-            let mut observations = run
-                .reference_observations
-                .lock()
-                .expect("reference observations");
-            if enabled && !observations.contains_key(&terminal_id) {
-                if total >= 32 || observations.len() >= run.reference.observation_limit() {
-                    return Err(SimulatorError::new(
-                        ErrorCategory::Capacity,
-                        "reference observation capacity exceeded",
-                    ));
-                }
-                let terminal = run.observation.terminal_control(&terminal_id)?.snapshot();
-                let target = crate::ObservationTarget {
-                    terminal_id: terminal.id,
-                    phone: terminal.phone_number,
-                    version: terminal.version,
-                };
-                let handle = run.reference.observe(
-                    target,
-                    crate::ObservationOptions {
-                        retention: 64,
-                        max_event_bytes: 32 * 1024,
-                        ..Default::default()
-                    },
-                )?;
-                observations.insert(terminal_id, handle);
-            } else if !enabled && let Some(observation) = observations.remove(&terminal_id) {
-                observation.stop();
-            }
-            Ok(json!(
-                observations
-                    .iter()
-                    .map(|(id, h)| (id.clone(), h.snapshot()))
-                    .collect::<BTreeMap<_, _>>()
-            ))
-        }
-        #[cfg(not(feature = "xtream"))]
-        {
-            let _ = (terminal_id, enabled);
-            Err(SimulatorError::new(
-                ErrorCategory::UnsupportedMessage,
-                "xtream integration is not included in this build",
-            ))
-        }
     }
     /// Call before closing the database. Logout and view teardown never call it.
     pub async fn shutdown(&self) -> Result<()> {
@@ -996,11 +973,6 @@ impl Coordinator {
                         .to_rfc3339(),
                 ),
             };
-            let reference = ReferenceRuntime::new(
-                config.reference.clone().unwrap_or_default(),
-                None,
-                &self.service.execution_location,
-            )?;
             prepared_projects.push(PreparedProject {
                 selected: selected.clone(),
                 config,
@@ -1008,7 +980,6 @@ impl Coordinator {
                 reservations,
                 run_id: run_identity()?,
                 deadline,
-                reference,
             });
         }
         self.check_capacity(&prepared_projects)?;
@@ -1136,7 +1107,7 @@ impl Coordinator {
         let result = journal.as_ref().map_err(Clone::clone).and_then(|_| {
             HostedBatchExecution::start_configured(
                 project.prepared,
-                &project.reference,
+                &self.service.execution_location,
                 BatchOptions {
                     operation_observer: Some(observation.clone()),
                     scenario_observer: Some(observation.clone()),
@@ -1176,10 +1147,6 @@ impl Coordinator {
                         failure_policy: project.config.execution.failure,
                         policy_stopped: Arc::new(AtomicBool::new(false)),
                         persistence_error: Default::default(),
-                        #[cfg(feature = "xtream")]
-                        reference: project.reference,
-                        #[cfg(feature = "xtream")]
-                        reference_observations: Default::default(),
                     },
                 );
                 let sender = self.service.commands.clone();
@@ -1486,15 +1453,6 @@ async fn persist_final_report(
         return Ok(());
     }
     let mut health = run.health(&snapshot, &service.projects.database.health());
-    #[cfg(feature = "xtream")]
-    for handle in run
-        .reference_observations
-        .lock()
-        .expect("reference observations")
-        .values()
-    {
-        handle.stop();
-    }
     let mut report = match result {
         Ok(value) => value.as_ref().clone(),
         Err(error) => {
@@ -1552,7 +1510,16 @@ async fn persist_final_report(
             health.reasons.push("run failed".into());
         }
     }
-    let content = serde_json::to_vec(&report).map_err(io_error)?;
+    let started_at = report.started_at.clone();
+    let ended_at = report.ended_at.clone();
+    let report_outcome = report.outcome;
+    let (content, evidence_omitted) = crate::report_artifacts::encode(report).await?;
+    if evidence_omitted {
+        health.state = HealthState::Degraded;
+        health
+            .reasons
+            .push("reference evidence omitted at report byte budget".into());
+    }
     #[cfg(test)]
     let gate = service.report_gate.lock().expect("test gate").take();
     #[cfg(test)]
@@ -1575,17 +1542,17 @@ async fn persist_final_report(
     let project = run.project.clone();
     let snapshot = run.snapshot();
     let now = timestamp();
-    let outcome = serde_json::to_value(report.outcome)
+    let outcome = serde_json::to_value(report_outcome)
         .expect("outcome")
         .as_str()
         .expect("outcome string")
         .to_owned();
     service.projects.database.transaction(move |tx| {
-            tx.execute("INSERT INTO artifact_indices(id,user_id,project_id,run_id,kind,relative_path,started_at,ended_at,size_bytes,checksum) VALUES (?1,?2,?3,?4,'report',?5,?6,?7,?8,?9)",params![format!("report-{id}"),owner,project,id,published.relative,report.started_at,report.ended_at,published.size,published.checksum]).map_err(io_error)?;
+            tx.execute("INSERT INTO artifact_indices(id,user_id,project_id,run_id,kind,relative_path,started_at,ended_at,size_bytes,checksum) VALUES (?1,?2,?3,?4,'report',?5,?6,?7,?8,?9)",params![format!("report-{id}"),owner,project,id,published.relative,started_at,ended_at,published.size,published.checksum]).map_err(io_error)?;
             #[cfg(test)]
             if fault==3 {return Err(io_error("injected report index transaction interruption"));}
             tx.execute("UPDATE runs SET lifecycle='finished',outcome=?1,endpoints_released=1,health_json=?2,checkpoint_json=?3,updated_at=?4 WHERE user_id=?5 AND id=?6",params![outcome,json!(health).to_string(),snapshot.to_string(),now,owner,id]).map_err(io_error)?;
-            if !host_shutdown || report.outcome!=RunOutcome::Interrupted {
+            if !host_shutdown || report_outcome!=RunOutcome::Interrupted {
                 tx.execute("UPDATE project_intents SET desired_state='stopped' WHERE user_id=?1 AND project_id=?2 AND accepted_run_id=?3",params![owner,project,id]).map_err(io_error)?;
             }
             Ok(())
@@ -1615,27 +1582,6 @@ impl ActiveRun {
                 .status(self.drops.load(Ordering::Relaxed))
         );
         snapshot["packetPersistence"] = json!(self.journal.health());
-        #[cfg(feature = "xtream")]
-        {
-            let mut snapshot = snapshot;
-            let observations = self
-                .reference_observations
-                .lock()
-                .expect("reference observations")
-                .iter()
-                .map(|(id, handle)| {
-                    let mut value = json!(handle.snapshot());
-                    value
-                        .as_object_mut()
-                        .expect("observation snapshot")
-                        .remove("events");
-                    (id.clone(), value)
-                })
-                .collect::<BTreeMap<_, _>>();
-            snapshot["referenceObservations"] = json!(observations);
-            snapshot
-        }
-        #[cfg(not(feature = "xtream"))]
         snapshot
     }
     fn has_failure(snapshot: &Value) -> bool {

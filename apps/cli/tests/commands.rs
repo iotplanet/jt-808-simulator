@@ -65,68 +65,13 @@ fn heartbeat() -> Value {
 }
 
 #[test]
-fn capabilities_and_disabled_reference_config_do_not_require_a_service() {
-    let files = Files::new();
-    let config = files.write(
-        "reference.json",
-        &json!({"formatVersion":1,"enabled":false,"baseUrl":"http://127.0.0.1:9"}),
-    );
-    let report = result(
-        &cli(&[
-            "--reference-config",
-            config.to_str().unwrap(),
-            "capabilities",
-        ]),
-        0,
-    );
-    assert_eq!(report["reference"]["compiled"], cfg!(feature = "xtream"));
-    assert_eq!(report["reference"]["enabled"], false);
+fn capabilities_are_generic_and_offline() {
+    let report = result(&cli(&["capabilities"]), 0);
     assert_eq!(report["executionLocation"], "cli-local");
-}
-
-#[cfg(feature = "xtream")]
-#[tokio::test]
-async fn xtream_real_process_uses_explicit_native_configuration_and_preserves_failures() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let files = Files::new();
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let config=files.write("reference.json",&json!({"formatVersion":1,"enabled":true,"baseUrl":format!("http://{}",listener.local_addr().unwrap()),"timeoutMs":200}));
-    let request = files.write(
-        "request.json",
-        &json!({"formatVersion":1,"message":heartbeat()}),
-    );
-    let server = tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.unwrap();
-        let mut data = [0; 2048];
-        let size = stream.read(&mut data).await.unwrap();
-        assert!(
-            String::from_utf8_lossy(&data[..size])
-                .starts_with("GET /dashboard-api/jt808/v1/codec/codec-options ")
-        );
-        stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
-    });
-    let output = tokio::task::spawn_blocking(move || {
-        cli(&[
-            "--reference-config",
-            config.to_str().unwrap(),
-            "compare",
-            "--input",
-            request.to_str().unwrap(),
-            "--reference",
-            "xtream",
-        ])
-    })
-    .await
-    .unwrap();
-    let report = result(&output, 1);
-    assert_eq!(report["status"], "referenceFailed");
-    assert!(
-        report["paths"][0]["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("503")
-    );
-    server.await.unwrap();
+    assert!(report.get("reference").is_none());
+    assert!(!report["messages"].as_array().unwrap().is_empty());
+    let output = cli(&["--reference-config", "unused.json", "capabilities"]);
+    assert_eq!(output.status.code(), Some(2));
 }
 
 #[test]
@@ -240,9 +185,8 @@ fn verification_and_fixed_comparison_are_independent_and_machine_readable() {
     );
 }
 
-#[cfg(not(feature = "xtream"))]
 #[test]
-fn unavailable_optional_integration_explains_the_build_capability() {
+fn removed_server_specific_reference_is_not_a_cli_choice() {
     let files = Files::new();
     let path = files.write(
         "request.json",
@@ -256,7 +200,7 @@ fn unavailable_optional_integration_explains_the_build_capability() {
         "xtream",
     ]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("--features xtream"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("invalid value"));
     assert!(output.stdout.is_empty());
 }
 

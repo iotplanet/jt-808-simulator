@@ -1,6 +1,6 @@
 # 编解码对照
 
-`jt808-testkit` 负责固定样本、参考能力契约、双向对照和差异报告，不依赖 Java 或任何具体服务器。参考适配器实现 `ReferenceCodec`，将私有 DTO 转成公共模型，并保留原始响应。CLI 现已支持离线比较及可选 xtream HTTP 对照，配置和限制见 [xtream 集成说明](integrations/xtream-codec.md)；本页同时保留库示例的复现方式。
+`jt808-testkit` 负责固定样本、参考能力契约、双向对照和差异报告，不依赖 Java 或任何具体服务器。`ReferenceCodec` 保留为开发测试契约，CLI 支持 `none` / `fixed` 离线比较；模拟器运行时和 GUI 不装配外部参考接口。
 
 ## 离线样本与固定参考
 
@@ -21,7 +21,7 @@ cargo run -p jt808-testkit --example verify_reference -- \
   > /tmp/jt808-comparison.json
 ```
 
-`FixtureReference` 只读取保存的 encoding wire 和完整 decoding fields，不调用本地编解码器。它只服务于对应的固定输入，不是通用参考实现，也不代表已经和 Java 实际交叉验证。样本缺少完整字段或输入不匹配时，它返回明确错误。应用入口接入 xtream 后仍使用相同对照契约。
+`FixtureReference` 只读取保存的 encoding wire 和完整 decoding fields，不调用本地编解码器。它只服务于对应的固定输入，不是通用参考实现，也不代表已经和 Java 实际交叉验证。样本缺少完整字段或输入不匹配时，它返回明确错误。其他实现的已知报文可以整理为固定样本，在开发验证时复用该契约。
 
 两个示例 stdout 为带格式版本的 JSON；全部满足时退出 0，样本或对照不满足退出 1，配置错误退出 2。复现测试：
 
@@ -59,14 +59,18 @@ cargo test -p jt808-testkit --locked --offline
 
 规则必须定位已有字段，重复路径、非法 Pointer、错误类型和不精确缩放报错。号码不得做归一化，不删除前导零；未知 TLV、重复项及数组顺序均参与比较。差异明细默认最多 1000 条，超出数量单列，`equal` 不会因明细被裁剪变成 true。
 
-## 有界采样与独立报告
+## 开发测试库的有界比较队列
 
-`ComparisonService` 使用 `ComparisonDispatchConfig`，默认 `enabled:false`。配置启用及参考适配器后，`dispatcher.submit(key, request)` 同步返回票据，不等待网络或队列空位。宿主继续自己的 808 交互，按需等待票据或读取快照。
+以下为 testkit 的库能力，不接入 CLI 压测、项目运行、Desktop 或 Web。
 
-默认采样率为 1,000,000 ppm（100%），随机种子为字符串 `"0"`；将 `sampleRate` 设为 10000 即采样 1%。稳定操作 key 和 seed 决定选择，不依赖任务完成顺序；宿主应使用运行、终端和逻辑操作标识，重试使用原逻辑操作 key。
+`ComparisonService` 使用 `ComparisonDispatchConfig`，默认 `enabled:false`。测试调用方启用配置并提供参考实现后，`dispatcher.submit(key, request)` 同步返回票据，不等待参考调用或队列空位；调用方按需等待票据或读取快照。
+
+默认采样率为 1,000,000 ppm（100%），随机种子为字符串 `"0"`；将 `sampleRate` 设为 10000 即采样 1%。稳定操作 key 和 seed 决定选择，不依赖任务完成顺序；测试调用方应使用运行、终端和逻辑操作标识，重试使用原逻辑操作 key。
 
 默认并发 4、队列 64、单次参考调用超时 5000ms、收尾 5000ms、单输入预算 4MiB、明细保留 1000。每个对照中的参考调用顺序执行，故实际同时发出的参考请求也不超过并发上限。队列满立即产生 `queueFull`，未采样为 `notSampled`，未启用为 `disabled`；输入预算错误和关闭后提交也有独立状态。没有后台无界等待队列或自动无限重试。
 
 `finish()` 关闭接收并在收尾期限内处理已接收工作，到期取消队列和运行中的调用，每个票据都获得结果。导出的 `ComparisonRunReport` 保存配置、累计各类计数、近期报告、裁剪量和要求参考成功时的失败数量；单条 `ComparisonReport` 也可独立保存。
 
-对照故障只写对照结果。宿主调用 `report.passes(general_success)` 组合最终结果：默认参考故障不改变通用业务结果；`required:true` 时差异、不支持、参考故障、队列满或取消导致最终失败。主动未采样的记录不计失败；配置 required 时必须启用且采样率大于零。明确的本地业务失败始终使整体失败。Web、Desktop、CLI 的具体装配在各入口任务中实现，不在协议核心内引入参考服务依赖。
+队列结果同时受条数与编码后字节数限制：总明细预算 8 MiB，单条记录预算 1 MiB。单条超限时省略报告正文并限制错误摘要长度，保留判定结果并设置 `detailsOmitted`；总预算达到上限时淘汰较旧记录。`retainedBytes`、`byteCapacity`、`oversizedRecords` 和 `droppedRecords` 分别报告容量与裁剪情况，累计计数及通过条件不因明细裁剪而重置。直接调用离线比较不经过该保留队列。
+
+对照故障只写对照结果。独立测试调用方可调用 `report.passes(general_success)` 组合最终结果：默认参考故障不改变通用业务结果；`required:true` 时差异、不支持、参考故障、队列满或取消导致最终失败。主动未采样的记录不计失败；配置 required 时必须启用且采样率大于零。明确的本地业务失败始终使整体失败。当前产品入口不装配该队列，通用项目结果仅由协议执行及场景断言决定。

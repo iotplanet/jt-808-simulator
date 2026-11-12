@@ -29,6 +29,7 @@ struct FailingReference {
     peak: AtomicUsize,
     calls: AtomicUsize,
     delay: Duration,
+    evidence_bytes: usize,
 }
 impl FailingReference {
     fn new(delay: Duration) -> Self {
@@ -37,6 +38,7 @@ impl FailingReference {
             peak: AtomicUsize::new(0),
             calls: AtomicUsize::new(0),
             delay,
+            evidence_bytes: 0,
         }
     }
 }
@@ -54,10 +56,19 @@ impl ReferenceCodec for FailingReference {
             self.peak.fetch_max(active, Ordering::SeqCst);
             let _active = Active(&self.active);
             tokio::time::sleep(self.delay).await;
-            Err(SimulatorError::new(
+            let error = SimulatorError::new(
                 ErrorCategory::ReferenceUnavailable,
                 "controlled reference is unavailable",
-            ))
+            );
+            Err(if self.evidence_bytes == 0 {
+                error
+            } else {
+                error.with_raw(
+                    serde_json::json!({"trace":"x".repeat(self.evidence_bytes)})
+                        .to_string()
+                        .as_bytes(),
+                )
+            })
         })
     }
     fn encode<'a>(
@@ -289,4 +300,80 @@ async fn invalid_configuration_and_request_budgets_fail_without_reference_calls(
     assert_eq!(value.disposition, ComparisonDisposition::InvalidRequest);
     assert_eq!(reference.calls.load(Ordering::SeqCst), 0);
     service.finish().await.unwrap();
+}
+
+#[tokio::test]
+async fn large_reference_evidence_has_a_byte_budget_and_does_not_change_results() {
+    let reference = Arc::new(FailingReference {
+        evidence_bytes: 16 * 1024,
+        ..FailingReference::new(Duration::ZERO)
+    });
+    let service = ComparisonService::start(
+        ComparisonDispatchConfig {
+            enabled: true,
+            retention: 1000,
+            ..Default::default()
+        },
+        Some(reference),
+    )
+    .unwrap();
+    let dispatcher = service.dispatcher();
+    for index in 0..100 {
+        let record = dispatcher
+            .submit(index.to_string(), request())
+            .wait()
+            .await
+            .unwrap();
+        assert_eq!(record.status, ComparisonStatus::ReferenceFailed);
+        assert!(!record.details_omitted);
+    }
+    let report = service.finish().await.unwrap();
+    assert_eq!(report.counts.completed, 100);
+    assert_eq!(report.counts.reference_failed, 100);
+    assert_eq!(report.required_failures, 100);
+    assert!(report.passes(true));
+    assert!(report.dropped_records > 0);
+    assert_eq!(report.records.len() as u64 + report.dropped_records, 100);
+    assert_eq!(report.oversized_records, 0);
+    assert!(report.retained_bytes <= COMPARISON_BYTE_CAPACITY);
+    let sizes: usize = report
+        .records
+        .iter()
+        .map(|record| serde_json::to_vec(record).unwrap().len())
+        .sum();
+    assert_eq!(report.retained_bytes, sizes);
+    assert!(serde_json::to_vec(&report).unwrap().len() < COMPARISON_BYTE_CAPACITY + 8192);
+}
+
+#[tokio::test]
+async fn oversized_evidence_keeps_status_and_explicit_omission_instead_of_unbounded_detail() {
+    let reference = Arc::new(FailingReference {
+        evidence_bytes: 2 * 1024 * 1024,
+        ..FailingReference::new(Duration::ZERO)
+    });
+    let service = ComparisonService::start(
+        ComparisonDispatchConfig {
+            enabled: true,
+            required: true,
+            ..Default::default()
+        },
+        Some(reference),
+    )
+    .unwrap();
+    let record = service
+        .dispatcher()
+        .submit("large-error", request())
+        .wait()
+        .await
+        .unwrap();
+    assert!(record.details_omitted);
+    assert!(record.report.is_none());
+    assert_eq!(record.status, ComparisonStatus::ReferenceFailed);
+    assert_eq!(record.disposition, ComparisonDisposition::Completed);
+    let report = service.finish().await.unwrap();
+    assert_eq!(report.oversized_records, 1);
+    assert_eq!(report.counts.reference_failed, 1);
+    assert_eq!(report.required_failures, 1);
+    assert!(!report.passes(true));
+    assert!(report.retained_bytes < 1024);
 }

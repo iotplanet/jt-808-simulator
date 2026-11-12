@@ -29,7 +29,7 @@ HTTP POST `/api/v1/rpc` 的 JSON 是 `{operation,input}`。Desktop `host_call` �
 | 控制 | projectsPreview / projectsStart / projectsStop / requestResult / runGroup |
 | 运行 | runGet / runFrozen / runHistory / runMonitor / runReport |
 | 有界观测 | runEvents / runEvent / runPackets / runPacket / runAnomalies / runAnomaly / runMetrics / runScenario |
-| 交互及参考 | runSend / runAdvance / referenceSessions / referenceObserve / compare |
+| 通用交互 | runSend / runInteract / runAdvance |
 | 协议工具 | capabilities / codecEncode / codecDecode |
 | 旧数据认领 | legacyClaim / legacyReceipt / legacyResource / legacyTask / legacyReport / legacyRetry |
 
@@ -39,7 +39,7 @@ dashboard 输入 `{}`，按当前认证用户返回 `collectedAt/projects/config
 
 projectList 可选 `sort`：`manual`、`createdAsc`（默认）、`createdDesc`、`updatedDesc`、`nameAsc`、`nameDesc`，排序后再分页。projectMove 接收 `{projectId,targetProjectId,placement:"before"|"after",fromSort}`，来源与目标必须均归当前认证用户。`fromSort` 为 `manual` 时调整已有手动顺序，其他排序时先以该排序重建顺序，再执行锚点移动；事务提交后返回 `null` 并发布本人工作区更新。调用不修改配置修订、项目修改时间或运行状态；相同锚点请求重复提交仍保持目标相邻关系。
 
-compare 必须提交 `{projectId,request:<公共 ComparisonRequest>}`，使用该项目的参考配置。没有全局 referenceConfigure、start/stop 或全局资源写入口。所有 ID 查询都带归属，外用户 ID 与不存在 ID 均返回同一 NotFound / HTTP 404。
+`runInteract` 提交 `{runId,terminalId,body}` 或 `{runId,terminalId,rawHex}`，返回本次发送及匹配应答结果；返回的 `state` 区分 success / failed / timeout / cancelled / sent。HTTP 请求成功不等于协议应答成功。`runSend` 保留立即返回请求标识的通用接口。旧的 compare、referenceConfigure、referenceSessions、referenceObserve 以及 `/api/v1/codec/compare` 接口已移除。没有全局 start/stop 或全局资源写入口。所有 ID 查询都带归属，外用户 ID 与不存在 ID 均返回同一 NotFound / HTTP 404。
 
 ## 文件能力
 

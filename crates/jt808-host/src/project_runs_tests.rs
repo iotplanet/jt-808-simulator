@@ -153,6 +153,9 @@ async fn peer(mut stream: TcpStream) {
     peer_configured(&mut stream, false).await;
 }
 async fn peer_configured(stream: &mut TcpStream, silent_heartbeat: bool) {
+    peer_reply(stream, silent_heartbeat, 0).await;
+}
+async fn peer_reply(stream: &mut TcpStream, silent_heartbeat: bool, heartbeat_result: u8) {
     let mut decoder = FrameDecoder::new(DecodeOptions::default()).unwrap();
     let mut buffer = [0; 8192];
     loop {
@@ -178,7 +181,11 @@ async fn peer_configured(stream: &mut TcpStream, silent_heartbeat: bool) {
                 MessageBody::PlatformAck(CommonAck {
                     reply_serial_number: h.serial_number,
                     reply_message_id: h.message_id,
-                    result: 0,
+                    result: if h.message_id == 2 {
+                        heartbeat_result
+                    } else {
+                        0
+                    },
                 })
             };
             let bytes = encode_message(
@@ -1792,148 +1799,166 @@ async fn recovery_uses_shared_capacity_records_each_result_and_stop_prevents_nex
     server.abort();
 }
 
-#[cfg(feature = "xtream")]
 #[tokio::test]
-async fn project_reference_endpoints_and_subscriptions_remain_independent() {
-    async fn reference(name: &'static str) -> (String, tokio::task::JoinHandle<()>) {
+async fn manual_interactions_match_replies_keep_negative_ack_and_report_timeout() {
+    for (silent, result_code, expected) in [
+        (false, 0, "success"),
+        (false, 1, "failed"),
+        (true, 0, "timeout"),
+    ] {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let worker = tokio::spawn(async move {
-            loop {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                tokio::spawn(async move {
-                    let mut input = [0; 8192];
-                    let Ok(size) = stream.read(&mut input).await else {
-                        return;
-                    };
-                    let observation =
-                        String::from_utf8_lossy(&input[..size]).contains("event/link-data");
-                    let (content_type, body) = if observation {
-                        (
-                            "text/event-stream",
-                            format!("event: 808\ndata: {{\"endpoint\":\"{name}\"}}\n\n"),
-                        )
-                    } else {
-                        (
-                            "application/json",
-                            json!({"records":[{"endpoint":name}],"total":1}).to_string(),
-                        )
-                    };
-                    let response = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
-                    );
-                    let _ = stream.write_all(response.as_bytes()).await;
-                });
-            }
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            peer_reply(&mut stream, silent, result_code).await;
         });
-        (url, worker)
-    }
-    let (port, _, server) = serving().await;
-    let (a_url, a_http) = reference("A").await;
-    let (b_url, b_http) = reference("B").await;
-    let f = Fixture::new(Default::default()).await;
-    let mut a_config = config(port, "1");
-    a_config.reference = Some(crate::ReferenceSettings {
-        enabled: true,
-        base_url: Some(a_url),
-        ..Default::default()
-    });
-    let mut b_config = config(port, "2");
-    b_config.reference = Some(crate::ReferenceSettings {
-        enabled: true,
-        base_url: Some(b_url),
-        ..Default::default()
-    });
-    let a = f.project(&f.alice, "A", a_config.clone()).await;
-    let b = f.project(&f.alice, "B", b_config).await;
-    let group = f
-        .runs
-        .start(&f.alice, start("references", vec![a.clone(), b]))
-        .await
-        .unwrap();
-    let a_run = group.members[0].run_id.clone().unwrap();
-    let b_run = group.members[1].run_id.clone().unwrap();
-    online(&f, &a_run).await;
-    online(&f, &b_run).await;
-    let a_terminal = f
-        .runs
-        .monitor(&f.alice, a_run.clone())
-        .await
-        .unwrap()
-        .snapshot["terminals"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let b_terminal = f
-        .runs
-        .monitor(&f.alice, b_run.clone())
-        .await
-        .unwrap()
-        .snapshot["terminals"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    f.runs
-        .reference_observe(&f.alice, a_run.clone(), a_terminal.clone(), true)
-        .await
-        .unwrap();
-    f.runs
-        .reference_observe(&f.alice, b_run.clone(), b_terminal.clone(), true)
-        .await
-        .unwrap();
-    a_config.reference.as_mut().unwrap().base_url = Some("http://127.0.0.1:1".into());
-    f.projects
-        .save(
-            &f.alice,
-            a.project_id,
-            1,
-            "new A".into(),
-            "".into(),
-            a_config,
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        f.runs
-            .reference_sessions(&f.alice, a_run.clone(), a_terminal.clone(), 0, 10)
+        let f = Fixture::new(HostLimits::default()).await;
+        let mut legacy = json!(config(port, "00000000000000000001"));
+        legacy["profile"]["groups"][0]["version"] = json!("2019");
+        // Old settings must never start HTTP, prevent preflight, or fail the run.
+        legacy["reference"] = json!({"enabled":true,"baseUrl":"http://127.0.0.1:1", "comparison":{"enabled":true,"required":true}});
+        let config: ProjectConfig = serde_json::from_value(legacy).unwrap();
+        assert!(json!(config).get("reference").is_none());
+        let p = f.project(&f.alice, "generic", config).await;
+        let group = f
+            .runs
+            .start(&f.alice, start("manual", vec![p.clone()]))
             .await
-            .unwrap()["original"]["records"][0]["endpoint"],
-        "A"
-    );
-    assert_eq!(
-        f.runs
-            .reference_sessions(&f.alice, b_run.clone(), b_terminal.clone(), 0, 10)
-            .await
-            .unwrap()["original"]["records"][0]["endpoint"],
-        "B"
-    );
-    f.runs
-        .reference_observe(&f.alice, a_run.clone(), a_terminal.clone(), false)
-        .await
-        .unwrap();
-    assert_eq!(
-        f.runs.monitor(&f.alice, a_run).await.unwrap().snapshot["referenceObservations"],
-        json!({})
-    );
-    assert!(
-        f.runs
-            .monitor(&f.alice, b_run.clone())
-            .await
+            .unwrap();
+        let id = group.members[0].run_id.as_ref().unwrap();
+        online(&f, id).await;
+        let monitor = f.runs.monitor(&f.alice, id.clone()).await.unwrap();
+        let terminal = monitor.snapshot["terminals"][0]["id"]
+            .as_str()
             .unwrap()
-            .snapshot["referenceObservations"]
-            .get(&b_terminal)
-            .is_some()
-    );
-    assert_eq!(
-        f.runs
-            .reference_observe(&f.bob, b_run, b_terminal, true)
+            .to_owned();
+        assert!(
+            f.runs
+                .interact(
+                    &f.bob,
+                    id.clone(),
+                    terminal.clone(),
+                    Some(MessageBody::Heartbeat),
+                    None
+                )
+                .await
+                .is_err()
+        );
+        let saturated = f.runs.interaction_slots.acquire_many(16).await.unwrap();
+        assert_eq!(
+            f.runs
+                .interact(
+                    &f.alice,
+                    id.clone(),
+                    terminal.clone(),
+                    Some(MessageBody::Heartbeat),
+                    None
+                )
+                .await
+                .unwrap_err()
+                .category,
+            ErrorCategory::Capacity
+        );
+        drop(saturated);
+        let no_reply = f
+            .runs
+            .interact(
+                &f.alice,
+                id.clone(),
+                terminal.clone(),
+                Some(MessageBody::TerminalAck(CommonAck {
+                    reply_serial_number: 1,
+                    reply_message_id: 0x8201,
+                    result: 0,
+                })),
+                None,
+            )
             .await
-            .unwrap_err(),
-        not_found()
-    );
-    f.close().await;
-    server.abort();
-    a_http.abort();
-    b_http.abort();
+            .unwrap();
+        assert_eq!(no_reply["state"], "sent");
+        assert_eq!(no_reply["responseExpected"], false);
+        let (a, b) = tokio::join!(
+            f.runs.interact(
+                &f.alice,
+                id.clone(),
+                terminal.clone(),
+                Some(MessageBody::Heartbeat),
+                None
+            ),
+            f.runs.interact(
+                &f.alice,
+                id.clone(),
+                terminal.clone(),
+                Some(MessageBody::Heartbeat),
+                None
+            )
+        );
+        let (a, b) = (a.unwrap(), b.unwrap());
+        assert_ne!(a["requestId"], b["requestId"]);
+        assert_ne!(a["serialNumber"], b["serialNumber"]);
+        for reply in [&a, &b] {
+            assert_eq!(reply["state"], expected);
+            if !silent {
+                assert_eq!(
+                    reply["serialNumber"],
+                    reply["response"]["originalSerialNumber"]
+                );
+                assert_eq!(reply["response"]["body"]["data"]["result"], result_code);
+            }
+        }
+        let raw = encode_message(
+            &FrameHeader::new(
+                ProtocolVersion::V2019,
+                2,
+                PhoneNumber::new("00000000000000000001").unwrap(),
+                60000,
+            ),
+            &MessageBody::Heartbeat,
+            1023,
+        )
+        .unwrap()
+        .concat();
+        let sent = f
+            .runs
+            .interact(
+                &f.alice,
+                id.clone(),
+                terminal.clone(),
+                None,
+                Some(HexBytes::from(raw.clone())),
+            )
+            .await
+            .unwrap();
+        assert_eq!(sent["state"], "sent");
+        assert_eq!(sent["raw"], true);
+        assert_eq!(sent["wireBytes"], raw.len());
+        assert!(sent.get("response").is_none());
+        if silent {
+            let (reply, _) = tokio::join!(
+                f.runs.interact(
+                    &f.alice,
+                    id.clone(),
+                    terminal.clone(),
+                    Some(MessageBody::Heartbeat),
+                    None
+                ),
+                async {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    f.runs
+                        .stop(&f.alice, stop("stop", &[p.clone()]))
+                        .await
+                        .unwrap();
+                }
+            );
+            assert_eq!(reply.unwrap()["state"], "cancelled");
+        } else {
+            f.runs
+                .stop(&f.alice, stop("stop", &[p.clone()]))
+                .await
+                .unwrap();
+        }
+        f.finished(&f.alice, id).await;
+        f.close().await;
+        server.abort();
+    }
 }

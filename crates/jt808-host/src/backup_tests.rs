@@ -425,12 +425,8 @@ async fn upgrade_backs_up_json_and_v1_before_writes_and_rollback_preserves_the_o
         scene
     );
     // The old reader can open the restored JSON copy without touching the new DB.
-    let registry = crate::HostRegistry::open(
-        &rolled,
-        crate::ReferenceRuntime::new(Default::default(), None, "rollback-test").unwrap(),
-        Default::default(),
-    )
-    .unwrap();
+    let registry =
+        crate::HostRegistry::open(&rolled, "rollback-test".into(), Default::default()).unwrap();
     assert!(registry.snapshot().await.tasks.is_empty());
     registry.shutdown().await.unwrap();
     let old = root.with_file_name(format!("jt808-upgrade-v1-{}", identity()));

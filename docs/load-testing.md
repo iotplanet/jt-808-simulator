@@ -87,7 +87,7 @@ cargo run -p jt808-cli -- load --host 127.0.0.1 --duration 60s --ramp-up 0s \
 cargo run -p jt808-scenario --example mock_platform -- tcp 127.0.0.1:7611 30s
 ```
 
-第二个终端运行上面的 10 秒 CLI 命令。测试平台启动时输出其实际监听地址，也支持端口 0 由操作系统分配端口。真实外部平台可直接作为目标地址，不需要依赖 xtream-codec 的 HTTP API。独立固定字节与 Java 交叉验证分别属于 [样本/对照能力](comparison.md)。
+第二个终端运行上面的 10 秒 CLI 命令。测试平台启动时输出其实际监听地址，也支持端口 0 由操作系统分配端口。真实外部平台可直接作为目标地址，不需要特定服务端的管理 API。独立固定字节与其他实现的离线对照属于 [样本/对照能力](comparison.md)。
 
 自动复现 50 TCP + 50 UDP 的 60 秒混合任务：先 `cargo build -p jt808-cli --locked` 及 `cargo build -p jt808-scenario --example mock_platform --locked`，再运行 `python3 scripts/verify-mixed-transport.py`。脚本只管理自己创建的两个临时测试端点，配置、报告、各端点计数及每秒 CPU/RSS 保存在 `artifacts/mixed-transport/`。
 ## 长期 CLI 压测

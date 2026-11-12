@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {anomalyTitle,count,evidenceGap,frozenGroups,initialPosition,manualDraft,manualTemplate,metricGapPresentation,metricValue,scenarioPresentation,sessionPresentation,statusPresentation,stepDuration,stepIdentity} from '../src/monitor-presenters.ts';
+import {anomalyTitle,count,evidenceGap,frozenGroups,initialPosition,manualDraft,manualTemplate,metricGapPresentation,metricValue,scenarioPresentation,statusPresentation,stepDuration,stepIdentity} from '../src/monitor-presenters.ts';
 
 test('a finished checkpoint without step details retains its cumulative progress',()=>{
  const result=scenarioPresentation({progress:{scenarioName:'长跑',completedSteps:187,failedSteps:0,droppedSteps:110,retainedSteps:77,finished:true,outcome:'passed'},steps:[],total:0,offset:0,dropped:110,historyGap:true});
@@ -36,14 +36,6 @@ test('frozen groups inherit each target field and scenario without changing phon
  assert.deepEqual(groups[0].server,{transport:'tcp',host:'127.0.0.1',port:3927});assert.equal(groups[0].scenario,'builtin:register-location');
  assert.deepEqual(groups[1].server,{transport:'udp',host:'127.0.0.1',port:3721});assert.equal(groups[1].scenario,'scenarios/udp.json');
  assert.equal(groups[1].start,'00000000015800000001');assert.equal(groups[1].count,2);assert.equal(config.profile.server.transport,'tcp');
-});
-
-test('reference sessions distinguish an unknown envelope from a recognized empty result',()=>{
- assert.equal(sessionPresentation({original:{message:'unexpected'}}).recognized,false);
- const empty=sessionPresentation({original:{records:[],total:0}});assert.equal(empty.recognized,true);assert.equal(empty.total,0);assert.deepEqual(empty.rows,[]);
- const row={terminalId:'00000000015800000001',protocolVersion:'VERSION_2019'};
- const direct=sessionPresentation({original:{records:[row],total:1}});assert.equal(direct.rows[0].terminalId,row.terminalId);
- assert.deepEqual(sessionPresentation({original:{data:{records:[row],total:1}}}).rows,[row]);
 });
 
 test('manual position templates encode protocol units and use the supplied local clock',()=>{

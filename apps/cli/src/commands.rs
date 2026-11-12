@@ -15,21 +15,10 @@ impl CommandResult {
     }
 }
 
-pub async fn execute(command: Command, reference_config: Option<&Path>) -> Result<CommandResult> {
-    let settings = reference_config
-        .map(|path| {
-            read_input(path).and_then(|text| {
-                serde_json::from_str::<jt808_host::ReferenceSettings>(&text)
-                    .map_err(|e| configuration(e.to_string()))
-            })
-        })
-        .transpose()?
-        .unwrap_or_default();
-    let bearer = std::env::var("JT808_XTREAM_BEARER").ok();
-    let reference = jt808_host::ReferenceRuntime::new(settings, bearer.as_deref(), "cli-local")?;
+pub async fn execute(command: Command) -> Result<CommandResult> {
     match command {
         Command::Capabilities => Ok(CommandResult::new(
-            json!({"formatVersion":1,"executionLocation":"cli-local","reference":reference.availability()}),
+            json!({"formatVersion":1,"executionLocation":"cli-local","messages":message_capabilities()}),
             0,
         )),
         Command::Codec { command } => codec(command),
@@ -45,23 +34,18 @@ pub async fn execute(command: Command, reference_config: Option<&Path>) -> Resul
                 u8::from(!passed),
             ))
         }
-        Command::Compare(args) => comparison(args, &reference).await,
+        Command::Compare(args) => comparison(args).await,
         Command::Terminal {
             command: TerminalCommand::Run(target),
         } => {
             let continuous = target.continuous;
-            run_prepared(config::single(target, None)?, &reference, continuous).await
+            run_prepared(config::single(target, None)?, continuous).await
         }
         Command::Scenario {
             command: ScenarioCommand::Run { scenario, target },
         } => {
             let continuous = target.continuous;
-            run_prepared(
-                config::single(target, Some(scenario))?,
-                &reference,
-                continuous,
-            )
-            .await
+            run_prepared(config::single(target, Some(scenario))?, continuous).await
         }
         Command::Load(args) => {
             let dry_run = args.dry_run;
@@ -75,7 +59,7 @@ pub async fn execute(command: Command, reference_config: Option<&Path>) -> Resul
                 }
                 Ok(CommandResult::new(preview, 0))
             } else {
-                run_prepared(prepared, &reference, continuous).await
+                run_prepared(prepared, continuous).await
             }
         }
     }
@@ -137,22 +121,7 @@ fn codec(command: CodecCommand) -> Result<CommandResult> {
     Ok(CommandResult::new(value, code))
 }
 
-async fn comparison(
-    args: CompareArgs,
-    runtime: &jt808_host::ReferenceRuntime,
-) -> Result<CommandResult> {
-    if matches!(args.reference, ReferenceKind::Xtream) {
-        #[cfg(not(feature = "xtream"))]
-        return Err(configuration(
-            "xtream integration is not included in this build; rebuild with --features xtream, or use --reference none|fixed",
-        ));
-        #[cfg(feature = "xtream")]
-        if !runtime.availability().enabled {
-            return Err(configuration(
-                "xtream adapter requires explicit endpoint configuration and enabled:true via --reference-config",
-            ));
-        }
-    }
+async fn comparison(args: CompareArgs) -> Result<CommandResult> {
     let fixtures = args
         .fixtures
         .map(load_fixtures)
@@ -187,16 +156,12 @@ async fn comparison(
     } else {
         None
     };
-    let report = if matches!(args.reference, ReferenceKind::Xtream) {
-        runtime.compare(request).await?
-    } else {
-        compare(
-            reference.as_ref().map(|r| r as &dyn ReferenceCodec),
-            request,
-            &ComparisonOptions::default(),
-        )
-        .await?
-    };
+    let report = compare(
+        reference.as_ref().map(|r| r as &dyn ReferenceCodec),
+        request,
+        &ComparisonOptions::default(),
+    )
+    .await?;
     let failed = matches!(
         report.status,
         ComparisonStatus::Different | ComparisonStatus::ReferenceFailed
@@ -204,14 +169,10 @@ async fn comparison(
     Ok(CommandResult::new(json!(report), u8::from(failed)))
 }
 
-async fn run_prepared(
-    prepared: PreparedRun,
-    reference: &jt808_host::ReferenceRuntime,
-    continuous: bool,
-) -> Result<CommandResult> {
+async fn run_prepared(prepared: PreparedRun, continuous: bool) -> Result<CommandResult> {
     let execution = jt808_host::HostedBatchExecution::start_configured(
         prepared,
-        reference,
+        "cli-local",
         jt808_scenario::BatchOptions {
             deadline_policy: if continuous {
                 jt808_scenario::DeadlinePolicy::Continuous

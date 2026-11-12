@@ -4,10 +4,6 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[features]
-default = []
-xtream = ["jt808-host/xtream"]
-
 [dependencies]
 jt808-protocol.workspace = true
 jt808-client.workspace = true

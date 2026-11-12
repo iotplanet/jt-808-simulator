@@ -15,7 +15,7 @@ cargo run -p jt808-cli -- compare --fixtures examples/fixtures --fixture matrix-
 
 `codec encode` 接收 `{header, body, maxBodyBytesPerFrame?}`，返回每帧 Hex 和拼接的 `wire`；输入示例见 [heartbeat.json](../examples/codec/heartbeat.json)。`codec decode` 接收 `--hex` 或 `--input HEX_TEXT_FILE`，保留帧/逻辑消息、字段坐标及不支持或非法消息体的解释结果。省略 `--version` 时不会把旧版帧头猜成 2011 或 2013，版本无关的消息体仍可解析。分包输入必须包含完整的逻辑消息。
 
-`--input -` 从 stdin 读取，文本输入上限 16 MiB。比较的 `--input` 使用带 `formatVersion` 的 `ComparisonRequest`，详见 [comparison.md](comparison.md)。`fixed` 只回放样本中保存的独立期望；默认 `none` 不探测任何参考网络。当前默认构建选择 `xtream` 会说明缺少的 feature，实际 HTTP 适配仍待后续阶段实现。
+`--input -` 从 stdin 读取，文本输入上限 16 MiB。比较的 `--input` 使用带 `formatVersion` 的 `ComparisonRequest`，详见 [comparison.md](comparison.md)。`fixed` 只回放样本中保存的独立期望；默认 `none` 不探测任何参考网络。不提供外部参考接口选项；`--reference-config` 和 `--reference xtream` 已移除。`capabilities` 只返回执行位置和消息支持矩阵，不访问网络。
 
 ## 单终端与场景
 

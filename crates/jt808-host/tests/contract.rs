@@ -37,8 +37,7 @@ async fn shared_typescript_fixture_executes_in_rust_and_keeps_error_contract() {
     let fixture: Value =
         serde_json::from_str(include_str!("../../../examples/contracts/host.json")).unwrap();
     let request: HostCall = serde_json::from_value(fixture["request"].clone()).unwrap();
-    let runtime = ReferenceRuntime::new(Default::default(), None, "contract-test").unwrap();
-    let output = stateless_call(request, &runtime).await.unwrap();
+    let output = stateless_call(request, "contract-test").await.unwrap();
     assert_eq!(output["header"]["phoneNumber"], "00000000000000000001");
     assert_eq!(output["header"]["serialNumber"], 0);
     assert!(!output["fields"].as_array().unwrap().is_empty());

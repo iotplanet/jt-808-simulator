@@ -26,7 +26,6 @@ export interface ProjectOperations {
   dashboardActivity:{input:{from:string;until:string};output:ActivityData};
   capabilities:{input:{};output:Capabilities};snapshot:{input:{};output:UserWorkspaceSnapshot};
   codecEncode:{input:{message:CodecMessage};output:CodecInspection};codecDecode:{input:{hex:string;version?:Edition};output:CodecInspection};
-  compare:{input:{projectId:string;request:Json};output:Json};
   projectList:{input:{offset:number;limit:number;sort?:ProjectSort};output:ProjectSummary[]};projectGet:{input:{projectId:string;revision?:number};output:ProjectDetails};
   projectMove:{input:{projectId:string;targetProjectId:string;placement:'before'|'after';fromSort:ProjectSort};output:null};
   projectCreate:{input:{name:string;description:string;config:ProjectConfig};output:ProjectDetails};
@@ -43,8 +42,8 @@ export interface ProjectOperations {
   runEvents:{input:{runId:string;terminalId?:string|null;offset:number;limit:number};output:TimelineEntry[]};runEvent:{input:{runId:string;eventId:string};output:TimelineEntry};runReport:{input:{runId:string};output:Json};
   runPackets:{input:{runId:string;query:PacketQuery};output:PacketPage};runPacket:{input:{runId:string;eventId:string};output:PacketBody};
   runAnomalies:{input:{runId:string;query:PacketQuery};output:AnomalyPage};runAnomaly:{input:{runId:string;anomalyId:string};output:AnomalyBody};runMetrics:{input:{runId:string;query:PacketQuery};output:MetricHistory};
+  runInteract:{input:{runId:string;terminalId:string;body?:Json;rawHex?:string};output:Json};
   runScenario:{input:{runId:string;terminalId:string;offset:number;limit:number};output:ScenarioPage};runSend:{input:{runId:string;terminalId:string;body?:Json;rawHex?:string};output:Json};runAdvance:{input:{runId:string;terminalId:string;expectedPath:string};output:Json};
-  referenceSessions:{input:{runId:string;terminalId:string;page:number;limit:number};output:Json};referenceObserve:{input:{runId:string;terminalId:string;enabled:boolean};output:Json};
   legacyClaim:{input:{formerPassword?:string};output:Json};legacyReceipt:{input:{};output:Json};
 }
 export type ProjectOperation=keyof ProjectOperations;

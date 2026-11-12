@@ -113,8 +113,7 @@
           "metricBucketSeconds": 60,
           "metricRetentionSeconds": 2592000,
           "historyRuns": 1000
-        },
-        "reference": null
+        }
       },
       "createdAt": "2026-11-03T00:00:00Z"
     }
@@ -209,8 +208,7 @@
         "metricBucketSeconds": 60,
         "metricRetentionSeconds": 2592000,
         "historyRuns": 1000
-      },
-      "reference": null
+      }
     }
   }
 }

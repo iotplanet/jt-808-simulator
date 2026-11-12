@@ -7,12 +7,12 @@
 - `crates/jt808-protocol`：JT/T 808 编解码、帧、字段及分包重组。
 - `crates/jt808-client`：独立 TCP/UDP 终端、生命周期、请求关联及重连。
 - `crates/jt808-scenario`：场景、变量、号段分配、预检及批量执行。
-- `crates/jt808-testkit`：固定样本和独立参考比较契约；`crates/xtream-adapter`：可选 xtream-codec 适配。
+- `crates/jt808-testkit`：固定样本和独立参考比较契约，仅用于开发验证与离线对照。
 - `crates/jt808-host`：共享账号、项目、运行、持久化及观测服务。
 - `apps/cli`、`apps/web-server`、`apps/desktop/src-tauri`：CLI、Web 执行端及 Tauri 原生宿主。
 - `packages/workbench`：Web/Desktop 共用的 React 工作台；`apps/web`、`apps/desktop` 负责入口与宿主适配。
 
-协议、客户端和场景内核独立于 Java 与 xtream-codec。外部服务接入通过可选适配器，`xtream` feature 默认关闭，启用后仍需显式配置。共享前端不直接导入 Tauri API，业务规则和执行状态由 Rust 宿主统一维护。
+模拟器面向任意兼容的 JT/T 808 服务端，仅通过标准 TCP/UDP 协议连接交互，不引入特定服务端的 HTTP/SSE 适配、运行时参考抽样或专用配置。共享前端不直接导入 Tauri API，业务规则和执行状态由 Rust 宿主统一维护。
 
 ## 协议、公共格式与持久化
 
@@ -48,9 +48,8 @@ cargo test -p jt808-protocol -p jt808-client -p jt808-scenario --locked
 cargo test -p jt808-host -p jt808-web --locked
 cargo fmt --all --check
 
-# 涉及可选集成时同时验证启用和禁用的构建
-cargo test -p xtream-adapter --locked
-cargo test -p jt808-host -p jt808-web --features xtream --locked
+# 离线样本与通用入口
+cargo test -p jt808-testkit --locked
 cargo check -p jt808-cli -p jt808-web --no-default-features --locked
 
 # 前端与原生应用构建按改动需要执行

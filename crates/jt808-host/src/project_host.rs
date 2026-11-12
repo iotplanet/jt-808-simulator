@@ -2,7 +2,7 @@
 use crate::storage::io_error;
 use crate::*;
 use jt808_protocol::{HexBytes, MessageBody, ProtocolVersion, Result};
-use jt808_testkit::{CodecMessage, ComparisonRequest};
+use jt808_testkit::CodecMessage;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -42,7 +42,7 @@ pub struct ProjectHost {
     projects: ProjectService,
     runs: ProjectRunService,
     migration: LegacyMigrationService,
-    capabilities: ReferenceRuntime,
+    capabilities: String,
     events: crate::project_events::ProjectEvents,
     closing: Arc<AtomicBool>,
     closed: Arc<tokio::sync::OnceCell<Result<()>>>,
@@ -125,10 +125,6 @@ pub enum ProjectCall {
     CodecDecode {
         hex: HexBytes,
         version: Option<ProtocolVersion>,
-    },
-    Compare {
-        project_id: String,
-        request: ComparisonRequest,
     },
     ProjectList {
         offset: u32,
@@ -257,21 +253,16 @@ pub enum ProjectCall {
         body: Option<MessageBody>,
         raw_hex: Option<HexBytes>,
     },
+    RunInteract {
+        run_id: String,
+        terminal_id: String,
+        body: Option<MessageBody>,
+        raw_hex: Option<HexBytes>,
+    },
     RunAdvance {
         run_id: String,
         terminal_id: String,
         expected_path: String,
-    },
-    ReferenceSessions {
-        run_id: String,
-        terminal_id: String,
-        page: u32,
-        limit: u32,
-    },
-    ReferenceObserve {
-        run_id: String,
-        terminal_id: String,
-        enabled: bool,
     },
     LegacyClaim {
         former_password: Option<String>,
@@ -302,8 +293,7 @@ impl ProjectHost {
                     former_password: None,
                 } => LegacyMigrationService::unavailable(&accounts).await?,
             };
-            let capabilities =
-                ReferenceRuntime::new(Default::default(), None, &options.execution_location)?;
+            let capabilities = options.execution_location.clone();
             let projects = ProjectService::new(&accounts, options.limits.terminals);
             let events =
                 crate::project_events::ProjectEvents::new(database.clone(), options.events)?;
@@ -509,23 +499,6 @@ impl ProjectHost {
             }
             ProjectCall::CodecEncode { message } => value(inspect_encode(&message)?),
             ProjectCall::CodecDecode { hex, version } => value(inspect_decode(&hex, version)?),
-            ProjectCall::Compare {
-                project_id,
-                request,
-            } => {
-                let config = self
-                    .projects
-                    .get(user, project_id, None)
-                    .await?
-                    .revision
-                    .config;
-                let reference = ReferenceRuntime::new(
-                    config.reference.unwrap_or_default(),
-                    None,
-                    "project-codec",
-                )?;
-                value(reference.compare(request).await?)
-            }
             ProjectCall::ProjectList {
                 offset,
                 limit,
@@ -683,6 +656,16 @@ impl ProjectHost {
                     .send(user, run_id, terminal_id, body, raw_hex)
                     .await
             }
+            ProjectCall::RunInteract {
+                run_id,
+                terminal_id,
+                body,
+                raw_hex,
+            } => {
+                self.runs
+                    .interact(user, run_id, terminal_id, body, raw_hex)
+                    .await
+            }
             ProjectCall::RunAdvance {
                 run_id,
                 terminal_id,
@@ -692,25 +675,6 @@ impl ProjectHost {
                     .advance(user, run_id, terminal_id, expected_path)
                     .await?;
                 Ok(Value::Null)
-            }
-            ProjectCall::ReferenceSessions {
-                run_id,
-                terminal_id,
-                page,
-                limit,
-            } => {
-                self.runs
-                    .reference_sessions(user, run_id, terminal_id, page, limit)
-                    .await
-            }
-            ProjectCall::ReferenceObserve {
-                run_id,
-                terminal_id,
-                enabled,
-            } => {
-                self.runs
-                    .reference_observe(user, run_id, terminal_id, enabled)
-                    .await
             }
             ProjectCall::LegacyClaim { former_password } => {
                 value(self.migration.claim(user, former_password).await?)

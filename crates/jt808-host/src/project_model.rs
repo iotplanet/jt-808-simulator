@@ -1,6 +1,5 @@
 //! Portable host contracts. Identity is supplied by the authenticated host,
 //! never by a project document or a public control request.
-use crate::ReferenceSettings;
 use jt808_protocol::{FormatVersion, SimulatorError};
 use jt808_scenario::{DurationValue, Profile, RunOutcome};
 use serde::{Deserialize, Serialize};
@@ -105,7 +104,9 @@ pub struct ProjectConfig {
     pub resources: BTreeMap<String, String>,
     pub execution: ProjectExecutionPolicy,
     pub retention: RetentionPolicy,
-    pub reference: Option<ReferenceSettings>,
+    /// Compatibility input only. Never activated or written to new revisions.
+    #[serde(default, rename = "reference", skip_serializing)]
+    pub legacy_reference: Option<serde::de::IgnoredAny>,
     /// Provenance only. Runs use the concrete profile/resources without a library lookup.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resource_bindings: Vec<crate::ResourceBinding>,

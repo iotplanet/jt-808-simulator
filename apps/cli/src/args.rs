@@ -9,9 +9,6 @@ pub struct Cli {
     /// Save the JSON result using an atomic file replacement.
     #[arg(long, global = true)]
     pub output: Option<PathBuf>,
-    /// Native reference settings JSON. Default: disabled, no reference network access.
-    #[arg(long, global = true)]
-    pub reference_config: Option<PathBuf>,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -36,7 +33,7 @@ pub enum Command {
     },
     Compare(CompareArgs),
     Load(LoadArgs),
-    /// Show compiled/enabled integration state, without probing reference services.
+    /// Show supported protocol messages without making network connections.
     Capabilities,
 }
 #[derive(Subcommand)]
@@ -99,7 +96,6 @@ fn parse_phone(value: &str) -> jt808_protocol::Result<PhoneNumber> {
 pub enum ReferenceKind {
     None,
     Fixed,
-    Xtream,
 }
 #[derive(Args)]
 pub struct CompareArgs {

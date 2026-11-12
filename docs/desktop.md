@@ -16,7 +16,7 @@ pnpm --filter @jt808/desktop tauri build --debug --no-bundle
 target/debug/jt808-desktop
 ```
 
-macOS 需要 Xcode Command Line Tools；其他平台需 Tauri 对应 SDK/WebView。bundle 当前关闭安装包生成。可选 --features xtream 仅增加项目参考适配器。
+macOS 需要 Xcode Command Line Tools；其他平台需 Tauri 对应 SDK/WebView。bundle 当前关闭安装包生成。使用 `pnpm dev:desktop` 启动；不再提供专用参考集成的构建 feature 或启动脚本。
 
 macOS 使用原生覆盖式标题栏：系统红、黄、绿按钮与工作台工具栏在同一行，保留系统关闭、最小化及全屏行为。登录页和登录后的工作台共用工具栏，顶部显示当前项目名称、公共资源或首页上下文。拖动工具栏空白处和品牌区域可移动窗口，双击沿用系统标题栏行为；项目操作组、主题图标、账号菜单和表单不参与拖动。项目的保存、启动 / 停止和更多菜单位于标题栏右侧，与主题及账号入口用竖线分隔；主区标签栏只负责切换视图。修改密码、退出登录从账号菜单进入。全屏时收回原生按钮的横向留白，退出全屏后恢复。原生窗口外观跟随工作台主题，选择“跟随系统”会解除原生外观锁定，让 macOS 和页面共同跟随系统变化。
 

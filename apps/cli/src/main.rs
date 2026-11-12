@@ -9,7 +9,7 @@ use std::{io::Write, path::Path, process::ExitCode};
 #[tokio::main]
 async fn main() -> ExitCode {
     let args = args::Cli::parse();
-    match commands::execute(args.command, args.reference_config.as_deref())
+    match commands::execute(args.command)
         .await
         .and_then(|mut result| {
             if args.output.is_some() && result.value.get("lastSavedAt").is_some() {

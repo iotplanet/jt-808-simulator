@@ -8,8 +8,7 @@
 
 ```sh
 cargo test -p jt808-protocol -p jt808-client -p jt808-scenario -p jt808-testkit -p jt808-cli -p jt808-host -p jt808-web --locked
-cargo test -p xtream-adapter --locked
-cargo test -p jt808-host -p jt808-web --features xtream --locked
+cargo test -p jt808-testkit -p jt808-host -p jt808-web --locked
 cargo fmt --all --check
 cargo clippy -p jt808-host -p jt808-web --all-targets --locked -- -D warnings
 pnpm check
@@ -51,7 +50,7 @@ CLI 负载验证使用 `scripts/verify-load.py`、`scripts/verify-mixed-transpor
 | UDP 批量分包 | 100 | 6,400 | 43,800 | 0 / 0 |
 | 同任务 50 TCP + 50 UDP | 100 | 6,400 | 6,000 | 0 / 0 |
 
-本项目 mock 与客户端使用同一 Rust codec，适合交互和资源回归，不构成独立协议真值。与 Java 的双向编解码对照需显式指定独立参考平台，保留原始输入、双方结果和逐项差异；方法见 [比较](comparison.md) 和 [xtream-codec 适配](integrations/xtream-codec.md)。目标地址由运行参数提供，仓库不记录实际部署信息。
+本项目 mock 与客户端使用同一 Rust codec，适合交互和资源回归，不构成独立协议真值。独立协议验证使用有来源的固定样本或其他实现导出的已知报文，保留原始输入、期望和逐项差异；方法见 [比较](comparison.md)。目标地址由运行参数提供，仓库不记录实际部署信息。
 
 性能计时、CPU/RSS 口径及旧版受控结果见 [性能方法](performance.md)，当前索引优化见 [终端切换性能](validation/terminal-switch-performance.md)。短跑、平均 CPU、某次 RSS 或构建成功都不能代替至少 72 小时的资源曲线和最终复核。长跑方法见 [project-soak.md](project-soak.md)，实例状态保存在对应输出目录。
 

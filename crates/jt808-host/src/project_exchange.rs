@@ -263,7 +263,7 @@ fn from_profile(profile: Profile, resources: BTreeMap<String, String>) -> Projec
             recovery: RecoveryEntry::Disabled {},
         },
         retention: Default::default(),
-        reference: None,
+        legacy_reference: None,
     }
 }
 fn sanitize(config: &mut ProjectConfig, warnings: &mut Vec<String>) -> Result<()> {
@@ -291,19 +291,8 @@ fn sanitize(config: &mut ProjectConfig, warnings: &mut Vec<String>) -> Result<()
         config.resource_bindings.clear();
         warnings.push("Shared-resource links were detached; complete resolved server settings and original scenario texts are included.".into());
     }
-    if let Some(reference) = &mut config.reference
-        && reference
-            .base_url
-            .as_ref()
-            .is_some_and(|url| url.contains(['@', '?', '#']))
-    {
-        reference.enabled = false;
-        reference.comparison.enabled = false;
-        reference.base_url = None;
-        warnings.push(
-            "Reference URL with embedded credentials/query was removed; configure it locally."
-                .into(),
-        );
+    if config.legacy_reference.take().is_some() {
+        warnings.push("旧版参考集成配置已忽略；项目仅通过标准 JT/T 808 连接运行。".into());
     }
     for (name, text) in &mut config.resources {
         validate_resource_name(name)?;

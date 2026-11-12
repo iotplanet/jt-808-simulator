@@ -569,7 +569,7 @@ fn from_profile(profile: Profile, resources: BTreeMap<String, String>) -> Projec
             recovery: RecoveryEntry::Disabled {},
         },
         retention: Default::default(),
-        reference: None,
+        legacy_reference: None,
     }
 }
 fn scene_resources(

@@ -29,32 +29,24 @@ import {FrozenTool} from './project-frozen-tool';
 import type {DataViewMode} from './project-data-view';
 const DateTimePicker=lazy(()=>import('./date-time-picker').then(module=>({default:module.DateTimePicker})));
 const query=(terminalId:string|null=null,before:PacketCursor|null=null)=>({terminalId,from:null,until:null,before,limit:30});
-export function projectCodecAdapter(adapter:ProjectAdapter,projectId:string,runId?:string):HostAdapter {
+export function projectCodecAdapter(adapter:ProjectAdapter,runId?:string):HostAdapter {
  return {kind:adapter.kind,
   async call(operation,input){let result:unknown;const data=input as Record<string,unknown>;
    switch(operation){
     case 'codecEncode':result=await adapter.call('codecEncode',input as Operations['codecEncode']['input']);break;
     case 'codecDecode':result=await adapter.call('codecDecode',input as Operations['codecDecode']['input']);break;
-    case 'compare':result=await adapter.call('compare',{projectId,request:input as Json});break;
     case 'event':{
      if(!runId)throw new Error('请先选择当前项目的运行。');
      const body=await adapter.call('runPacket',{runId,eventId:String(data.eventId)});
      if(body.state==='gap')throw new Error(`报文已清理或不可用：${body.reason}`);result=body.entry;break;
     }
-    case 'send':if(!runId)throw new Error('当前没有运行。');result=await adapter.call('runSend',{runId,terminalId:String(data.terminalId),...(data.rawHex?{rawHex:String(data.rawHex)}:{body:data.body as Json})});break;
     default:throw new HostError({category:'configuration',message:'此操作需要明确的项目上下文。'});
    }
    return result as never;
   },subscribe:()=>()=>{},openFile:()=>adapter.openFile(),saveFile:(name,content)=>adapter.saveFile(name,content),preference:async()=>null,setPreference:async()=>{},
  };
 }
-export function useProjectTask(adapter:ProjectAdapter,project:ProjectSummary,runId:string|undefined,onError:(e:unknown)=>void):TaskSummary|undefined {
- const monitor=usePoll(()=>runId?adapter.call('runMonitor',{runId}):Promise.resolve(null),[adapter,runId],onError,1500,'task');
- if(!monitor||!runId)return undefined;
- const run=monitor.run;const snapshot=object(monitor.snapshot);
- return {id:runId,requestId:run.requestId,kind:'batch',state:run.lifecycle==='finished'?run.outcome??'interrupted':'running',createdAt:run.createdAt,updatedAt:run.updatedAt,target:project.name,terminalCount:Array.isArray(snapshot.terminals)?snapshot.terminals.length:0,snapshot:monitor.snapshot,historyGap:false};
-}
-const monitorTools=[['send','手动交互'],['scenario','场景与参考'],['anomalies','异常上下文'],['persistence','保留与落盘'],['metrics','指标历史'],['frozen','冻结配置']] as const;
+const monitorTools=[['send','手动交互'],['scenario','场景执行'],['anomalies','异常上下文'],['persistence','保留与落盘'],['metrics','指标历史'],['frozen','冻结配置']] as const;
 type MonitorTool=(typeof monitorTools)[number][0];
 export function ProjectMonitor({adapter,runId,project,controlResult,perform,onError}:{adapter:ProjectAdapter;runId?:string;project:ProjectSummary;controlResult?:ProjectControlReceipt;perform:Perform;onError:(e:unknown)=>void}){
  if(!runId)return <div className="project-monitor"><ProjectControlBar project={project} receipt={controlResult}/><Empty>此项目没有活动运行。启动后直接在这里查看终端；历史运行可从“运行历史”打开。</Empty></div>;
@@ -72,7 +64,7 @@ function RunningMonitor({adapter,runId,project,controlResult,perform,onError}:{a
  // The poll value is already fenced by terminal/query scope. Copying it to
  // state in an effect added another render and briefly exposed the old page.
  const page=usePoll(async()=>terminalId?adapter.call('runPackets',{runId,query:{...query(terminalId,before),from:from||null,until:until||null}}):{entries:[],next:null,gaps:[]},[adapter,runId,terminalId,before,from,until],onError,1000,'packets');
- const legacy=useMemo(()=>projectCodecAdapter(adapter,project.id,runId),[adapter,project.id,runId]);
+ const legacy=useMemo(()=>projectCodecAdapter(adapter,runId),[adapter,project.id,runId]);
  const run=monitor?.run;const state=object(monitor?.snapshot);const terminals=Array.isArray(state.terminals)?state.terminals:[];
  const task:TaskSummary={id:runId,requestId:run?.requestId??'',kind:'batch',state:run?.lifecycle==='finished'?run.outcome??'interrupted':'running',createdAt:run?.createdAt??'',updatedAt:run?.updatedAt??'',target:project.name,terminalCount:terminals.length,snapshot:monitor?.snapshot??null,historyGap:false};
  const events=page?.entries??[];
@@ -90,8 +82,8 @@ function RunningMonitor({adapter,runId,project,controlResult,perform,onError}:{a
  <TerminalMonitor {...{task,snapshot}} adapter={legacy} onTerminalSelect={selectTerminal} focusTerminalId={focus} focusRevision={focusRevision}/>
  <RecordingGaps gaps={page?.gaps??[]} persistence={state.packetPersistence} onShowRecording={()=>showTool('persistence')}/>
  <ProjectToolTabs label="终端监控工具" tabs={monitorTools} active={activeTool} onSelect={setActiveTool} regionLabel="终端工具区" className="monitor-tools" panelClassName="monitor-tools-panel" context={activeTool==='persistence'||activeTool==='frozen'||activeTool==='anomalies'?<span className="monitor-tools-terminal">本次运行 · 所有终端</span>:<span className="monitor-tools-terminal" title={terminalId}>当前终端 <code>{terminal.phoneNumber??(terminalId||'未选择')}</code></span>}>
-   {activeTool==='send'&&<ManualTool {...{adapter,runId,terminalId,send,setSend,isRaw,setIsRaw,perform}} version={terminal.version} canSend={run?.lifecycle==='running'} view={sendView} setView={setSendView}/>}
-   {activeTool==='scenario'&&<ScenarioTool key={terminalId} {...{adapter,runId,terminalId,monitor,onError,perform}}/>}
+   {activeTool==='send'&&<ManualTool key={terminalId} {...{adapter,runId,terminalId,send,setSend,isRaw,setIsRaw,perform}} version={terminal.version} canSend={run?.lifecycle==='running'} view={sendView} setView={setSendView}/>}
+   {activeTool==='scenario'&&<ScenarioTool key={terminalId} {...{adapter,runId,terminalId,onError}}/>}
    {activeTool==='anomalies'&&<AnomalyTool {...{adapter,runId,onError}} onFocus={(id,first,last)=>{selectTerminal(id);setFocus(id);setFocusRevision(n=>n+1);setFrom(first);setUntil(last);setFiltersOpen(true);}}/>}
    {activeTool==='persistence'&&<RecordingStatus monitor={monitor}/>}
    {activeTool==='metrics'&&<MetricTool key={`${terminalId}:${from}:${until}`} {...{adapter,runId,terminalId,from,until,onError}}/>}

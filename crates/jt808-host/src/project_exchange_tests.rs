@@ -52,6 +52,11 @@ async fn project_roundtrip_preserves_mixed_targets_versions_numbers_and_precise_
         .unwrap();
     let id = imported.project.summary.id.clone();
     assert!(!imported.project.summary.auto_run_on_host_start);
+    assert!(
+        json!(imported.project.revision.config)
+            .get("reference")
+            .is_none()
+    );
     let exported = projects.export_project(&alice, id.clone()).await.unwrap();
     let copied = projects
         .import_document(
@@ -310,17 +315,6 @@ async fn import_rejects_foreign_control_and_paths_and_removes_credential_literal
         !json!(imported.project.revision.config)
             .to_string()
             .contains("never-export-this")
-    );
-    assert!(
-        imported
-            .project
-            .revision
-            .config
-            .reference
-            .as_ref()
-            .unwrap()
-            .base_url
-            .is_none()
     );
     let exported = projects
         .export_project(&alice, imported.project.summary.id)

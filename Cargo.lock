@@ -2009,7 +2009,6 @@ dependencies = [
  "sha2",
  "subtle",
  "tokio",
- "xtream-adapter",
 ]
 
 [[package]]
@@ -5161,20 +5160,6 @@ dependencies = [
  "libc",
  "once_cell",
  "pkg-config",
-]
-
-[[package]]
-name = "xtream-adapter"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "jt808-client",
- "jt808-protocol",
- "jt808-testkit",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 # JT808 Simulator
 
-独立的 Rust JT/T 808 客户端模拟器，支持 2011、2013、2019，提供 CLI、Tauri Desktop 与可部署 Web。三入口共用协议、终端、场景和公共 JSON；通用功能无需 Java 或 xtream-codec，可选适配器默认关闭。
+独立的 Rust JT/T 808 客户端模拟器，支持 2011、2013、2019，提供 CLI、Tauri Desktop 与可部署 Web。三入口共用协议、终端、场景和公共 JSON；面向任意兼容的 JT/T 808 服务端，不依赖特定服务端的管理接口。
 
 已实现注册鉴权、通用应答、心跳、注销、位置/查询/批量位置 0x0704、参数设置查询、属性查询、文本下发、未知数据保留和分包重组。2011/2013 使用相同的报文头格式，具体版本由显式配置确定。范围见 [消息矩阵](docs/messages.md)。
 
@@ -56,7 +56,7 @@ Desktop 直接使用本机 IPC，不要求 Web 服务；见 [Desktop 文档](doc
 
 - [公共格式及相对资源](docs/formats.md)
 - [协议](docs/protocol.md)、[终端](docs/terminal.md)、[场景](docs/scenarios.md)
-- [独立比较](docs/comparison.md)、[可选 xtream-codec](docs/integrations/xtream-codec.md)
+- [独立样本与离线比较](docs/comparison.md)
 - [验证方法与边界](docs/verification.md)、[需求与证据](docs/requirements-verification.md)、[验证文档约定](docs/validation/README.md)
 - [IDE 与百终端性能验证](docs/performance.md)
 

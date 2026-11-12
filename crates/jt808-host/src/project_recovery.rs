@@ -99,11 +99,6 @@ impl Coordinator {
             prepared,
             run_id: id.clone(),
             deadline: candidate.deadline.clone(),
-            reference: ReferenceRuntime::new(
-                candidate.config.reference.clone().unwrap_or_default(),
-                None,
-                &self.service.execution_location,
-            )?,
         };
         self.check_capacity(std::slice::from_ref(&project))?;
         let group = RunGroupSummary {

@@ -230,6 +230,12 @@ pub struct ReceivedResponse {
     pub message: LogicalMessage,
     pub body: MessageBody,
 }
+impl ReceivedResponse {
+    /// A matched reply may still reject the request at the protocol business layer.
+    pub fn business_error(&self) -> Option<SimulatorError> {
+        business_error(&self.body)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -303,6 +309,15 @@ impl SentRequest {
         self.response.is_some()
     }
     pub async fn wait(self) -> Result<ReceivedResponse> {
+        let response = self.wait_received().await?;
+        match response.business_error() {
+            Some(error) => Err(error),
+            None => Ok(response),
+        }
+    }
+    /// Preserve matched negative replies for interactive inspection. Transport,
+    /// timeout and cancellation errors remain errors; callers inspect business_error.
+    pub async fn wait_received(self) -> Result<ReceivedResponse> {
         self.response
             .ok_or_else(|| {
                 SimulatorError::new(
@@ -1398,7 +1413,7 @@ impl Runner {
             error: error.clone(),
         });
         if let Some(reply) = pending.value.response {
-            let _ = reply.send(error.clone().map_or_else(|| Ok(response.clone()), Err));
+            let _ = reply.send(Ok(response.clone()));
         }
         self.publish();
         if let Some(error) = error {

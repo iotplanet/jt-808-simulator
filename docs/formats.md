@@ -55,11 +55,11 @@ Web 在服务器工作区内保存配置和场景，按资源位置解析相同�
 
 ## 项目交换文档
 
-项目使用独立的 `formatVersion: 1`、`documentType: "project"` 封套，包含名称、说明及 `config`。`config` 保存原 profile、相对场景资源原文、执行/重连/恢复及观测保留策略和可选参考设置。完整的[混合百终端持续项目](../examples/projects/mixed-terminal-project.json)包含三版、TCP/UDP、20 位号码和字符串种子；它是配置示例，不代表已经完成长跑验收。
+项目使用独立的 `formatVersion: 1`、`documentType: "project"` 封套，包含名称、说明及 `config`。`config` 保存原 profile、相对场景资源原文、执行/重连/恢复及观测保留策略。旧文档中的 `config.reference` 只作为兼容输入忽略，新修订及导出不再包含该字段。完整的[混合百终端持续项目](../examples/projects/mixed-terminal-project.json)包含三版、TCP/UDP、20 位号码和字符串种子；它是配置示例，不代表已经完成长跑验收。
 
 项目导出不包含数据库身份、账号、会话、活动运行或运行意图。资源原文使用字符串存储，未修改的 JSON 文本及任意精度数字可精确保留。导入总是创建当前账号的新本地项目，默认停止、自动运行关闭；外来 owner、运行意图等字段会被拒绝，相对资源缺失或越界时不提交项目。
 
-普通导出及导入会移除已知凭据字面量（password/token/secret/bearer/apiKey/authenticationCode 等字段，包含相应命名变量），并提供具体资源提示；带内嵌账号或查询串的参考 URL 会移除并禁用参考能力。需要的值应在目标执行端检查后配置。用户自行在其他业务字符串或原始 Hex 中嵌入的数据属于场景内容，交换前仍需核对；宿主会话和参考 bearer 从不进入项目交换结构。
+普通导出及导入会移除已知凭据字面量（password/token/secret/bearer/apiKey/authenticationCode 等字段，包含相应命名变量），并提供具体资源提示；旧参考配置整体忽略，其中的地址与凭据不会进入新导出。需要的值应在目标执行端检查后配置。用户自行在其他业务字符串或原始 Hex 中嵌入的数据属于场景内容，交换前仍需核对；宿主会话不进入项目交换结构。
 
 旧 profile 导入保留有限时长语义及全部引用场景。独立 scenario 导入需要同时提供目标 profile，新资源绑定到该项目的 `scenarios/imported.json`。旧 RunReport 导入为一个停止项目及独立历史运行，保留原结果并标注“导入、未在本机执行”；原运行标识不成为本地身份，来源路径与宿主集成数据不会作为本地文件访问能力。
 

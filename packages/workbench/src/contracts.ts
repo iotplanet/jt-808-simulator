@@ -7,8 +7,7 @@ export class HostError extends Error {
   readonly detail: SimulatorError;
   constructor(detail: SimulatorError) { super(detail.message); this.name = "HostError"; this.detail = detail; }
 }
-export interface ReferenceAvailability { id: string; compiled: boolean; configured: boolean; enabled: boolean; executionLocation: string; sampling: Json }
-export interface Capabilities { formatVersion: 1; executionLocation: string; reference: ReferenceAvailability; messages: MessageCapability[] }
+export interface Capabilities { formatVersion: 1; executionLocation: string; messages: MessageCapability[] }
 export interface MessageCapability { messageId: number; name: string; versions: Edition[] }
 export interface ServerAddress { transport: "tcp" | "udp"; host: string; port: number }
 export interface GroupConfig { name?: string; version: Edition; range: { start: string; end: string }; count: number; scenario?: string; server?: Partial<ServerAddress> }
@@ -46,7 +45,7 @@ export interface SharedResourceUsagePage {entries:SharedResourceUsage[];total:nu
 export interface ResourceChange {target:ResourceTarget;before:Json;after:Json}
 export interface SharedResourceUpdatePreview {resource:SharedResourceDetails;projects:{projectId:string;name:string;expectedRevision:number;activeRun:boolean;changes:ResourceChange[]}[]}
 export interface ProjectServerDefaults {host:string;tcpPort:number|null;udpPort:number|null}
-export interface ProjectConfig { profile: Profile;serverDefaults?:ProjectServerDefaults|null; resources: Record<string, string>; execution: ProjectExecutionPolicy; retention: RetentionPolicy; reference: Json | null;resourceBindings?:ResourceBinding[] }
+export interface ProjectConfig { profile: Profile;serverDefaults?:ProjectServerDefaults|null; resources: Record<string, string>; execution: ProjectExecutionPolicy; retention: RetentionPolicy;resourceBindings?:ResourceBinding[] }
 export type RunLifecycle = "accepted" | "running" | "stopping" | "finished";
 export interface RunHealth { state: "healthy" | "degraded"; reasons: string[]; lastSentAt: string | null; lastReceivedAt: string | null; lastPersistedAt: string | null; droppedObservations: number }
 export interface ProjectRunSummary { id: string; projectId: string; revision: number; requestId: string; lifecycle: RunLifecycle; outcome: "passed" | "failed" | "cancelled" | "interrupted" | null; health: RunHealth; createdAt: string; updatedAt: string; deadlineAt: string | null; resumedFromRunId: string | null }
@@ -73,7 +72,7 @@ export interface RunGroupSummary { id: string; requestId: string; members: RunGr
 export interface ProjectDocument { formatVersion: 1; documentType: "project"; name: string; description: string; config: ProjectConfig }
 export type TaskState = "running" | "passed" | "failed" | "cancelled" | "interrupted";
 export interface TaskSummary { id: string; requestId: string; kind: "batch" | "scenario" | "terminal"; state: TaskState; createdAt: string; updatedAt: string; target: string; terminalCount: number; snapshot: Json; historyGap: boolean }
-export interface TimelineEntry { id: string; taskId: string; source: "terminal" | "scenario" | "xtreamSse" | "host"; terminalId: string | null; messageId: number | null; direction: "send" | "receive" | "state"; status: string; timestamp: string; requestId: string | null; detail: Json }
+export interface TimelineEntry { id: string; taskId: string; source: "terminal" | "scenario" | "host"; terminalId: string | null; messageId: number | null; direction: "send" | "receive" | "state"; status: string; timestamp: string; requestId: string | null; detail: Json }
 export interface WorkspaceSnapshot { formatVersion: 1; cursor: string; tasks: TaskSummary[]; events: TimelineEntry[]; droppedEvents: number; eventRetention?: number; updatedAt: string }
 export interface HostEvent { cursor: string; type: "snapshot" | "resync" | "update"; snapshot?: WorkspaceSnapshot; reason?: string; eventsDelta?: boolean }
 export interface ScenarioPage { progress: Record<string,Json>; steps: Json[]; total: number; offset: number; dropped: number; historyGap?: boolean }
@@ -83,7 +82,6 @@ export interface Operations {
   capabilities: { input: Record<string, never>; output: Capabilities };
   codecEncode: { input: { message: CodecMessage }; output: CodecInspection };
   codecDecode: { input: { hex: string; version?: Edition }; output: CodecInspection };
-  compare: { input: { formatVersion: 1; message: CodecMessage }; output: Json };
   plan: { input: { profile: Profile; resources?: Record<string, string>; resourceBase?:string }; output: RunPreview };
   snapshot: { input: Record<string, never>; output: WorkspaceSnapshot };
   overview: { input: Record<string, never>; output: WorkspaceSnapshot };
@@ -95,9 +93,6 @@ export interface Operations {
   task: { input: { taskId: string }; output: TaskSummary };
   send: { input: { taskId: string; terminalId: string; body?: MessageBody; rawHex?: string }; output: { requestId: string } };
   report: { input: { taskId: string }; output: Json };
-  referenceConfigure: { input: { settings: Json }; output: ReferenceAvailability };
-  referenceObserve: { input: { taskId:string; terminalId:string; enabled:boolean }; output:Json };
-  referenceSessions: { input: { taskId:string; terminalId:string }; output:Json };
   resources: { input: Record<string, never>; output: string[] };
   resourceRead: { input: { name: string }; output: ResourceDocument };
   resourceSave: { input: { name: string; content: string }; output: ResourceDocument };

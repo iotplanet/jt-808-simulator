@@ -11,11 +11,12 @@ async function register(page:Page,name:string){await page.goto('/');await page.g
 async function choose(page:Page,label:string,value:string){
  const radioGroup=page.getByRole('radiogroup',{name:label});
  if(await radioGroup.count()){
-  const radio=radioGroup.getByRole('radio',{name:value.toUpperCase(),exact:true});
+  const radio=radioGroup.getByRole('radio').and(radioGroup.locator(`[value=${JSON.stringify(value)}]`));
   await radio.locator('xpath=ancestor::*[@data-slot="radio"]').locator('[data-slot="radio-content"]').click();await expect(radio).toBeChecked();return;
  }
  await page.locator(`button[aria-label=${JSON.stringify(label)}]`).click();const list=label==='主题'?page.getByRole('menu',{name:'主题',exact:true}):page.getByRole('listbox');if(label==='主题')await list.getByRole('menuitemradio',{name:({dark:'经典深色',light:'明亮浅色',system:'跟随系统'} as Record<string,string>)[value],exact:true}).click();else await list.locator(`[data-value=${JSON.stringify(value)}]`).click();await expect(list).toHaveCount(0);}
 async function projectAction(page:Page,name:string){await page.getByRole('button',{name:'更多项目操作',exact:true}).click();await page.getByRole('menuitem',{name,exact:true}).click();await expect(page.getByRole('menu',{name:'更多项目操作',exact:true})).toHaveCount(0);}
+async function chooseDurationUnit(page:Page,label:string,unit:string){await page.getByRole('button',{name:`${label}单位`,exact:true}).click();const menu=page.getByRole('menu',{name:`${label}单位`,exact:true});await menu.locator(`[data-value=${JSON.stringify(unit)}]`).click();await expect(menu).toHaveCount(0);}
 async function revisionAction(page:Page,name:string){await page.getByRole('button',{name:'修订与兼容导出',exact:true}).click();await page.getByRole('menuitem',{name,exact:true}).click();await expect(page.getByRole('menu',{name:'修订与兼容导出',exact:true})).toHaveCount(0);}
 async function accountAction(page:Page,name:string){await page.locator('.account-name-button').click();await page.getByRole('menuitem',{name,exact:true}).click();}
 async function openResourceInspector(page:Page,tab:'历史版本'|'项目引用'='历史版本'){await page.getByRole('button',{name:'查看版本与项目引用',exact:true}).click();const drawer=page.getByRole('dialog',{name:'版本与项目引用',exact:true});await expect(drawer).toBeVisible();await drawer.getByRole('tab',{name:tab,exact:true}).click();return drawer;}
@@ -113,9 +114,9 @@ test('project editors retain invalid inputs, codec drafts and frozen revisions; 
  const b=await rpc(page,'projectCreate',{name:'编辑器 B',description:'',config:c});
  await page.getByRole('treeitem',{name:'编辑器 A'}).click();
  await page.keyboard.press('Alt+2');await expect(page.getByLabel('公共主机')).toBeVisible();
- await page.getByRole('tab',{name:'连接与生成',exact:true}).click();await page.getByLabel('连接限制 JSON',{exact:true}).fill('{ invalid draft');
+ await page.getByRole('tab',{name:'连接与生成',exact:true}).click();await page.getByRole('tablist',{name:'连接与生成编辑方式',exact:true}).getByRole('tab',{name:'JSON 高级编辑',exact:true}).click();await page.getByLabel('连接限制 JSON',{exact:true}).fill('{ invalid draft');
  await page.getByRole('treeitem',{name:'编辑器 B'}).click();await page.getByRole('treeitem',{name:'编辑器 A'}).click();await page.keyboard.press('Alt+2');await page.getByRole('tab',{name:'连接与生成',exact:true}).click();await expect(page.getByLabel('连接限制 JSON',{exact:true})).toHaveText('{ invalid draft');
- await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('alert')).toContainText('JSON 尚未完整');await page.getByLabel('连接限制 JSON',{exact:true}).fill('{}');
+ await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('alert')).toContainText('连接与生成有未完成或无效的输入');await page.getByLabel('连接限制 JSON',{exact:true}).fill('{}');
  await page.keyboard.press('Alt+3');await (await sceneSource(page)).fill('{ incomplete scene');await page.keyboard.press('Alt+6');
  await page.getByLabel('结构化消息',{exact:true}).fill('{ unfinished message');await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();await page.getByLabel('原始 Hex',{exact:true}).fill('7E 01 7D');
  await page.getByRole('treeitem',{name:'编辑器 B'}).click();await page.keyboard.press('Alt+6');await expect(page.getByLabel('结构化消息',{exact:true})).not.toHaveText('{ unfinished message');
@@ -261,7 +262,7 @@ test('monitor tool tabs preserve terminal and unfinished input, load on demand a
  await expect(tools.getByRole('textbox',{name:'手动报文',exact:true})).toHaveCount(0);
  await manualTabs.getByRole('tab',{name:'原始 JSON',exact:true}).click();
  const draft='{"type":"heartbeat","unfinished":';await page.getByLabel('手动报文',{exact:true}).fill(draft);
- await tabs.getByRole('tab',{name:'场景与参考',exact:true}).click();await expect.poll(()=>reads.runScenario??0).toBeGreaterThan(0);await expect(page.getByLabel('手动报文',{exact:true})).toHaveCount(0);
+ await tabs.getByRole('tab',{name:'场景执行',exact:true}).click();await expect.poll(()=>reads.runScenario??0).toBeGreaterThan(0);await expect(page.getByLabel('手动报文',{exact:true})).toHaveCount(0);
  await tabs.getByRole('tab',{name:'异常上下文',exact:true}).click();await expect.poll(()=>reads.runAnomalies??0).toBeGreaterThan(0);
  await tabs.getByRole('tab',{name:'保留与落盘',exact:true}).click();
  await expect(tools.locator('.monitor-tools-terminal')).toHaveText('本次运行 · 所有终端');
@@ -285,7 +286,7 @@ test('monitor tool tabs preserve terminal and unfinished input, load on demand a
  await expect(tabs.getByRole('tab',{selected:true})).toHaveCount(1);await expect(tools.locator('.monitor-tools-panel')).toHaveCount(1);await expect(tools.getByRole('tablist',{name:'冻结配置显示方式',exact:true}).getByRole('tab',{selected:true})).toHaveCount(1);
  await tabs.getByRole('tab',{name:'冻结配置',exact:true}).focus();await page.keyboard.press('Home');await expect(page.getByLabel('手动报文',{exact:true})).toHaveText(draft);
  await setChecked(page,'原始 Hex（保持输入字节）');await page.getByLabel('手动报文',{exact:true}).fill('7E00');
- await page.keyboard.press('Tab');await tabs.getByRole('tab',{name:'手动交互',exact:true}).focus();await page.keyboard.press('ArrowRight');await expect(tabs.getByRole('tab',{name:'场景与参考',exact:true})).toHaveAttribute('aria-selected','true');await page.keyboard.press('ArrowLeft');
+ await page.keyboard.press('Tab');await tabs.getByRole('tab',{name:'手动交互',exact:true}).focus();await page.keyboard.press('ArrowRight');await expect(tabs.getByRole('tab',{name:'场景执行',exact:true})).toHaveAttribute('aria-selected','true');await page.keyboard.press('ArrowLeft');
  await expect(page.getByLabel('原始 Hex（保持输入字节）',{exact:true})).toBeChecked();await expect(page.getByLabel('手动报文',{exact:true})).toHaveText('7E00');
  const counts={...reads};await page.waitForTimeout(5200);expect(reads).toEqual(counts);
  await page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true}).click();await expect(tools.locator('.monitor-tools-terminal')).toContainText('00000000015800000002');
@@ -313,7 +314,7 @@ test('monitor visual tools explain checkpoints and retained evidence without req
  const runId=group.members[0].runId;
  await expect.poll(async()=>(await rpc(page,'runMonitor',{runId})).snapshot.terminals.length).toBe(1);
  const terminalId=(await rpc(page,'runMonitor',{runId})).snapshot.terminals[0].id;
- const at='2026-11-06T12:44:47.703Z';let referencePage:number|undefined;let evidencePacketReads=0;let showSteps=false;
+ const at='2026-11-06T12:44:47.703Z';let evidencePacketReads=0;let showSteps=false;
  const event={id:'independent-evidence',taskId:runId,source:'terminal',terminalId,messageId:2,direction:'send',status:'sent',timestamp:at,requestId:'evidence-request',detail:{frames:['7E007E'],serial:1}};
  const anomaly={id:'visual-anomaly',terminalId,kind:'requestTimeout',firstAt:at,lastAt:at,occurrences:2,retainedEvents:1,omittedEvents:3,truncated:true};
  await page.route('**/api/v1/rpc',async route=>{
@@ -323,14 +324,13 @@ test('monitor visual tools explain checkpoints and retained evidence without req
    case 'runMetrics':await route.fulfill({json:{buckets:[{terminalId,bucketAt:at,bucketSeconds:60,counts:{sentMessages:7,receivedMessages:6,successfulOperations:6,failedOperations:0,timedOutOperations:1,retries:0,confirmedPositionPoints:5}}],cumulative:{[terminalId]:{sentMessages:999,receivedMessages:998,successfulOperations:997,failedOperations:0,timedOutOperations:1,decodeErrors:0,retries:0,confirmedPositionPoints:990}},next:null,gaps:[{reason:'metricRetention',firstAt:at,lastAt:at,affectedEvents:10}]}});return;
    case 'runAnomalies':await route.fulfill({json:{entries:[anomaly],next:null,gaps:[]}});return;
    case 'runAnomaly':await route.fulfill({json:{state:'available',context:{summary:anomaly,events:[event]}}});return;
-   case 'referenceSessions':referencePage=input.page;await route.fulfill({json:{source:'xtreamSessionQuery',queriedAt:at,original:{records:[{terminalId,protocolVersion:'VERSION_2019'}],total:1}}});return;
    case 'runPacket':if(input.eventId==='independent-evidence')evidencePacketReads++;break;
   }
   await route.continue();
  });
  await page.getByRole('treeitem',{name:'可视化监控工具',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();
  const tools=page.getByRole('region',{name:'终端工具区',exact:true});const tabs=tools.getByRole('tablist',{name:'终端监控工具',exact:true});
- await tabs.getByRole('tab',{name:'场景与参考',exact:true}).click();
+ await tabs.getByRole('tab',{name:'场景执行',exact:true}).click();
  await expect(tools.getByRole('heading',{name:'长跑摘要',exact:true})).toBeVisible();
  await expect(tools.locator('.recording-fact').filter({hasText:'累计完成步骤'})).toContainText('187');
  await expect(tools).toContainText('此快照未提供可查询的步骤明细，不代表场景没有执行');
@@ -339,8 +339,7 @@ test('monitor visual tools explain checkpoints and retained evidence without req
  const stepRow=tools.getByRole('grid',{name:'场景执行步骤',exact:true}).locator('.expandable-table-row').first();
  await stepRow.getByRole('gridcell').first().click();await expect(tools.locator('.monitor-data-detail-row')).toHaveCount(0);
  await stepRow.getByRole('gridcell').first().click();await expect(tools.locator('.monitor-data-detail-row')).toContainText('步骤详情 · loop[3].assert');
- await tools.getByRole('button',{name:'查询参考会话',exact:true}).click();await expect(tools.getByRole('grid',{name:'参考服务会话',exact:true})).toContainText('VERSION_2019');expect(referencePage).toBe(0);
- await tools.getByRole('tablist',{name:'场景与参考显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();await expect(tools.locator('.json-view')).toContainText('completedSteps');
+ await tools.getByRole('tablist',{name:'场景执行显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();await expect(tools.locator('.json-view')).toContainText('completedSteps');
  await tabs.getByRole('tab',{name:'指标历史',exact:true}).click();
  await expect(tools.locator('.recording-fact').filter({hasText:'发送消息'})).toContainText('999');
  await expect(tools.getByRole('grid',{name:'终端指标时间桶',exact:true})).toContainText('7 / 6');
@@ -496,6 +495,160 @@ test('project view tabs deduplicate, preserve drafts and runs, close independent
 });
 
 
+test('execution settings preserve policy drafts and select exact project recovery resources without starting runs',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));await register(page,`execution-${Date.now()}`);
+ const source='{\n  "formatVersion": 1, "name": "独立恢复入口", "variables": {"seed":18446744073709551615}, "steps": []\n}';
+ const c=config();c.execution.duration={mode:'finite',duration:'60s'};c.profile.groups=c.profile.groups.map(group=>({...group,count:1}));c.resources['scenarios/resume.json']=source;c.resources['scenarios/other.json']=source;c.profile.scenario='scenarios/resume.json';
+ const a=await rpc(page,'projectCreate',{name:'运行策略 A',description:'',config:c});
+ const missing=config();missing.execution.recovery={source:'scenario',reference:'scenarios/missing.json'};
+ await rpc(page,'projectCreate',{name:'运行策略 B',description:'',config:missing});
+ const mutations:string[]=[];page.on('request',request=>{if(request.url().endsWith('/api/v1/rpc')){const operation=request.postDataJSON()?.operation;if(['projectSave','projectsStart','projectsStop','projectAutoRun'].includes(operation))mutations.push(operation);}});
+ await page.getByRole('treeitem',{name:'运行策略 A',exact:true}).click();await page.keyboard.press('Alt+2');
+ const tabs=page.getByRole('tablist',{name:'终端配置工具',exact:true});await tabs.getByRole('tab',{name:'运行与恢复',exact:true}).click();
+ for(const name of ['启动与时长','断线与失败','宿主恢复入口'])await expect(page.getByRole('region',{name,exact:true})).toBeVisible();
+ await expect(page.getByRole('region',{name:'宿主恢复入口',exact:true})).toContainText('当前分组使用了自定义场景');
+ const helpTip=page.getByRole('tooltip'),durationInput=page.getByRole('textbox',{name:'运行时长',exact:true});
+ await durationInput.focus();await page.mouse.move(5,5);await page.getByRole('button',{name:'运行时长说明',exact:true}).hover();await expect(helpTip).toContainText('时限包含渐进接入阶段');await expect(durationInput).toBeFocused();await page.keyboard.press('Escape');await expect(helpTip).toHaveCount(0);
+ await page.getByRole('button',{name:'运行方式说明',exact:true}).focus();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');await expect(helpTip).toContainText('不会循环重跑');await page.keyboard.press('Escape');await expect(helpTip).toHaveCount(0);
+ for(const [label,note] of [['运行方式','周期活动'],['运行时长','原截止时间'],['渐进接入','100 个终端'],['重连策略','可恢复的连接故障'],['重连次数','成功重连后也不会归零'],['局部失败','不会停止其他项目'],['安全恢复入口','仅选择入口不会启动项目']]){
+  await page.getByRole('button',{name:`${label}说明`,exact:true}).click();await expect(helpTip).toContainText(note);await page.keyboard.press('Escape');await expect(helpTip).toHaveCount(0);
+ }
+ await expect(page.getByRole('button',{name:'保存',exact:true})).toBeDisabled();expect(mutations).toEqual([]);
+ await page.locator('.execution-field').filter({has:durationInput}).locator('.field-help-label>.label').click();await expect(durationInput).toBeFocused();
+ await page.locator('.execution-field').filter({has:page.getByRole('spinbutton',{name:'重连次数',exact:true})}).locator('.field-help-label>.label').click();await expect(page.getByRole('spinbutton',{name:'重连次数',exact:true})).toBeFocused();
+ await choose(page,'运行方式','finite');await page.getByRole('textbox',{name:'运行时长',exact:true}).fill('125');await chooseDurationUnit(page,'运行时长','m');await expect(page.getByRole('textbox',{name:'运行时长',exact:true})).toHaveValue('125');await expect(page.getByRole('button',{name:'运行时长单位',exact:true})).toHaveText('m');await chooseDurationUnit(page,'运行时长','s');await choose(page,'运行方式','continuous');
+ await page.getByRole('spinbutton',{name:'重连次数',exact:true}).fill('8');await choose(page,'重连策略','continuous');
+ await page.getByRole('textbox',{name:'渐进接入',exact:true}).fill('10');await chooseDurationUnit(page,'渐进接入','ms');await expect(page.getByRole('button',{name:'渐进接入单位',exact:true})).toHaveText('ms');await chooseDurationUnit(page,'渐进接入','s');await choose(page,'局部失败','stopProject');
+ await choose(page,'安全恢复入口','scenario');await expect(page.getByRole('region',{name:'宿主恢复入口',exact:true})).toContainText('请选择项目中的独立恢复场景');
+ await page.getByRole('button',{name:'恢复场景说明',exact:true}).click();await expect(helpTip).toContainText('所有分组的共同入口');await expect(page.getByRole('listbox')).toHaveCount(0);await page.keyboard.press('Escape');await expect(helpTip).toHaveCount(0);
+ const recoverySelect=page.locator('button[aria-label="恢复场景引用"]');await page.locator('.execution-field').filter({has:recoverySelect}).locator('.field-help-label>.label').click();await expect(recoverySelect).toBeFocused();await page.keyboard.press('Escape');
+ await choose(page,'恢复场景引用','scenarios/resume.json');await choose(page,'安全恢复入口','disabled');
+ await page.getByRole('treeitem',{name:'运行策略 B',exact:true}).click();await page.keyboard.press('Alt+2');await tabs.getByRole('tab',{name:'运行与恢复',exact:true}).click();
+ await choose(page,'运行方式','finite');await expect(page.getByRole('textbox',{name:'运行时长',exact:true})).toHaveValue('60');await page.getByRole('textbox',{name:'运行时长',exact:true}).fill('9m');await expect(page.getByRole('textbox',{name:'运行时长',exact:true})).toHaveValue('9');await expect(page.getByRole('button',{name:'运行时长单位',exact:true})).toHaveText('m');
+ await expect(page.getByRole('spinbutton',{name:'重连次数',exact:true})).toHaveValue('3');
+ await expect(page.locator('button[aria-label="恢复场景引用"]')).toContainText('scenarios/missing.json（资源缺失）');
+ await expect(page.getByRole('region',{name:'宿主恢复入口',exact:true})).toContainText('项目中没有这个场景资源');
+ await page.locator('button[aria-label="恢复场景引用"]').click();await expect(page.getByRole('listbox').locator('[data-value="scenarios/missing.json"]')).toHaveAttribute('aria-disabled','true');await page.keyboard.press('Escape');
+ await expect(page.getByRole('region',{name:'宿主恢复入口',exact:true})).toContainText('先在“场景资源”中添加一份独立的恢复场景');
+ await page.getByRole('tab',{name:'运行策略 A / 终端配置',exact:true}).click();await expect(tabs.getByRole('tab',{name:'运行与恢复',exact:true})).toHaveAttribute('aria-selected','true');
+ await choose(page,'运行方式','finite');await expect(page.getByRole('textbox',{name:'运行时长',exact:true})).toHaveValue('125');await expect(page.getByRole('button',{name:'运行时长单位',exact:true})).toHaveText('s');
+ await choose(page,'重连策略','finite');await expect(page.getByRole('spinbutton',{name:'重连次数',exact:true})).toHaveValue('8');
+ await choose(page,'安全恢复入口','scenario');await expect(page.locator('button[aria-label="恢复场景引用"]')).toContainText('独立恢复入口 · scenarios/resume.json');
+ await expect(page.getByRole('textbox',{name:'渐进接入',exact:true})).toHaveValue('10');await expect(page.getByRole('radiogroup',{name:'局部失败',exact:true}).getByRole('radio',{name:'停止当前项目',exact:true})).toBeChecked();
+ // Switching inner tools also retains inactive policy values and performs no writes.
+ await choose(page,'运行方式','continuous');await tabs.getByRole('tab',{name:'连接与生成',exact:true}).click();await tabs.getByRole('tab',{name:'运行与恢复',exact:true}).click();
+ await choose(page,'运行方式','finite');await expect(page.getByRole('textbox',{name:'运行时长',exact:true})).toHaveValue('125');expect(mutations).toEqual([]);
+ await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('status')).toContainText('已保存新修订');
+ const saved=await rpc(page,'projectGet',{projectId:a.summary.id});expect(saved.revision.config.execution).toEqual({duration:{mode:'finite',duration:'125s'},reconnect:{mode:'finite',attempts:8},failure:'stopProject',recovery:{source:'scenario',reference:'scenarios/resume.json'}});
+ expect(saved.revision.config.profile.rampUp).toBe('10s');expect(saved.revision.config.resources).toEqual(c.resources);expect(saved.summary.autoRunOnHostStart).toBe(false);expect(saved.summary.activeRun).toBeNull();expect(mutations).toEqual(['projectSave']);
+ const reconnect=page.getByRole('radiogroup',{name:'重连策略',exact:true});await reconnect.getByRole('radio',{name:'有限次数',exact:true}).focus();await page.keyboard.press('ArrowRight');await expect(reconnect.getByRole('radio',{name:'持续尝试',exact:true})).toBeChecked();await expect(page.getByRole('spinbutton',{name:'重连次数',exact:true})).toHaveCount(0);await page.keyboard.press('ArrowLeft');await expect(page.getByRole('spinbutton',{name:'重连次数',exact:true})).toHaveValue('8');
+ const success=page.getByRole('region',{name:'操作通知',exact:true}).locator('.toast--success'),closeSuccess=success.getByRole('button',{name:'关闭通知',exact:true});await closeSuccess.focus();await closeSuccess.press('Enter');await expect(success).toHaveCount(0);
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);await page.locator('#project-workspace').evaluate(element=>element.scrollTo(0,0));
+  const field=page.getByRole('textbox',{name:'运行时长',exact:true}),label=page.locator('.execution-field').filter({has:field}).locator('.field-help-label>.label');
+  const controlBox=await field.boundingBox(),labelBox=await label.boundingBox();expect(labelBox!.x+labelBox!.width).toBeLessThan(controlBox!.x);expect(Math.abs(labelBox!.y+labelBox!.height/2-controlBox!.y-controlBox!.height/2)).toBeLessThan(2);
+  await page.screenshot({animations:'disabled',path:`artifacts/ui/execution-settings-${theme}.png`});
+  await page.getByRole('button',{name:'重连次数说明',exact:true}).click();await expect(helpTip).toBeInViewport();await page.screenshot({animations:'disabled',path:`artifacts/ui/execution-help-${theme}.png`});await page.keyboard.press('Escape');await expect(helpTip).toHaveCount(0);
+  await page.setViewportSize({width:800,height:1000});await page.getByRole('button',{name:'项目窗口',exact:true}).click();await expectFit(page);
+  const start=await page.getByRole('region',{name:'启动与时长',exact:true}).boundingBox(),failure=await page.getByRole('region',{name:'断线与失败',exact:true}).boundingBox();expect(failure!.y).toBeGreaterThan(start!.y+start!.height);
+  await page.getByRole('button',{name:'查看恢复场景',exact:true}).scrollIntoViewIfNeeded();await expect(page.getByRole('button',{name:'查看恢复场景',exact:true})).toBeInViewport();await page.locator('#project-workspace').evaluate(element=>element.scrollTo(0,0));await page.screenshot({animations:'disabled',path:`artifacts/ui/execution-settings-${theme}-narrow.png`});await page.setViewportSize({width:1440,height:1000});await page.getByRole('button',{name:'项目窗口',exact:true}).click();
+ }
+ await page.getByRole('button',{name:'查看恢复场景',exact:true}).click();await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/resume.json');await expect.poll(async()=>(await sceneSource(page)).innerText()).toBe(source);
+ expect(mutations).toEqual(['projectSave']);expect(errors).toEqual([]);
+});
+
+test('advanced settings sync forms and exact JSON, preserve invalid drafts and never start a project',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));await register(page,`advanced-${Date.now()}`);
+ const a=await rpc(page,'projectCreate',{name:'通信配置 A',description:'',config:config()});await rpc(page,'projectCreate',{name:'通信配置 B',description:'',config:config()});
+ const writes:string[]=[];page.on('request',request=>{if(request.url().endsWith('/api/v1/rpc')){const operation=request.postDataJSON()?.operation;if(['projectSave','projectsStart','projectsStop','projectAutoRun'].includes(operation))writes.push(operation);}});
+ await page.getByRole('treeitem',{name:'通信配置 A',exact:true}).click();await page.keyboard.press('Alt+2');
+ const configTabs=page.getByRole('tablist',{name:'终端配置工具',exact:true});await configTabs.getByRole('tab',{name:'连接与生成',exact:true}).click();
+ const modes=page.getByRole('tablist',{name:'连接与生成编辑方式',exact:true}),form=()=>modes.getByRole('tab',{name:'可视化配置',exact:true}).click(),json=()=>modes.getByRole('tab',{name:'JSON 高级编辑',exact:true}).click();
+ for(const name of ['连接与应答','重连与收尾','分包与执行缓存','数据生成'])await expect(page.getByRole('region',{name,exact:true})).toBeVisible();
+ await expect(page.getByRole('textbox',{name:'连接超时',exact:true})).toHaveValue('5');await expect(page.getByRole('textbox',{name:'重组容量',exact:true})).toHaveValue('4');await expect(page.getByRole('button',{name:'重组容量单位',exact:true})).toHaveText('MiB');
+ await expect(page.getByRole('button',{name:'保存',exact:true})).toBeDisabled();await expect(page.getByLabel('连接限制 JSON',{exact:true})).toHaveCount(0);expect(writes).toEqual([]);
+ await page.getByRole('button',{name:'事件记录说明',exact:true}).click();await expect(page.getByRole('tooltip')).toContainText('单终端事件队列最多 1024 条');await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'前往设置',exact:true}).click();await expect(configTabs.getByRole('tab',{name:'运行与恢复',exact:true})).toHaveAttribute('aria-selected','true');await configTabs.getByRole('tab',{name:'连接与生成',exact:true}).click();
+ await page.getByRole('textbox',{name:'连接超时',exact:true}).fill('');await expect(page.getByRole('textbox',{name:'连接超时',exact:true})).toHaveAttribute('aria-invalid','true');
+ await json();await expect(page.getByRole('region',{name:'连接限制 JSON编辑器',exact:true})).toHaveAttribute('data-readonly','true');await expect(page.getByText('此组表单有未完成输入',{exact:true})).toBeVisible();
+ await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('alert')).toContainText('连接与生成有未完成或无效的输入');expect(writes).toEqual([]);
+ const notice=page.getByRole('region',{name:'操作通知',exact:true}).locator('.toast--danger'),close=notice.getByRole('button',{name:'关闭通知',exact:true});await close.focus();await close.press('Enter');await expect(notice).toHaveCount(0);
+ await page.getByRole('treeitem',{name:'通信配置 B',exact:true}).click();await page.keyboard.press('Alt+2');await configTabs.getByRole('tab',{name:'连接与生成',exact:true}).click();await expect(page.getByRole('textbox',{name:'连接超时',exact:true})).toHaveValue('5');
+ await page.getByRole('tab',{name:'通信配置 A / 终端配置',exact:true}).click();await expect(modes.getByRole('tab',{name:'JSON 高级编辑',exact:true})).toHaveAttribute('aria-selected','true');await form();await expect(page.getByRole('textbox',{name:'连接超时',exact:true})).toHaveValue('');
+ await page.getByRole('textbox',{name:'连接超时',exact:true}).fill('9');await page.getByRole('textbox',{name:'待应答请求',exact:true}).fill('64');await page.getByRole('textbox',{name:'重组容量',exact:true}).fill('8');
+ await page.getByRole('textbox',{name:'最大退避',exact:true}).fill('0');await expect(page.getByRole('textbox',{name:'最大退避',exact:true})).toHaveAttribute('aria-invalid','true');await page.getByRole('textbox',{name:'最大退避',exact:true}).fill('30');
+ await choose(page,'随机种子','custom');await page.getByRole('textbox',{name:'种子值',exact:true}).fill('');await choose(page,'随机种子','default');await choose(page,'随机种子','custom');await expect(page.getByRole('textbox',{name:'种子值',exact:true})).toHaveValue('0');await page.getByRole('textbox',{name:'种子值',exact:true}).fill('00018446744073709551615');
+ await choose(page,'时间起点','fixed');await page.getByRole('button',{name:'固定起点说明',exact:true}).click();await expect(page.getByRole('tooltip')).toContainText('协议时间再按下方的生成时区转换');await expect(page.getByRole('dialog')).toHaveCount(0);await page.keyboard.press('Escape');await page.getByRole('button',{name:'选择生成固定时间',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();await page.keyboard.press('Escape');await page.getByRole('button',{name:'清除生成固定时间',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.locator('.advanced-input-error')).toBeVisible();await choose(page,'时间起点','current');await choose(page,'时间起点','fixed');
+ await json();const generatedSource=page.getByLabel('随机生成 JSON',{exact:true});await expect(generatedSource).toContainText('00018446744073709551615');
+ const exact='{\n  "seed":"00018446744073709551615", "fixedTime":"2026-11-12T10:20:30.123456+08:00", "timezone":"+09:30"\n}';await generatedSource.fill(exact);
+ await form();await expect(page.getByRole('textbox',{name:'种子值',exact:true})).toHaveValue('00018446744073709551615');await expect(page.getByRole('textbox',{name:'生成时区',exact:true})).toHaveValue('+09:30');await page.getByRole('textbox',{name:'生成时区',exact:true}).fill('+08:00');
+ await json();await expect.poll(()=>generatedSource.innerText()).toBe(exact.replace('"timezone":"+09:30"','"timezone":"+08:00"'));
+ const unsafe='{"seed":18446744073709551615}';await generatedSource.fill(unsafe);await expect(page.getByText('尚未写入配置',{exact:true})).toBeVisible();await form();await expect(page.getByRole('textbox',{name:'生成时区',exact:true})).toBeDisabled();await json();await expect.poll(()=>generatedSource.innerText()).toBe(unsafe);await generatedSource.fill(exact);
+ const limitSource=page.getByLabel('连接限制 JSON',{exact:true}),validLimits=await limitSource.innerText();await limitSource.fill('{ unfinished');await configTabs.getByRole('tab',{name:'观测保留',exact:true}).click();await expect(configTabs.getByRole('tab',{name:'连接与生成',exact:true})).toHaveAttribute('data-invalid','true');await configTabs.getByRole('tab',{name:'连接与生成',exact:true}).click();await expect(limitSource).toHaveText('{ unfinished');await form();await expect(page.getByRole('textbox',{name:'连接超时',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'连接超时单位',exact:true})).toBeDisabled();await json();await limitSource.fill(validLimits);await form();
+ await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('status')).toContainText('已保存新修订');const saved=await rpc(page,'projectGet',{projectId:a.summary.id});expect(saved.revision.config.profile.limits).toMatchObject({connectTimeout:'9s',maxInflightRequests:64,maxReassembledBytes:8388608});expect(saved.revision.config.profile.generation).toEqual({seed:'00018446744073709551615',fixedTime:'2026-11-12T10:20:30.123456+08:00',timezone:'+09:30'});expect(saved.revision.config.execution).toEqual(a.revision.config.execution);expect(saved.revision.config.resources).toEqual(a.revision.config.resources);expect(saved.summary.activeRun).toBeNull();expect(writes).toEqual(['projectSave']);
+ const success=page.getByRole('region',{name:'操作通知',exact:true}).locator('.toast--success'),closeSuccess=success.getByRole('button',{name:'关闭通知',exact:true});await closeSuccess.focus();await closeSuccess.press('Enter');await expect(success).toHaveCount(0);
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);await page.locator('#project-workspace').evaluate(element=>element.scrollTo(0,0));await expectFit(page);await page.screenshot({animations:'disabled',path:`artifacts/ui/advanced-settings-${theme}.png`});
+  await page.getByRole('region',{name:'数据生成',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({animations:'disabled',path:`artifacts/ui/advanced-generation-${theme}.png`});
+  await json();await expectFit(page);await page.screenshot({animations:'disabled',path:`artifacts/ui/advanced-json-${theme}.png`});await form();
+  await page.setViewportSize({width:800,height:1000});await page.getByRole('button',{name:'项目窗口',exact:true}).click();await page.locator('#project-workspace').evaluate(element=>element.scrollTo(0,0));await expectFit(page);await page.screenshot({animations:'disabled',path:`artifacts/ui/advanced-settings-${theme}-narrow.png`});await page.getByRole('region',{name:'数据生成',exact:true}).scrollIntoViewIfNeeded();await expectFit(page);await page.screenshot({animations:'disabled',path:`artifacts/ui/advanced-generation-${theme}-narrow.png`});await page.setViewportSize({width:1440,height:1000});await page.getByRole('button',{name:'项目窗口',exact:true}).click();
+ }
+ expect(errors).toEqual([]);expect(writes).toEqual(['projectSave']);
+});
+
+test('retention settings group budgets, convert exact units and isolate unfinished drafts before saving',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));await register(page,`retention-form-${Date.now()}`);
+ const c=config(),a=await rpc(page,'projectCreate',{name:'观测策略 A',description:'',config:c});await rpc(page,'projectCreate',{name:'观测策略 B',description:'',config:config()});
+ const writes:string[]=[];page.on('request',request=>{if(request.url().endsWith('/api/v1/rpc')){const operation=request.postDataJSON()?.operation;if(['projectSave','projectsStart','projectsStop','projectAutoRun'].includes(operation))writes.push(operation);}});
+ await page.getByRole('treeitem',{name:'观测策略 A',exact:true}).click();await page.keyboard.press('Alt+2');
+ const tabs=page.getByRole('tablist',{name:'终端配置工具',exact:true});await tabs.getByRole('tab',{name:'观测保留',exact:true}).click();
+ for(const name of ['近期报文','异常上下文','指标与运行历史'])await expect(page.getByRole('region',{name,exact:true})).toBeVisible();
+ for(const [label,amount,unit] of [['报文保留','1','d'],['报文容量','256','MiB'],['异常前文','30','s'],['异常后文','30','s'],['证据容量','64','MiB'],['聚合间隔','1','m'],['指标保留','30','d']]){
+  await expect(page.getByRole('textbox',{name:label,exact:true})).toHaveValue(amount);await expect(page.getByRole('button',{name:`${label}单位`,exact:true})).toHaveText(unit);
+ }
+ await expect(page.getByRole('button',{name:'保存',exact:true})).toBeDisabled();expect(writes).toEqual([]);
+ // Field help stays outside the input label and does not turn a clean project into a draft.
+ const helpTip=page.getByRole('tooltip');
+ await page.getByRole('textbox',{name:'报文保留',exact:true}).focus();await page.mouse.move(5,5);await page.getByRole('button',{name:'报文保留说明',exact:true}).hover();await expect(helpTip).toContainText('容量先满时可能查不到完整一天');await expect(page.getByRole('textbox',{name:'报文保留',exact:true})).toBeFocused();
+ await helpTip.hover();await expect(helpTip).toBeVisible();await page.keyboard.press('Escape');await expect(helpTip).toHaveCount(0);await page.mouse.move(5,5);
+ await page.getByRole('button',{name:'报文保留单位',exact:true}).focus();await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'报文容量说明',exact:true})).toBeFocused();await expect(helpTip).toContainText('不会提前占满');await page.keyboard.press('Escape');await expect(helpTip).toHaveCount(0);
+ for(const [label,note] of [['报文保留','至少 1 秒'],['报文容量','至少 1 字节'],['异常前文','当时仍在缓存'],['异常后文','数据到来'],['证据容量','64 MiB'],['聚合间隔','不改变心跳或位置上报频率'],['指标保留','原始报文'],['保留运行','不是终端数量']]){
+  await page.getByRole('button',{name:`${label}说明`,exact:true}).click();await expect(helpTip).toContainText(note);await page.keyboard.press('Escape');await expect(helpTip).toHaveCount(0);
+ }
+ const retentionInput=page.getByRole('textbox',{name:'报文保留',exact:true});await page.locator('.retention-field').filter({has:retentionInput}).locator('.retention-field-label>.label').click();await expect(retentionInput).toBeFocused();await expect(page.getByRole('button',{name:'保存',exact:true})).toBeDisabled();expect(writes).toEqual([]);
+ // Invalid text stays visible across projects and tabs; saving cannot silently submit the prior value.
+ await page.getByRole('textbox',{name:'报文容量',exact:true}).fill('');await expect(page.getByRole('textbox',{name:'报文容量',exact:true})).toHaveAttribute('aria-invalid','true');
+ await expect(page.getByRole('region',{name:'近期报文',exact:true})).toContainText('请输入完整的非负数值');
+ await tabs.getByRole('tab',{name:'运行与恢复',exact:true}).click();await expect(tabs.getByRole('tab',{name:'观测保留',exact:true})).toHaveAttribute('data-invalid','true');
+ await page.getByRole('treeitem',{name:'观测策略 B',exact:true}).click();await page.keyboard.press('Alt+2');await tabs.getByRole('tab',{name:'观测保留',exact:true}).click();await expect(page.getByRole('textbox',{name:'报文容量',exact:true})).toHaveValue('256');
+ await page.getByRole('tab',{name:'观测策略 A / 终端配置',exact:true}).click();await tabs.getByRole('tab',{name:'观测保留',exact:true}).click();await expect(page.getByRole('textbox',{name:'报文容量',exact:true})).toHaveValue('');
+ await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('alert')).toContainText('观测保留有未完成或超出范围的输入');expect(writes).toEqual([]);
+ const notice=page.getByRole('region',{name:'操作通知',exact:true}).locator('.toast--danger'),closeError=notice.getByRole('button',{name:'关闭通知',exact:true});await closeError.focus();await closeError.press('Enter');await expect(notice).toHaveCount(0);
+ await page.getByRole('textbox',{name:'报文容量',exact:true}).fill('128');
+ await chooseDurationUnit(page,'报文保留','h');await page.getByRole('textbox',{name:'报文保留',exact:true}).fill('0.5');
+ await chooseDurationUnit(page,'证据容量','KiB');await page.getByRole('textbox',{name:'证据容量',exact:true}).fill('1024');
+ await page.getByRole('textbox',{name:'异常前文',exact:true}).fill('0');await page.getByRole('textbox',{name:'异常后文',exact:true}).fill('0');
+ await page.getByRole('textbox',{name:'聚合间隔',exact:true}).fill('0.5');await page.getByRole('textbox',{name:'指标保留',exact:true}).fill('7');await page.getByRole('textbox',{name:'保留运行',exact:true}).fill('20');
+ await expect(tabs.getByRole('tab',{name:'观测保留',exact:true})).not.toHaveAttribute('data-invalid','true');
+ await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('status')).toContainText('已保存新修订');
+ const saved=await rpc(page,'projectGet',{projectId:a.summary.id});expect(saved.revision.config.retention).toEqual({recentSeconds:1800,recentBytes:134217728,anomalyBeforeSeconds:0,anomalyAfterSeconds:0,anomalyBytes:1048576,metricBucketSeconds:30,metricRetentionSeconds:604800,historyRuns:20});
+ expect(saved.revision.config.profile).toEqual(a.revision.config.profile);expect(saved.summary.activeRun).toBeNull();expect(saved.summary.autoRunOnHostStart).toBe(false);expect(writes).toEqual(['projectSave']);
+ const success=page.getByRole('region',{name:'操作通知',exact:true}).locator('.toast--success'),closeSuccess=success.getByRole('button',{name:'关闭通知',exact:true});await closeSuccess.focus();await closeSuccess.press('Enter');await expect(success).toHaveCount(0);
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);await page.locator('#project-workspace').evaluate(element=>element.scrollTo(0,0));await expectFit(page);await page.screenshot({animations:'disabled',path:`artifacts/ui/retention-settings-${theme}.png`});
+  await page.getByRole('button',{name:'报文容量说明',exact:true}).click();await expect(helpTip).toBeInViewport();await page.screenshot({animations:'disabled',path:`artifacts/ui/retention-help-${theme}.png`});await page.keyboard.press('Escape');await expect(helpTip).toHaveCount(0);
+  await page.setViewportSize({width:800,height:1000});await page.getByRole('button',{name:'项目窗口',exact:true}).click();await expectFit(page);await page.getByRole('textbox',{name:'保留运行',exact:true}).scrollIntoViewIfNeeded();await expect(page.getByRole('textbox',{name:'保留运行',exact:true})).toBeInViewport();await page.getByRole('button',{name:'保留运行说明',exact:true}).click();await expect(helpTip).toBeInViewport();await page.screenshot({animations:'disabled',path:`artifacts/ui/retention-help-${theme}-narrow.png`});await page.keyboard.press('Escape');await page.locator('#project-workspace').evaluate(element=>element.scrollTo(0,0));await page.screenshot({animations:'disabled',path:`artifacts/ui/retention-settings-${theme}-narrow.png`});await page.setViewportSize({width:1440,height:1000});await page.getByRole('button',{name:'项目窗口',exact:true}).click();
+ }
+ // An unchanged imported budget that is not divisible by MiB must retain its exact bytes.
+ const exact=config();exact.retention.recentSeconds=61;exact.retention.recentBytes=1048577;
+ await rpc(page,'projectCreate',{name:'精确保留单位',description:'',config:exact});await page.getByRole('treeitem',{name:'精确保留单位',exact:true}).click();await page.keyboard.press('Alt+2');await tabs.getByRole('tab',{name:'观测保留',exact:true}).click();
+ await expect(page.getByRole('textbox',{name:'报文容量',exact:true})).toHaveValue('1048577');await expect(page.getByRole('button',{name:'报文容量单位',exact:true})).toHaveText('B');await expect(page.getByRole('textbox',{name:'报文保留',exact:true})).toHaveValue('61');
+ await expect(page.getByRole('button',{name:'保存',exact:true})).toBeDisabled();expect(errors).toEqual([]);
+});
+
 test('configuration and resource tool tabs retain per-project drafts, exact source and reference navigation',async({page})=>{
  await register(page,`page-tools-${Date.now()}`);
  const c=config();const source='{\n  "formatVersion": 1, "name": "exact", "variables": {"seed":18446744073709551615}, "steps": []\n}';
@@ -503,13 +656,13 @@ test('configuration and resource tool tabs retain per-project drafts, exact sour
  const a=await rpc(page,'projectCreate',{name:'配置与资源页签 A',description:'分组与场景',config:c});
  await rpc(page,'projectCreate',{name:'配置与资源页签 B',description:'独立设置',config:config()});
  await page.getByRole('treeitem',{name:'配置与资源页签 A',exact:true}).click();await page.keyboard.press('Alt+2');
- const configTabs=page.getByRole('tablist',{name:'终端配置工具',exact:true});await expect(configTabs.getByRole('tab')).toHaveCount(5);
+ const configTabs=page.getByRole('tablist',{name:'终端配置工具',exact:true});await expect(configTabs.getByRole('tab')).toHaveCount(4);
  await page.getByRole('button',{name:'编辑分组 1',exact:true}).click();await choose(page,'分组 1 传输','udp');await expect(page.locator('.project-group-table tbody tr').first().locator('.chip')).toHaveText('UDP');await choose(page,'分组 1 传输','tcp');await expect(page.locator('.project-group-table tbody tr').first().locator('.chip')).toHaveText('TCP');await page.getByLabel('公共主机',{exact:true}).fill('localhost');
- await configTabs.getByRole('tab',{name:'运行与恢复',exact:true}).click();await choose(page,'运行期限','finite');await page.getByRole('textbox',{name:'有限时长',exact:true}).fill('125s');
- await configTabs.getByRole('tab',{name:'连接与生成',exact:true}).click();await page.getByLabel('连接限制 JSON',{exact:true}).fill('{ unfinished limits');
- await configTabs.getByRole('tab',{name:'参考对照',exact:true}).click();await expect(configTabs.getByRole('tab',{name:'连接与生成',exact:true})).toHaveAttribute('data-invalid','true');
+ await configTabs.getByRole('tab',{name:'运行与恢复',exact:true}).click();await choose(page,'运行方式','finite');await chooseDurationUnit(page,'运行时长','s');await page.getByRole('textbox',{name:'运行时长',exact:true}).fill('125');
+ await configTabs.getByRole('tab',{name:'连接与生成',exact:true}).click();await page.getByRole('tablist',{name:'连接与生成编辑方式',exact:true}).getByRole('tab',{name:'JSON 高级编辑',exact:true}).click();await page.getByLabel('连接限制 JSON',{exact:true}).fill('{ unfinished limits');
+ await configTabs.getByRole('tab',{name:'观测保留',exact:true}).click();await expect(configTabs.getByRole('tab',{name:'连接与生成',exact:true})).toHaveAttribute('data-invalid','true');
  await configTabs.getByRole('tab',{name:'连接与生成',exact:true}).click();await expect(page.getByLabel('连接限制 JSON',{exact:true})).toHaveText('{ unfinished limits');await page.getByLabel('连接限制 JSON',{exact:true}).fill('{}');
- await configTabs.getByRole('tab',{name:'观测保留',exact:true}).click();await page.getByLabel('近期报文秒数',{exact:true}).fill('1800');
+ await configTabs.getByRole('tab',{name:'观测保留',exact:true}).click();await chooseDurationUnit(page,'报文保留','m');await page.getByRole('textbox',{name:'报文保留',exact:true}).fill('30');
  await page.keyboard.press('Alt+3');const resourceTabs=page.getByRole('tablist',{name:'场景资源工具',exact:true});await expect(resourceTabs.getByRole('tab')).toHaveCount(4);await expect.poll(async()=>(await sceneSource(page)).innerText()).toBe(source);
  const unfinished=source+'\n{ incomplete';await (await sceneSource(page)).fill(unfinished);await page.getByLabel('场景资源路径',{exact:true}).fill('scenarios/not-applied.json');
  await resourceTabs.getByRole('tab',{name:'内置与规则',exact:true}).click();await resourceTabs.getByRole('tab',{name:'资源编辑',exact:true}).click();await expect(page.getByLabel('场景资源路径',{exact:true})).toHaveValue('scenarios/not-applied.json');await expect.poll(async()=>(await sceneSource(page)).innerText()).toBe(unfinished);
@@ -518,10 +671,10 @@ test('configuration and resource tool tabs retain per-project drafts, exact sour
  await resourceTabs.getByRole('tab',{name:'场景引用',exact:true}).click();await expect(page.locator('.project-resources tbody tr')).toHaveCount(4);await page.locator('.project-resources tbody tr').first().getByRole('button',{name:'scenarios/main.json',exact:true}).click();await expect.poll(async()=>(await sceneSource(page)).innerText()).toBe(unfinished);
  await (await sceneSource(page)).fill(source);await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('status')).toContainText('已保存新修订');
  const saved=await rpc(page,'projectGet',{projectId:a.summary.id});expect(saved.revision.config.resources['scenarios/main.json']).toBe(source);expect(saved.revision.config.profile.server.host).toBe('localhost');expect(saved.revision.config.execution.duration).toEqual({mode:'finite',duration:'125s'});expect(saved.revision.config.retention.recentSeconds).toBe(1800);
- await page.keyboard.press('Alt+2');await expect(configTabs.getByRole('tab',{name:'观测保留',exact:true})).toHaveAttribute('aria-selected','true');await expect(page.getByLabel('近期报文秒数',{exact:true})).toHaveValue('1800');
+ await page.keyboard.press('Alt+2');await expect(configTabs.getByRole('tab',{name:'观测保留',exact:true})).toHaveAttribute('aria-selected','true');await expect(page.getByRole('textbox',{name:'报文保留',exact:true})).toHaveValue('30');await expect(page.getByRole('button',{name:'报文保留单位',exact:true})).toHaveText('m');
  for(const theme of ['dark','light']){
   await choose(page,'主题',theme);
-  for(const width of [1440,800]){await page.setViewportSize({width,height:1000});await configTabs.getByRole('tab',{selected:true}).focus();await page.keyboard.press('End');await expect(page.getByLabel('项目参考设置 JSON',{exact:true})).toBeVisible();await page.keyboard.press('Home');await expect(page.getByLabel('公共主机',{exact:true})).toHaveValue('localhost');await expectFit(page);}
+  for(const width of [1440,800]){await page.setViewportSize({width,height:1000});await configTabs.getByRole('tab',{selected:true}).focus();await page.keyboard.press('End');await expect(page.getByRole('region',{name:'近期报文',exact:true})).toBeVisible();await page.keyboard.press('Home');await expect(page.getByLabel('公共主机',{exact:true})).toHaveValue('localhost');await expectFit(page);}
   await page.setViewportSize({width:1440,height:1000});await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-config-tools.png`});await page.keyboard.press('Alt+3');await resourceTabs.getByRole('tab',{name:'场景引用',exact:true}).click();await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-resource-tools.png`});await page.keyboard.press('Alt+2');
  }
  // Explicitly discarding the draft also discards the unsaved resource path/text.
@@ -1115,6 +1268,8 @@ test('step move menu groups movement actions, identifies nested destinations and
 });
 
 test('semantic HeroUI toasts stay below the editor, preserve drafts and keep account-scoped notification history',async({page},testInfo)=>{
+ // The clock controls toast expiry; keep CSS transitions from racing frozen timers.
+ await page.emulateMedia({reducedMotion:'reduce'});
  await page.clock.install();
  await register(page,`toast-${Date.now()}`);
  const c=config();c.profile.groups=c.profile.groups.map(group=>({...group,count:1,range:{start:group.range.start,end:group.range.start}}));
@@ -1146,7 +1301,7 @@ test('semantic HeroUI toasts stay below the editor, preserve drafts and keep acc
  await choose(page,'主题','light');await page.screenshot({path:testInfo.outputPath('toast-danger-light.png'),animations:'disabled'});
  await danger.getByRole('button',{name:'配置恢复入口',exact:true}).click();
  await expect(page.getByRole('tab',{name:'运行与恢复',exact:true})).toHaveAttribute('aria-selected','true');
- await expect(page.getByRole('button',{name:/安全恢复入口$/})).toBeVisible();await expect(danger).toHaveCount(0);
+ await expect(page.getByRole('radiogroup',{name:'安全恢复入口',exact:true})).toBeVisible();await expect(danger).toHaveCount(0);
  await page.getByRole('button',{name:'新建项目',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'项目操作',exact:true});await expect(dialog.getByRole('alert')).toHaveCount(0);await dialog.getByRole('button',{name:'取消',exact:true}).click();
  await page.unroute('**/api/v1/rpc');
@@ -1852,4 +2007,42 @@ test('legacy pinned projects recover the unused transport from their fixed serve
  await choose(page,'分组 1 传输','udp');await expect(page.getByLabel('分组 1 端口',{exact:true})).toHaveValue('7627');await expect(page.getByLabel('公共 UDP 端口',{exact:true})).toHaveValue('7627');
  await save.click();await expect.poll(async()=>(await rpc(page,'projectGet',{projectId:project.summary.id})).summary.revision).toBe(2);
  const saved=(await rpc(page,'projectGet',{projectId:project.summary.id})).revision.config;expect(saved.serverDefaults).toEqual({host:'127.0.0.1',tcpPort:7626,udpPort:7627});expect(saved.profile.groups[0].server.port).toBe(7627);expect(saved.profile.groups[1].server.port).toBe(7626);
+});
+
+
+test('generic codec stays offline and manual interaction shows its own reply in the monitor',async({page})=>{
+ const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+ await register(page,`generic-${Date.now()}`);
+ const c=config();c.profile.groups=[{...c.profile.groups[2],count:1}];
+ const old={...c,reference:{enabled:true,baseUrl:'http://127.0.0.1:1',comparison:{enabled:true,required:true}}};
+ const p=await rpc(page,'projectCreate',{name:'通用协议交互',description:'',config:old});
+ expect(p.revision.config.reference).toBeUndefined();
+ await page.getByRole('treeitem',{name:'通用协议交互',exact:true}).click();await page.keyboard.press('Alt+2');
+ await expect(page.getByRole('tab',{name:'参考对照',exact:true})).toHaveCount(0);
+ const calls:string[]=[];page.on('request',request=>{if(request.url().endsWith('/api/v1/rpc'))calls.push(request.postDataJSON()?.operation);});
+ await page.locator('.current-project').getByRole('button',{name:'报文工作台',exact:true}).click();
+ await expect(page.getByRole('button',{name:'编码',exact:true})).toBeVisible();
+ await expect(page.getByLabel('参考对象',{exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'发送',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'编码',exact:true}).click();await expect(page.locator('.hex-grid')).toBeVisible();
+ expect(calls).not.toContain('runMonitor');expect(calls).not.toContain('runSend');
+ const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'generic-start',projects:[{projectId:p.summary.id,revision:1}]});
+ const runId=started.members[0].runId;
+ await expect.poll(async()=>(await rpc(page,'runMonitor',{runId})).snapshot.terminals.filter((t:any)=>t.state==='online').length).toBe(1);
+ await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();
+ await expect(page.getByRole('tab',{name:'场景执行',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'发送到所选终端',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'发送到所选终端',exact:true}).click();
+ const result=page.getByLabel('本次手动交互',{exact:true});
+ await expect(result).toContainText('应答成功');await expect(result).toContainText('本次关联应答');
+ await expect(result).toContainText('发送流水号');
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);await result.scrollIntoViewIfNeeded();await expectFit(page);
+  await page.screenshot({animations:'disabled',path:`artifacts/ui/generic-manual-${theme}.png`});
+  await page.setViewportSize({width:800,height:1000});await result.scrollIntoViewIfNeeded();await expectFit(page);await page.setViewportSize({width:1440,height:1000});
+ }
+ await page.locator('.current-project').getByRole('button',{name:'报文工作台',exact:true}).click();
+ await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await expect(result).toContainText('应答成功');
+ await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'generic-stop',projectIds:[p.summary.id]});
+ expect(calls.some(operation=>['compare','referenceObserve','referenceSessions'].includes(operation))).toBe(false);expect(errors).toEqual([]);
 });

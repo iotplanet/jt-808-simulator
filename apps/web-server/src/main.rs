@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use jt808_host::{
     AccountOptions, AccountService, HostLimits, LegacyClaimMode, LegacyMigrationService,
-    ProjectHost, ProjectHostOptions, ReferenceRuntime, ReferenceSettings, WorkspaceDatabase,
+    ProjectHost, ProjectHostOptions, WorkspaceDatabase,
 };
 use jt808_web::{WebApplication, WebConfig};
 use std::{net::IpAddr, path::PathBuf, time::Duration};
@@ -35,8 +35,6 @@ struct Args {
     max_upload_bytes: usize,
     #[arg(long, default_value_t = 2000)]
     event_retention: usize,
-    #[arg(long)]
-    reference_config: Option<std::path::PathBuf>,
     #[arg(long)]
     capabilities: bool,
     #[command(subcommand)]
@@ -157,16 +155,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", result?);
         return Ok(());
     }
-    let settings: ReferenceSettings = match args.reference_config {
-        Some(path) => serde_json::from_str(&std::fs::read_to_string(path)?)?,
-        None => Default::default(),
-    };
-    let bearer = std::env::var("JT808_XTREAM_BEARER").ok();
-    let reference = ReferenceRuntime::new(settings, bearer.as_deref(), "web-server")?;
     if args.capabilities {
         println!(
             "{}",
-            jt808_host::stateless_call(jt808_host::HostCall::Capabilities {}, &reference).await?
+            jt808_host::stateless_call(jt808_host::HostCall::Capabilities {}, "web-server").await?
         );
         return Ok(());
     }
@@ -226,7 +218,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let app = WebApplication::new(host.clone(), config)?;
     let listener = tokio::net::TcpListener::bind((args.bind, args.port)).await?;
     eprintln!(
-        "JT808 Web listening on {} · origin {origin} · 808/参考请求由服务器执行",
+        "JT808 Web listening on {} · origin {origin} · JT/T 808 连接由服务器执行",
         listener.local_addr()?
     );
     let shutdown_host = host.clone();

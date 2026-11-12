@@ -1,7 +1,7 @@
 use crate::{
     AccountService, AuthenticatedUser, ProjectConfig, ProjectDetails, ProjectRevision,
-    ProjectRunSummary, ProjectSummary, RecoveryEntry, ReferenceRuntime, RunDurationPolicy,
-    RunHealth, RunLifecycle, WorkspaceDatabase,
+    ProjectRunSummary, ProjectSummary, RecoveryEntry, RunDurationPolicy, RunHealth, RunLifecycle,
+    WorkspaceDatabase,
     storage::{identity, invalid, io_error, timestamp},
 };
 use jt808_protocol::{ErrorCategory, Result, SimulatorError, read_document};
@@ -400,9 +400,6 @@ impl ProjectService {
         }
         if !profile.scenario.starts_with("builtin:") {
             validate_resource_name(&profile.scenario)?;
-        }
-        if let Some(reference) = &config.reference {
-            ReferenceRuntime::new(reference.clone(), None, "project-preflight")?;
         }
         let policy = match config.execution.duration {
             RunDurationPolicy::Finite { .. } => DeadlinePolicy::Finite,

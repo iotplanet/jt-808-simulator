@@ -1,13 +1,15 @@
 # 项目工作台验证
 
+> 下方历史执行记录中的参考集成属于当时版本；2026-11-12 起产品已移除专用集成。自动化入口使用当前通用客户端命令。
+
 本页记录账号/项目版本的验证范围和可复现入口。详细测试文件与需求映射见 [需求与验证](../requirements-verification.md)，长跑方法见 [实时时钟长跑](../project-soak.md)。
 
 ## 自动化入口
 
 ```sh
-cargo test -p jt808-host --features xtream --lib --locked
-cargo test -p jt808-host --features xtream --test contract --test project_process --locked
-cargo test -p jt808-web --features xtream --test service --locked
+cargo test -p jt808-host --lib --locked
+cargo test -p jt808-host --test contract --test project_process --locked
+cargo test -p jt808-web --test service --locked
 cargo test -p jt808-web --test accounts_maintenance --locked
 pnpm check
 pnpm --filter @jt808/workbench test
@@ -50,6 +52,17 @@ pnpm exec playwright test -c playwright.projects.config.ts
 - 浏览器配置发现 25 项用例，仅完成用例发现；该次验证未覆盖浏览器交互、布局或点击延迟。
 
 此前项目版本已执行浏览器及原生文件导入/导出、多账号隔离、双项目并行、最小化运行与最终报告核对。原始截图、运行身份和进程细节属于独立验收产物；这些历史结果不代替后续 UI 修改的回归。
+
+## 通用客户端收拢验证（2026-11-12）
+
+macOS 本机、Rust debug 构建，使用隔离数据目录、本项目 TCP/UDP mock 与已安装的 Chrome。移除专用集成后，旧项目的参考字段按兼容输入忽略，报文工作台保持离线，终端监控通过 `runInteract` 展示本次关联应答。
+
+- `cargo test --workspace --exclude jt808-desktop --locked --offline`：303 项通过、4 项忽略。新增交互回归覆盖成功应答、业务拒绝及原始应答保留、超时、无须应答消息、原始发送、停止取消、跨用户拒绝与并发预算。
+- `pnpm --filter @jt808/workbench test`：131 项通过，包含迟到结果隔离、切页保留、防重复发送及缓存边界；`pnpm check` 通过。
+- 项目浏览器回归中的 4 项相关用例通过，覆盖配置与资源草稿、离线编解码、监控工具、实际发送与关联应答、切页保留、深浅主题；通用交互用例补充 800px 窄窗口断言后单独复跑通过。未执行全部浏览器用例。
+- Web/Desktop 前端生产构建、CLI/Web 二进制构建及 `cargo check -p jt808-desktop --locked --offline` 通过；Rust 格式检查、相关 OpenSpec 严格校验及差异检查通过。
+
+本轮未执行原生窗口交互或应用包验收，未连接外部平台，也未开展新的实时时钟长跑；这些范围不能由上述回归替代。原始日志与截图保存在忽略目录中。
 
 ## 性能及长期运行边界
 

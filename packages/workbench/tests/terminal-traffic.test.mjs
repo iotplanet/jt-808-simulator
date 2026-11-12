@@ -4,7 +4,7 @@ import {packetContent,terminalTraffic} from "../src/terminal-traffic.ts";
 
 test("terminal traffic isolates exact task and terminal identities without mutating retained order",()=>{
   const event={taskId:"task-a",terminalId:"00000000000000000001",source:"terminal",direction:"send",detail:null};
-  const events=[{...event,id:"first"},{...event,id:"other-task",taskId:"task-b"},{...event,id:"other-terminal",terminalId:"1"},{...event,id:"server",source:"xtreamSse"},{...event,id:"state",direction:"state"},{...event,id:"latest",direction:"receive"}];
+  const events=[{...event,id:"first"},{...event,id:"other-task",taskId:"task-b"},{...event,id:"other-terminal",terminalId:"1"},{...event,id:"server",source:"external"},{...event,id:"state",direction:"state"},{...event,id:"latest",direction:"receive"}];
   assert.deepEqual(terminalTraffic(events,"task-a",event.terminalId).map(item=>item.id),["latest","first"]);
   assert.equal(events[0].id,"first");
 });

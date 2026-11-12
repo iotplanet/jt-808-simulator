@@ -1,5 +1,7 @@
 # Tasks
 
+> 2026-11-12 范围调整：专用参考适配、项目参考配置、自动抽样与服务端 SSE/会话查询已退出产品范围。历史任务保留完成记录；当前约束见本变更规格中的通用服务端交互要求。报文工作台用于离线编解码，在线发送及应答核对集中在终端监控。
+
 ## 1. 工程与公共格式
 
 - [x] 1.1 建立 design 中的 Rust workspace、CLI、Tauri、Web 服务入口及 pnpm 共享工作台/宿主目录，三个 Rust 入口使用默认关闭的 xtream feature；验收：`cargo metadata` 正确列出依赖方向，CLI 独立检查不需要 WebView、Web 服务或 Java。

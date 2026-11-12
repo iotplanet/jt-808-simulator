@@ -1,6 +1,7 @@
 import {ViewStateStore} from './view-state-store';
 import {ViewStateProvider,ViewStateScope,ViewScrollBoundary,useViewState} from './view-state';
 import {Table} from '@heroui/react/table';
+import {Chip} from '@heroui/react/chip';
 import {Details,Button,Checkbox,Input,Label,Select,SelectOption} from './ui';
 import {memo,useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import type {FormEvent,ReactNode} from 'react';
@@ -10,19 +11,22 @@ import {ProjectOverview} from './project-overview';
 import {ProjectTreeStatus} from './project-tree-status';
 import {useProjectTreeDrag} from './use-project-tree-drag';
 import {Activity,LayoutDashboard,Braces,ChevronDown,FilePlus2,FileUp,FolderOpen,Library,LogOut,Monitor,Pencil,Play,Radio,ArrowDownUp,Check,Square,Waypoints,X} from 'lucide-react';
-import type {Capabilities,SharedResourceKind,HostAdapter,Json,Profile,ProjectConfig,ProjectDetails,ProjectSummary,ResourceDocument,SimulatorError,ThemePreference} from './contracts';
+import type {Capabilities,SharedResourceKind,Json,Profile,ProjectConfig,ProjectDetails,ProjectSummary,ResourceDocument,SimulatorError,ThemePreference} from './contracts';
 import {hostError} from './contracts';
 import type {AccountConnection,AccountContext,Initialization,ProjectAdapter,UserWorkspaceSnapshot} from './project-contracts';
 import {ProjectControls,draftOf,initialProject,selections,recordProjectControl,type ProjectControlReceipt,type ProjectDraft} from './project-state';
 import {ThemeController,applyDocumentTheme} from './theme';
-import {JsonEditor,JsonView,Empty} from './components';
-import {ProjectMonitor,ProjectHistory,useProjectTask,type ProjectHistoryState} from './project-monitor';
+import {JsonView,Empty} from './components';
+import {ProjectMonitor,ProjectHistory,type ProjectHistoryState} from './project-monitor';
 import {CodecWorkspace,type CodecDraft} from './workspace-codec';
 import {projectCodecAdapter} from './project-monitor';
 import {ProjectToolTabs} from './project-tool-tabs';
 import {ProjectTerminalGroups} from './project-terminal-groups';
 import {BuiltinScenarioGuide} from './scenario-picker';
 import {ProjectConnectionSettings} from './project-connection-settings';
+import {ProjectExecutionSettings} from './project-execution-settings';
+import {ProjectRetentionSettings} from './project-retention-settings';
+import {ProjectAdvancedSettings} from './project-advanced-settings';
 import {commonScenarioVersions,resolveScenario,scenarioChoices} from './scenario-catalog';
 import {createScenarioTemplate,newBlankScenario,newScenarioTemplate,templateErrors,type ScenarioTemplateDraft} from './scenario-authoring';
 import {ScenarioAuthoringGuide,ScenarioTemplateForm,ScenarioTextDiagnostics} from './scenario-authoring-ui';
@@ -100,7 +104,7 @@ function SignedIn({connection,account,initial,theme,expired,signedOut}:{connecti
 const nodes=[['overview','项目概览',FolderOpen],['config','终端配置',Radio],['scenarios','场景资源',Waypoints],['monitor','终端监控',Activity],['history','运行历史',Monitor],['codec','报文工作台',Braces]] as const;
 type Node=(typeof nodes)[number][0];
 interface ProjectTab {projectId:string;name:string;view:Node}
-const configTools=[['terminals','终端与连接'],['execution','运行与恢复'],['advanced','连接与生成'],['retention','观测保留'],['reference','参考对照']] as const;
+const configTools=[['terminals','终端与连接'],['execution','运行与恢复'],['advanced','连接与生成'],['retention','观测保留']] as const;
 type ConfigTool=(typeof configTools)[number][0];
 const resourceTools=[['editor','资源编辑'],['guide','编写指南'],['references','场景引用'],['rules','内置与规则']] as const;
 type ResourceTool=(typeof resourceTools)[number][0];
@@ -193,7 +197,7 @@ function ProjectWorkbench({adapter,account,initial,theme,onError,accountActions}
   if(tab.view==='monitor')setHistoricalRuns(previous=>({...previous,[tab.projectId]:undefined}));const index=tabs.findIndex(item=>item.projectId===tab.projectId&&item.view===tab.view);const remaining=tabs.filter((_,i)=>i!==index);setTabs(remaining);if(projectMode&&tab.projectId===selected&&tab.view===node){const nextTab=remaining[Math.min(index,remaining.length-1)];if(nextTab)selectTab(nextTab);else{setWorkspaceMode('home');setSelected('');}}};
  const update=useCallback((value:ProjectDraft)=>{setDrafts(prev=>({...prev,[selected]:{...value,dirty:true}}));setPreviews(previous=>({...previous,[selected]:undefined}));},[selected]);
  const updateCodec=useCallback((value:CodecDraft)=>setCodecDrafts(prev=>({...prev,[selected]:value})),[selected]);
- const save=()=>perform(async()=>{if(!draft)return;if(pageState.resourcePending)throw new Error('场景表单有未完成输入，请先修正或还原。');if(Object.keys(draft.editorErrors??{}).length)throw new Error('配置 JSON 尚未完整，请先修正连接限制、随机生成或参考设置。');const id=selected;const result=await adapter.call('projectSave',{projectId:id,expectedRevision:draft.baseRevision,name:draft.name,description:draft.description,config:draft.config});if(!alive.current)return;setDrafts(prev=>({...prev,[id]:draftOf(result)}));if(choice.current===id)setDetail(result);await refresh();},'已保存新修订。活动运行继续使用接受时的快照。');
+ const save=()=>perform(async()=>{if(!draft)return;if(pageState.resourcePending)throw new Error('场景表单有未完成输入，请先修正或还原。');const invalid=Object.keys(draft.editorErrors??{});if(invalid.length)throw new Error(invalid.some(key=>key.startsWith('retention.'))?'观测保留有未完成或超出范围的输入，请先修正对应字段。':invalid.some(key=>key.startsWith('advanced.')||key==='连接限制 JSON'||key==='随机生成 JSON')?'连接与生成有未完成或无效的输入，请先修正对应字段或 JSON。':'配置有未完成或无效的输入，请先修正对应字段或 JSON。');const id=selected;const result=await adapter.call('projectSave',{projectId:id,expectedRevision:draft.baseRevision,name:draft.name,description:draft.description,config:draft.config});if(!alive.current)return;setDrafts(prev=>({...prev,[id]:draftOf(result)}));if(choice.current===id)setDetail(result);await refresh();},'已保存新修订。活动运行继续使用接受时的快照。');
  const ids=checked.length?checked:[selected].filter(Boolean);
  const selectionProjects=project&&!projects.some(item=>item.id===project.id)?[...projects,project]:projects;
  const selectionRunning=selectionProjects.some(p=>ids.includes(p.id)&&p.activeRun);
@@ -240,7 +244,7 @@ function ProjectWorkbench({adapter,account,initial,theme,onError,accountActions}
  {node==='scenarios'&&<ProjectResources key={selected} {...{adapter,draft,update,perform}} onLibrary={openLibrary} onError={handleError} state={pageState} setState={setPageState}/>}
  {node==='monitor'&&<ProjectMonitor key={`${selected}:${runId??''}`} {...{adapter,runId,project,perform}} controlResult={controlResults[selected]} onError={handleError}/>}
  {node==='history'&&<ProjectHistory key={selected} adapter={adapter} projectId={selected} perform={perform} state={pageState.history??{}} setState={history=>setPageState({history})} onError={handleError} onRun={id=>{setHistoricalRuns(previous=>({...previous,[selected]:id}));setNode('monitor');}}/>}
- {node==='codec'&&<ProjectCodec key={selected} {...{adapter,project,runId,perform,busy}} onError={handleError} initialDraft={codecDrafts[selected]} onDraftChange={updateCodec} capabilities={capabilities?{...capabilities,reference:{...capabilities.reference,enabled:Boolean(draft.config.reference&&typeof draft.config.reference==='object'&&'enabled'in draft.config.reference&&draft.config.reference.enabled)}}:undefined}/>}
+ {node==='codec'&&<ProjectCodec key={selected} {...{adapter,perform,busy}} initialDraft={codecDrafts[selected]} onDraftChange={updateCodec} capabilities={capabilities}/>}
  {preview!==undefined&&<Details defaultOpen className="project-bottom" summary={<>运行预检 · 使用已保存修订 </>} actions={<><Button onPress={()=>setPreview(undefined)}>关闭</Button></>}><JsonView value={preview}/></Details>}
  </>}</main></ViewScrollBoundary></ViewStateScope></WorkspacePanel></ViewStateScope></ViewStateScope></ViewStateScope>}</Tabs></WorkbenchDocks>
  {treeDrag.source&&createPortal(<div ref={treeDrag.previewRef} className="project-drag-preview" role="status"><FolderOpen size={16}/><div><strong>{treeDrag.source.name}</strong><small>{treeDrag.hint}</small></div></div>,document.body)}
@@ -250,35 +254,25 @@ function ProjectWorkbench({adapter,account,initial,theme,onError,accountActions}
  {claimOpen&&<ProjectDialog error={error?`${error.category} · ${error.message}`:undefined} onDismiss={()=>{setClaimOpen(false);setError(undefined);}}><h2>认领旧工作区</h2><p>旧历史归入当前账号，原活动任务标记中断；不建立连接。</p>{adapter.kind==='web'&&<Label>原部署共享密码<Input type="password" value={former} onChange={e=>setFormer(e.target.value)}/></Label>}<div className="project-toolbar"><Button onPress={()=>{setClaimOpen(false);setError(undefined);}}>取消</Button><Button className="primary" isDisabled={busy} onPress={()=>void perform(async()=>{const receipt=await adapter.call('legacyClaim',adapter.kind==='web'?{formerPassword:former}:{});setFormer('');setClaimOpen(false);setClaimNeeded(false);setPreview(receipt);await refresh();})}>认领到当前账号</Button></div></ProjectDialog>}
  </div></ViewStateProvider>;
 }
-function ProjectCodec({adapter,project,runId,onError,...props}:{adapter:ProjectAdapter;project:ProjectSummary;runId?:string;onError:(e:unknown)=>void;capabilities?:Capabilities;perform:(work:()=>Promise<unknown>,message?:string)=>Promise<void>;busy:boolean;initialDraft?:CodecDraft;onDraftChange:(draft:CodecDraft)=>void}){
- const task=useProjectTask(adapter,project,runId,onError);
- const codecAdapter=useMemo(()=>projectCodecAdapter(adapter,project.id,runId),[adapter,project.id,runId]);
- return <CodecWorkspace {...props} adapter={codecAdapter} task={task}/>;
+function ProjectCodec({adapter,...props}:{adapter:ProjectAdapter;capabilities?:Capabilities;perform:(work:()=>Promise<unknown>,message?:string)=>Promise<void>;busy:boolean;initialDraft?:CodecDraft;onDraftChange:(draft:CodecDraft)=>void}){
+ const codecAdapter=useMemo(()=>projectCodecAdapter(adapter),[adapter]);
+ return <CodecWorkspace {...props} adapter={codecAdapter}/>;
 }
 const ProjectEditor=memo(function ProjectEditor({adapter,draft,update,active,onSelect,groupIndex,onSelectGroup,onManageScenarios,onLibrary,onError}:{adapter:ProjectAdapter;onLibrary:(resourceId?:string,kind?:SharedResourceKind)=>void;onError:(error:unknown)=>void;draft:ProjectDraft;onManageScenarios:(reference?:string)=>void;update:(draft:ProjectDraft)=>void;active:ConfigTool;onSelect:(tool:ConfigTool)=>void;groupIndex:number|null;onSelectGroup:(index:number|null)=>void}){
  const config=draft.config;const profile=config.profile;
- const changeProfile=(patch:Partial<Profile>)=>update({...draft,config:{...config,profile:{...profile,...patch}}});
- const changeExecution=(patch:Partial<ProjectConfig['execution']>)=>update({...draft,config:{...config,execution:{...config.execution,...patch}}});
  const onConfig=(config:ProjectConfig)=>update({...draft,config});
- const jsonField=(key:string,value:unknown,apply:(value:Json)=>ProjectConfig)=>{
-  const edit=(text:string)=>{const errors={...draft.editorErrors};let next=config;try{next=apply(JSON.parse(text));delete errors[key];}catch{errors[key]='JSON 尚未完整，未写入配置。';}update({...draft,editorText:{...draft.editorText,[key]:text},editorErrors:errors,config:next});};
-  return <ObjectEditor label={key} value={draft.editorText?.[key]??JSON.stringify(value,null,2)} change={edit} error={draft.editorErrors?.[key]}/>;
- };
 
- return <div className="project-editor"><ProjectToolTabs label="终端配置工具" tabs={configTools} active={active} onSelect={onSelect} invalid={Object.keys(draft.editorErrors??{}).flatMap(key=>key==='项目参考设置 JSON'?['reference' as const]:['advanced' as const])}>
- {active==='terminals'&&<><p className="hint">项目默认配置供分组继承；点击下方分组行，设置协议、号段及独立目标。</p>
+ return <div className="project-editor"><ProjectToolTabs label="终端配置工具" tabs={configTools} active={active} onSelect={onSelect} invalid={Object.keys(draft.editorErrors??{}).flatMap(key=>key.startsWith('retention.')?['retention' as const]:['advanced' as const])}>
+ {active==='terminals'&&<><div className="project-settings-intro"><span className="project-settings-description">项目默认配置供分组继承；点击下方分组行，设置协议、号段及独立目标。</span><Chip size="sm" variant="soft">项目级配置</Chip></div>
  <ProjectConnectionSettings {...{adapter,config,onLibrary,onError,onManageScenarios}} onConfigChange={onConfig}/>
 
  <ProjectTerminalGroups {...{adapter,config,onLibrary,onError}} onConfigChange={onConfig} resources={config.resources} onManageScenarios={onManageScenarios} profile={profile} selectedIndex={groupIndex} onSelect={onSelectGroup} onChange={groups=>onConfig(remapGroupBindings(config,groups))}/>
  </>}
- {active==='execution'&&<><div className="project-form-heading"><h3>运行与恢复</h3><span>持续运行不重跑已结束的一次性步骤；周期活动由场景声明。</span></div><div className="project-form-grid"><Label>渐进接入<Input aria-label="渐进接入" value={profile.rampUp??'0s'} onChange={e=>changeProfile({rampUp:e.target.value})}/></Label><Label>运行方式<Select aria-label="运行期限" value={config.execution.duration.mode} onValueChange={value=>changeExecution({duration:value==='continuous'?{mode:'continuous'}:{mode:'finite',duration:profile.duration??'60s'}})}><SelectOption value="finite">有限时长</SelectOption><SelectOption value="continuous">持续运行</SelectOption></Select></Label>{config.execution.duration.mode==='finite'&&<Label>时长<Input aria-label="有限时长" value={config.execution.duration.duration} onChange={e=>changeExecution({duration:{mode:'finite',duration:e.target.value}})}/></Label>}<Label>重连策略<Select aria-label="重连策略" value={config.execution.reconnect.mode} onValueChange={value=>changeExecution({reconnect:value==='continuous'?{mode:'continuous'}:{mode:'finite',attempts:3}})}><SelectOption value="finite">有限次数</SelectOption><SelectOption value="continuous">持续尝试</SelectOption></Select></Label>{config.execution.reconnect.mode==='finite'&&<Label>重连次数<Input type="number" min={0} value={config.execution.reconnect.attempts} onChange={e=>changeExecution({reconnect:{mode:'finite',attempts:Number(e.target.value)}})}/></Label>}<Label>局部失败<Select aria-label="局部失败" value={config.execution.failure} onValueChange={value=>changeExecution({failure:value as 'continue'|'stopProject'})}><SelectOption value="continue">其他终端继续</SelectOption><SelectOption value="stopProject">停止当前项目</SelectOption></Select></Label><Label>安全恢复入口<Select aria-label="安全恢复入口" value={config.execution.recovery.source} onValueChange={value=>changeExecution({recovery:value==='scenario'?{source:'scenario',reference:''}:value==='builtin'?{source:'builtin'}:{source:'disabled'}})}><SelectOption value="disabled">禁用恢复</SelectOption><SelectOption value="builtin">内置场景安全入口</SelectOption><SelectOption value="scenario">显式恢复场景</SelectOption></Select></Label>{config.execution.recovery.source==='scenario'&&<Label>恢复场景引用<Input value={config.execution.recovery.reference} onChange={e=>changeExecution({recovery:{source:'scenario',reference:e.target.value}})}/></Label>}</div>
- </>}
- {active==='advanced'&&<><h3>连接限制、重连退避与随机生成设置</h3><p className="hint">沿用 profile v1；seed 使用字符串。未知字段及非法设置由保存预检拒绝。</p>{jsonField('连接限制 JSON',profile.limits??{},value=>({...config,profile:{...profile,limits:value as Profile['limits']}}))}{jsonField('随机生成 JSON',profile.generation??{},value=>({...config,profile:{...profile,generation:value as Profile['generation']}}))}</>}
- {active==='retention'&&<><h3>观测保留与预算</h3><p className="hint">控制近期报文、异常上下文、指标和运行历史的保留范围与存储预算。</p><div className="project-form-grid">{Object.entries(config.retention).map(([key,value])=><Label key={key}>{({recentSeconds:'近期报文秒数',recentBytes:'近期字节预算',anomalyBeforeSeconds:'异常前文秒数',anomalyAfterSeconds:'异常后文秒数',anomalyBytes:'异常字节预算',metricBucketSeconds:'指标桶秒数',metricRetentionSeconds:'指标保留秒数',historyRuns:'保留运行条数'} as Record<string,string>)[key]}<Input type="number" min={0} value={value} onChange={e=>update({...draft,config:{...config,retention:{...config.retention,[key]:Number(e.target.value)}}})}/></Label>)}</div></>}
- {active==='reference'&&<><h3>项目参考对象 · 可选 xtream-codec</h3><p className="hint">仅此项目使用；需要宿主编译 xtream 功能。配置进入下一修订，不改变活动运行。</p>{jsonField('项目参考设置 JSON',config.reference,value=>({...config,reference:value}))}</>}
+ {active==='execution'&&<ProjectExecutionSettings config={config} onConfigChange={onConfig} onManageScenarios={onManageScenarios}/>}
+ {active==='advanced'&&<ProjectAdvancedSettings draft={draft} onChange={update} onExecution={()=>onSelect('execution')}/>}
+ {active==='retention'&&<ProjectRetentionSettings draft={draft} onChange={update}/>}
  </ProjectToolTabs></div>;
 });
-function ObjectEditor({label,value,change,error}:{label:string;value:string;change:(value:string)=>void;error?:string}){return <div><JsonEditor label={label} value={value} onChange={change} rows={7}/>{error&&<p className="warning">{error}</p>}</div>;}
 function ProjectResources({adapter,draft,update,perform,state,setState,onLibrary,onError}:{onLibrary:(resourceId?:string,kind?:SharedResourceKind)=>void;onError:(error:unknown)=>void;adapter:ProjectAdapter;draft:ProjectDraft;update:(d:ProjectDraft)=>void;perform:(work:()=>Promise<unknown>,message?:string)=>Promise<void>;state:ProjectPageState;setState:(patch:Partial<ProjectPageState>)=>void}){
  const first=Object.keys(draft.config.resources)[0]??'scenarios/main.json';
  const {name,content}=state.resourceEditor??draft.resourceDraft??{name:first,content:draft.config.resources[first]??'{"formatVersion":1,"name":"自定义场景","steps":[]}'};

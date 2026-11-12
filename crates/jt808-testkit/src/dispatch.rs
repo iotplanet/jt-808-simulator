@@ -6,6 +6,7 @@ use jt808_protocol::{ErrorCategory, FormatVersion, Result, SimulatorError};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
+    io::{self, Write},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -97,6 +98,9 @@ pub enum ComparisonDisposition {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComparisonRecord {
+    /// Detail omission is a retention decision, not a comparison failure.
+    #[serde(default)]
+    pub details_omitted: bool,
     pub key: String,
     pub disposition: ComparisonDisposition,
     pub status: ComparisonStatus,
@@ -127,6 +131,12 @@ pub struct ComparisonRunReport {
     pub counts: ComparisonCounts,
     pub records: VecDeque<ComparisonRecord>,
     pub dropped_records: u64,
+    #[serde(default)]
+    pub retained_bytes: usize,
+    #[serde(default)]
+    pub byte_capacity: usize,
+    #[serde(default)]
+    pub oversized_records: u64,
     pub required_failures: u64,
     pub finished: bool,
 }
@@ -136,9 +146,57 @@ impl ComparisonRunReport {
         general_success && (!self.config.required || self.required_failures == 0)
     }
 }
-type Report = Arc<Mutex<ComparisonRunReport>>;
-fn record(report: &Report, value: ComparisonRecord) {
-    let mut report = report.lock().expect("comparison report");
+// Sampling retains evidence by both count and encoded size. Manual compare keeps full detail.
+pub const COMPARISON_BYTE_CAPACITY: usize = 8 * 1024 * 1024;
+pub const COMPARISON_RECORD_BYTES: usize = 1024 * 1024;
+struct RetainedReport {
+    value: ComparisonRunReport,
+    sizes: VecDeque<usize>,
+}
+type Report = Arc<Mutex<RetainedReport>>;
+struct SizeCounter(usize);
+impl Write for SizeCounter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > COMPARISON_RECORD_BYTES.saturating_sub(self.0) {
+            return Err(io::Error::other(
+                "comparison record exceeds retention budget",
+            ));
+        }
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+fn record_size(value: &ComparisonRecord) -> Option<usize> {
+    let mut counter = SizeCounter(0);
+    serde_json::to_writer(&mut counter, value).ok()?;
+    Some(counter.0)
+}
+fn record(report: &Report, mut value: ComparisonRecord) -> ComparisonRecord {
+    let size = record_size(&value).unwrap_or_else(|| {
+        value.details_omitted = true;
+        value.report = None;
+        value.key = value.key.chars().take(1024).collect();
+        if let Some(error) = &mut value.error {
+            error.raw_hex = None;
+            error.message = error.message.chars().take(4096).collect();
+            error.path = error
+                .path
+                .take()
+                .map(|path| path.chars().take(1024).collect());
+        }
+        record_size(&value).expect("bounded comparison summary")
+    });
+    let mut retained = report.lock().expect("comparison report");
+    let RetainedReport {
+        value: report,
+        sizes,
+    } = &mut *retained;
+    if value.details_omitted {
+        report.oversized_records += 1;
+    }
     let counts = &mut report.counts;
     match value.disposition {
         ComparisonDisposition::Completed => {
@@ -166,18 +224,26 @@ fn record(report: &Report, value: ComparisonRecord) {
     {
         report.required_failures += 1;
     }
-    if report.records.len() == report.config.retention {
+    while report.records.len() >= report.config.retention
+        || report.retained_bytes + size > COMPARISON_BYTE_CAPACITY
+    {
         report.records.pop_front();
+        report.retained_bytes -= sizes.pop_front().expect("record byte accounting");
         report.dropped_records += 1;
     }
-    report.records.push_back(value);
+    report.retained_bytes += size;
+    sizes.push_back(size);
+    report.records.push_back(value.clone());
+    value
 }
+
 fn skipped(
     key: String,
     disposition: ComparisonDisposition,
     error: Option<SimulatorError>,
 ) -> ComparisonRecord {
     ComparisonRecord {
+        details_omitted: false,
         key,
         disposition,
         status: ComparisonStatus::Skipped,
@@ -218,6 +284,7 @@ impl ComparisonDispatcher {
         self.report
             .lock()
             .expect("comparison report")
+            .value
             .counts
             .considered += 1;
         let immediate = if !self.config.enabled {
@@ -246,7 +313,7 @@ impl ComparisonDispatcher {
             None
         };
         if let Some(value) = immediate {
-            record(&self.report, value.clone());
+            let value = record(&self.report, value);
             let _ = reply.send(value);
         } else {
             match self.queue.try_send(Job {
@@ -263,7 +330,7 @@ impl ComparisonDispatcher {
                     };
                     let job = error.into_inner();
                     let value = skipped(job.key, disposition, None);
-                    record(&self.report, value.clone());
+                    let value = record(&self.report, value);
                     let _ = job.reply.send(value);
                 }
             }
@@ -271,7 +338,7 @@ impl ComparisonDispatcher {
         ComparisonTicket { reply: receiver }
     }
     pub fn snapshot(&self) -> ComparisonRunReport {
-        self.report.lock().expect("comparison report").clone()
+        self.report.lock().expect("comparison report").value.clone()
     }
 }
 
@@ -296,14 +363,20 @@ impl ComparisonService {
         })?;
         let (queue, received) = mpsc::channel(config.queue_capacity);
         let (closing, closed) = watch::channel(false);
-        let report = Arc::new(Mutex::new(ComparisonRunReport {
-            format_version: FormatVersion,
-            config: config.clone(),
-            counts: ComparisonCounts::default(),
-            records: VecDeque::new(),
-            dropped_records: 0,
-            required_failures: 0,
-            finished: false,
+        let report = Arc::new(Mutex::new(RetainedReport {
+            sizes: VecDeque::new(),
+            value: ComparisonRunReport {
+                format_version: FormatVersion,
+                config: config.clone(),
+                counts: ComparisonCounts::default(),
+                records: VecDeque::new(),
+                dropped_records: 0,
+                retained_bytes: 0,
+                byte_capacity: COMPARISON_BYTE_CAPACITY,
+                oversized_records: 0,
+                required_failures: 0,
+                finished: false,
+            },
         }));
         let dispatcher = ComparisonDispatcher {
             config: config.clone(),
@@ -343,7 +416,7 @@ struct Completion {
 }
 impl Completion {
     fn complete(&mut self, value: ComparisonRecord) {
-        record(&self.report, value.clone());
+        let value = record(&self.report, value);
         if let Some(reply) = self.reply.take() {
             let _ = reply.send(value);
         }
@@ -381,7 +454,7 @@ async fn run(
         tokio::select! {
             biased;
             _=async {if let Some(deadline)=shutdown{tokio::time::sleep_until(deadline).await}else{std::future::pending().await}},if shutdown.is_some()=>{
-                while let Ok(job)=queue.try_recv(){let value=skipped(job.key,ComparisonDisposition::Cancelled,None);record(&report,value.clone());let _=job.reply.send(value);}
+                while let Ok(job)=queue.try_recv(){let value=skipped(job.key,ComparisonDisposition::Cancelled,None);let value=record(&report,value);let _=job.reply.send(value);}
                 workers.abort_all();while workers.join_next().await.is_some(){}break;
             },
             _=async {let _=closing.wait_for(|closed|*closed).await;},if shutdown.is_none()=>{queue.close();shutdown=Some(Instant::now()+Duration::from_millis(config.shutdown_grace_ms));},
@@ -393,13 +466,13 @@ async fn run(
                 workers.spawn(async move {
                     let result=compare(reference.as_deref(),job.request,&ComparisonOptions{timeout}).await;
                     let value=match result {
-                        Ok(result)=>ComparisonRecord{key:job.key,disposition:ComparisonDisposition::Completed,status:result.status,report:Some(Box::new(result)),error:None},
-                        Err(error)=>ComparisonRecord{key:job.key,disposition:ComparisonDisposition::InvalidRequest,status:ComparisonStatus::Different,report:None,error:Some(error)},
+                        Ok(result)=>ComparisonRecord{details_omitted:false,key:job.key,disposition:ComparisonDisposition::Completed,status:result.status,report:Some(Box::new(result)),error:None},
+                        Err(error)=>ComparisonRecord{details_omitted:false,key:job.key,disposition:ComparisonDisposition::InvalidRequest,status:ComparisonStatus::Different,report:None,error:Some(error)},
                     };
                     completion.complete(value);
                 });
             }
         }
     }
-    report.lock().expect("comparison report").finished = true;
+    report.lock().expect("comparison report").value.finished = true;
 }

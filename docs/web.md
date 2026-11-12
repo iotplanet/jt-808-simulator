@@ -54,4 +54,4 @@ docker run --rm --name jt808-web -p 127.0.0.1:3000:3000 \
 
 systemd 示例见 [jt808-web.service](../deploy/jt808-web.service)，数据位于 /var/lib/jt808。Nginx 示例见 [nginx.conf](../deploy/nginx.conf)，替换证书和域名，保留 Origin、关闭 SSE 缓冲和缓存。Rust 只监听回环地址，外部 HTTPS Origin 与配置一致。
 
-可选 `--features xtream` 编入参考适配器，在各项目修订中显式配置端点及启用状态；一个项目的设置不改变另一个。协议客户端保持独立。HTTP/IPC 操作详见 [host-api.md](host-api.md)。旧版截图及验证保留为历史证据；新的项目 UI 和长期验收单独记录，不把短跑当作 72 小时结果。
+服务端只发起标准 JT/T 808 连接，不装配其他服务端的 HTTP/SSE 管理接口。HTTP/IPC 操作详见 [host-api.md](host-api.md)。旧版截图及验证保留为历史证据；新的项目 UI 和长期验收单独记录，不把短跑当作 72 小时结果。

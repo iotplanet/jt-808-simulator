@@ -286,16 +286,12 @@ async fn authenticated_operation_surface_rejects_owner_fields_and_foreign_subres
             json!({"runId":run,"terminalId":"missing","body":{"type":"heartbeat"},"rawHex":null}),
         ),
         (
+            "runInteract",
+            json!({"runId":run,"terminalId":"missing","body":{"type":"heartbeat"}}),
+        ),
+        (
             "runAdvance",
             json!({"runId":run,"terminalId":"missing","expectedPath":"missing"}),
-        ),
-        (
-            "referenceSessions",
-            json!({"runId":run,"terminalId":"missing","page":0,"limit":10}),
-        ),
-        (
-            "referenceObserve",
-            json!({"runId":run,"terminalId":"missing","enabled":true}),
         ),
         ("runGroup", json!({"groupId":group["id"]})),
         ("requestResult", json!({"requestId":"private-start"})),
@@ -337,6 +333,9 @@ async fn authenticated_operation_surface_rejects_owner_fields_and_foreign_subres
         "resources",
         "resourceSave",
         "referenceConfigure",
+        "referenceSessions",
+        "referenceObserve",
+        "compare",
     ] {
         assert!(
             serde_json::from_value::<ProjectCall>(json!({"operation":operation,"input":{}}))

@@ -1,7 +1,12 @@
+import {Card} from '@heroui/react/card';
+import {Details} from './ui';
+import {manualInteractions} from './manual-interaction';
+import {record,word} from './monitor-presenters';
+import {formatDateTime} from './display-time';
 import {Chip} from '@heroui/react/chip';
-import {useMemo,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {Button,Checkbox,Input,Label,Select,SelectOption} from './ui';
-import {JsonEditor,type Perform} from './components';
+import {JsonEditor,JsonView,type Perform} from './components';
 import type {ProjectAdapter} from './project-contracts';
 import {MonitorFact,ToolDataView,ValueDetails,type DataViewMode} from './project-data-view';
 import {initialPosition,manualDraft,manualTemplate,type ManualTemplate,type PositionDraft} from './monitor-presenters';
@@ -26,6 +31,36 @@ export function ManualTool({adapter,runId,terminalId,version,canSend,send,setSen
  </ToolDataView><ManualSendAction {...{adapter,runId,terminalId,canSend,send,isRaw,perform}}/></>;
 }
 
-function ManualSendAction({adapter,runId,terminalId,canSend,send,isRaw,perform}:{adapter:ProjectAdapter;runId:string;terminalId:string;canSend:boolean;send:string;isRaw:boolean;perform:Perform}){
- return <div className="project-toolbar monitor-send-action"><Button className="primary" isDisabled={!terminalId||!canSend} onPress={()=>void perform(()=>adapter.call('runSend',{runId,terminalId,...(isRaw?{rawHex:send}:{body:JSON.parse(send)})}),'发送已提交，收发结果在当前终端中查看。')}>发送到所选终端</Button><span className="hint">{!terminalId?'请先选择终端。':!canSend?'当前运行已停止，无法发送。':'发送当前草稿；实际收发和应答请看上方终端监控。'}</span></div>;
+function ManualSendAction({adapter,runId,terminalId,canSend,send,isRaw}:{adapter:ProjectAdapter;runId:string;terminalId:string;canSend:boolean;send:string;isRaw:boolean;perform:Perform}){
+ const cache=useMemo(()=>manualInteractions(adapter),[adapter]);
+ const key=cache.key(runId,terminalId);
+ const read=useCallback(()=>cache.read(key),[cache,key]);
+ const state=useSyncExternalStore(cache.subscribe,read,read);
+ const [inputError,setInputError]=useState('');
+ const resultElement=useRef<HTMLDivElement>(null),revealResult=useRef(false);
+ useEffect(()=>{if(!revealResult.current)return;const frame=requestAnimationFrame(()=>resultElement.current?.scrollIntoView({block:'nearest'}));if(!state.pending)revealResult.current=false;return()=>cancelAnimationFrame(frame);},[state]);
+ const submit=async()=>{
+  setInputError('');revealResult.current=true;
+  try{await cache.send({runId,terminalId,...(isRaw?{rawHex:send}:{body:JSON.parse(send)})});}
+  catch(error){setInputError(error instanceof Error?error.message:String(error));}
+ };
+ const result=record(state.result),response=record(result.response),error=record(result.error);
+ const outcomes:Record<string,[string,'success'|'danger'|'warning'|'default']>={success:['应答成功','success'],failed:['交互失败','danger'],timeout:['等待应答超时','warning'],cancelled:['已取消','default'],sent:['已发送','success']};
+ const outcome=outcomes[word(result.state)]??['尚未发送','default'];
+ return <><div className="project-toolbar monitor-send-action"><Button variant="primary" isDisabled={!terminalId||!canSend||state.pending} onPress={()=>void submit()}>{state.pending?'正在交互…':'发送到所选终端'}</Button><span className="hint">{!terminalId?'请先选择终端。':!canSend?'当前运行已停止，无法发送。':'发送后在下方查看本次结果；完整流量仍在上方实时收发中展示。'}</span></div>
+ {(state.pending||state.result||state.error||inputError)&&<Card ref={resultElement} className="manual-interaction-result" variant="secondary" aria-label="本次手动交互">
+  <Card.Header><Card.Title>本次手动交互</Card.Title><Chip size="sm" variant="soft" color={inputError||state.error?'danger':state.pending?'accent':outcome[1]}>{inputError||state.error?'未完成发送':state.pending?'执行中':outcome[0]}</Chip></Card.Header>
+  <Card.Content>
+   {state.pending?<p role="status">正在发送并等待本次请求的关联应答；切换终端或标签页不会停止协议执行。</p>:inputError||state.error?<p role="alert">{inputError||state.error}</p>:<>
+    <dl className="monitor-fact-grid"><MonitorFact title="终端" tone="accent">{word(result.phoneNumber)}</MonitorFact><MonitorFact title="发送时间" tone="time">{formatDateTime(word(result.sentAt))}</MonitorFact>{result.serialNumber!==undefined&&<MonitorFact title="发送流水号" tone="accent">{String(result.serialNumber)}</MonitorFact>}{response.elapsedMicros!==undefined&&<MonitorFact title="应答耗时" tone="time">{(Number(response.elapsedMicros)/1000).toFixed(3)} ms</MonitorFact>}</dl>
+    {result.state==='sent'&&<p className="hint">{result.raw?'原始字节已写入连接，不自动关联或判定服务端应答；可在实时收发中查看后续报文。':'此消息无需等待协议应答，已完成发送。'}</p>}
+    {result.state==='success'&&<p className="hint">服务端应答已由执行端按请求、连接代次和流水号关联，结果为成功。</p>}
+    {error.message&&<p role="status" className="warning">{error.category==='businessFailure'?`服务端拒绝了本次请求（结果码 ${String(record(record(response.body).data).result??'未知')}）。`:error.category==='timeout'?'在配置的等待时间内未收到匹配应答。':word(error.message)}</p>}
+    {response.body!=null&&<section><h4>本次关联应答</h4><ValueDetails value={response.body}/></section>}
+    {response.payloadOmitted===true&&<p className="hint">应答正文较大，已省略详情；关联结果和累计指标不受影响。</p>}
+    <Details summary="查看交互详情"><JsonView label="本次交互原始数据" value={state.result!}/></Details>
+   </>}
+  </Card.Content>
+ </Card>}
+ </>;
 }

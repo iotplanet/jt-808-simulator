@@ -8,10 +8,6 @@ publish.workspace = true
 name = "jt808"
 path = "src/main.rs"
 
-[features]
-default = []
-xtream = ["jt808-host/xtream"]
-
 [dependencies]
 jt808-protocol.workspace = true
 jt808-client.workspace = true

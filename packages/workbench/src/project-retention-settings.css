@@ -1,0 +1,28 @@
+.project-retention-settings { min-width:0; container-type:inline-size; }
+.retention-settings-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:stretch; }
+.retention-card { min-width:0; padding:16px; gap:18px; border:1px solid var(--separator); }
+.retention-card-heading { display:flex; flex-direction:row; align-items:start; justify-content:space-between; gap:12px; }
+.retention-card-heading>div { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; min-width:0; }
+.retention-card-heading [data-slot=card-title] { display:flex; flex:none; align-items:center; gap:8px; margin:0; font-size:14px; white-space:nowrap; }
+.retention-card-heading [data-slot=card-title]>svg { color:var(--accent); }
+.retention-card-anomaly [data-slot=card-title]>svg { color:var(--warning-soft-foreground); }
+.retention-card-history [data-slot=card-title]>svg { color:var(--success-soft-foreground); }
+.retention-card-heading [data-slot=card-description] { margin:0; font-size:12px; line-height:1.6; }
+.retention-card-heading>.chip { flex:none; }
+.retention-fields { display:flex; flex-direction:column; gap:16px; min-width:0; }
+.retention-fields .retention-field { display:grid; grid-template-columns:88px minmax(0,1fr); align-items:center; gap:7px 12px; min-width:0; }
+.retention-field-label { display:flex; justify-content:flex-end; align-items:center; gap:4px; min-width:0; }
+.retention-field-label>.label { white-space:nowrap; }
+.retention-field-help,.retention-field-error { grid-column:2; font-size:12px; line-height:1.7; }
+.retention-card-note,.retention-policy-note { display:flex; align-items:start; gap:8px; color:var(--muted); font-size:12px; line-height:1.7; }
+.retention-card-note { padding-top:12px; border-top:1px solid var(--separator); }
+.retention-card-note>svg,.retention-policy-note>svg { flex:none; margin-top:3px; color:var(--accent); }
+.retention-card-history { grid-column:1/-1; }
+.retention-history-layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; align-items:start; }
+.retention-fields h4 { display:flex; align-items:center; gap:7px; margin:0; font-size:12px; font-weight:550; }
+.retention-fields h4>svg { color:var(--accent); }
+.retention-run-history { padding-inline-start:24px; border-inline-start:1px solid var(--separator); }
+.retention-history-note { margin:0 0 0 100px; color:var(--muted); font-size:12px; line-height:1.8; }
+.retention-policy-note { margin:14px 0 0; }
+@container (max-width:820px) { .retention-settings-grid,.retention-history-layout { grid-template-columns:minmax(0,1fr); } .retention-run-history { padding:14px 0 0; border-inline-start:0; border-top:1px solid var(--separator); } }
+@container (max-width:420px) { .retention-fields .retention-field { grid-template-columns:minmax(0,1fr); gap:8px; } .retention-field-label { justify-content:flex-start; } .retention-field-help,.retention-field-error { grid-column:1; } .retention-history-note { margin-inline-start:0; } .retention-card { padding:14px; } }

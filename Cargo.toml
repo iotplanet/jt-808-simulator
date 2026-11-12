@@ -5,7 +5,6 @@ members = [
     "crates/jt808-client",
     "crates/jt808-scenario",
     "crates/jt808-testkit",
-    "crates/xtream-adapter",
     "crates/jt808-host",
     "apps/cli",
     "apps/desktop/src-tauri",
@@ -23,7 +22,6 @@ jt808-protocol = { path = "crates/jt808-protocol" }
 jt808-client = { path = "crates/jt808-client" }
 jt808-scenario = { path = "crates/jt808-scenario" }
 jt808-testkit = { path = "crates/jt808-testkit" }
-xtream-adapter = { path = "crates/xtream-adapter" }
 jt808-host = { path = "crates/jt808-host" }
 bytes = "1"
 serde = { version = "1", features = ["derive"] }
