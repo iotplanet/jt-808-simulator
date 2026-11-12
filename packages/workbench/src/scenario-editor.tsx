@@ -1,3 +1,4 @@
+import {InlineAlert} from './inline-alert';
 import {ViewStateScope,useViewState,useViewRef} from './view-state';
 import {createContext,useCallback,useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {ComponentProps,CSSProperties,ReactNode} from 'react';
@@ -9,7 +10,8 @@ import {Dropdown} from '@heroui/react/dropdown';
 import {Header} from '@heroui/react/header';
 import {ToggleButton} from '@heroui/react/toggle-button';
 import {ToggleButtonGroup} from '@heroui/react/toggle-button-group';
-import {ArrowDown,ArrowUp,Braces,CheckCheck,ChevronDown,ChevronUp,Clock3,Columns2,Copy,CornerDownRight,Download,GripVertical,Layers3,Link2,Plus,Redo2,Repeat2,RotateCcw,Rows2,Send,Settings2,Trash2,Undo2,Unplug,Variable,Waypoints,Wifi} from 'lucide-react';
+import {ArrowDown,ArrowUp,Braces,ChevronDown,ChevronUp,Columns2,Copy,CornerDownRight,GripVertical,Layers3,Link2,Plus,Redo2,RotateCcw,Rows2,Settings2,Trash2,Undo2,Variable} from 'lucide-react';
+import {ScenarioStepIcon as StepIcon} from './scenario-step-icon';
 import {Button,Checkbox,Details,Input,Label,Select,SelectOption} from './ui';
 import {CodeEditor} from './code-editor';
 import {ProjectToolTabs} from './project-tool-tabs';
@@ -31,8 +33,6 @@ const typeLabels:Record<string,string>={string:'文本',number:'数字',boolean:
 function sends(steps:Record<string,unknown>[]):Record<string,unknown>[] {return steps.flatMap(step=>[...(step.type==='send'?[step]:[]),...sends((step.steps??[]) as typeof steps)]);}
 const messages=[...sends(registrationScene.steps),...sends(batchScene.steps)].filter((step,index,all)=>all.findIndex(other=>(other.message as {type:string}).type===(step.message as {type:string}).type)===index);
 const messageNames:Record<string,string>={registration:'0x0100 · 终端注册',authentication:'0x0102 · 终端鉴权',heartbeat:'0x0002 · 终端心跳',position:'0x0200 · 位置上报',batchLocation:'0x0704 · 批量位置（2013 / 2019）'};
-const stepIcons:Record<string,typeof Send>={connect:Wifi,disconnect:Unplug,send:Send,rawSend:Braces,wait:Download,delay:Clock3,waitState:Clock3,extract:Variable,assert:CheckCheck,loop:Repeat2,periodic:Repeat2,generateLocation:Waypoints};
-function StepIcon({type}:{type:string}){const Icon=stepIcons[type]??Braces;return <Icon size={14} className={`scenario-step-icon scenario-step-icon-${type}`} aria-hidden="true"/>;}
 const stepGroups=[['连接与发送',['connect','disconnect','send','rawSend']],['等待与校验',['delay','wait','waitState','assert']],['变量与数据',['extract','generateLocation']],['循环与调度',['loop','periodic']]] as const;
 type MessageLayout='stacked'|'split';
 type ComparisonKind='message'|'bindings'|'value';
@@ -152,6 +152,26 @@ function ComparisonPane({kind,path,title,sourceTitle,sourceLabel,formLabel,resiz
  </section>;
 }
 
+function ScenarioSettings({settingsContent}:{settingsContent?:ReactNode}){
+ const {scene,patch,readOnly,compact}=useEditing();
+ const variablesHint='变量名不能覆盖 terminal. / generation. 内置变量。设置数字、文本等值时请保留正确类型。';
+ const name=<DraftInput label="场景显示名称" value={stringAt(scene.root,['name'])} commit={name=>patch(['name'],JSON.stringify(name))}/>;
+ return <div className="scenario-settings-form">
+  <Card className="scenario-parameter-panel scenario-settings-card" role="region" aria-label="场景基本信息">
+   <Card.Header className="scenario-settings-heading"><Card.Title className="scenario-settings-title"><Settings2 size={15}/>场景设置</Card.Title><Chip size="sm" variant="soft" color="accent">格式版本 1</Chip></Card.Header>
+   <Card.Content className="scenario-settings-content">
+    {settingsContent}
+    {compact&&settingsContent!==undefined?<Details className="scenario-settings-name" summary="场景文件名称（高级）">{name}<p className="hint">这是 JSON 内的 name，用于场景文件及执行记录；资源名称用于场景库和项目选择。修改其中一个不会自动替换另一个。</p></Details>:name}
+    <p className="hint scenario-settings-note">连接地址、TCP / UDP 和终端号码取自终端配置。左侧步骤按顺序执行；周期块独立运行。</p>
+   </Card.Content>
+  </Card>
+  {nodeAt(scene.root,['variables'])?<ValueForm path={['variables']} label="初始变量" typed description={variablesHint}/>:<Card className="scenario-parameter-panel scenario-settings-card" role="region" aria-label="初始变量">
+   <Card.Header className="scenario-settings-heading"><Card.Title className="scenario-settings-title"><Variable size={15}/>初始变量</Card.Title><Chip size="sm" variant="soft">可选</Chip></Card.Header>
+   <Card.Content className="scenario-settings-content"><p className="hint">{readOnly?'此场景未配置初始变量。':'可为后续步骤预设变量；不需要时可保持未配置。'}</p>{!readOnly&&<Button variant="secondary" tone="accent" onPress={()=>patch(['variables'],'{}')}><Plus size={13}/>配置初始变量</Button>}<p className="hint scenario-settings-note">{variablesHint}</p></Card.Content>
+  </Card>}
+ </div>;
+}
+
 function StepForm({step,rename}:{step:VisualStep;rename:(id:string)=>void}){
  const {scene,patch,readOnly,compact}=useEditing(),definition=stepDefinitions.find(item=>item.type===step.type);
  const [messagePending,setMessagePending]=useState(false),[bindingsPending,setBindingsPending]=useState(false);
@@ -165,7 +185,7 @@ function StepForm({step,rename}:{step:VisualStep;rename:(id:string)=>void}){
  const renderField=(field:(typeof fields)[number])=>{
   const path=fieldPath(field.key),node=nodeAt(scene.root,path),label=labels[field.key]??field.key;
   if(!node&&field.optional)return !readOnly?<section key={field.key} className={compared(field)?'scenario-parameter-panel scenario-optional-panel':'scenario-parameter-field'}><Button onPress={()=>patch(path,JSON.stringify(defaults[field.key]??{}))}><Plus size={13}/>配置{label}</Button></section>:null;
-  if(!node)return <section key={field.key} className="scenario-parameter-panel warning">缺少{label}。{!readOnly&&<Button onPress={()=>patch(path,JSON.stringify(definition!.example[field.key]??''))}>补充字段</Button>}</section>;
+  if(!node)return <InlineAlert key={field.key} status="warning" title={`缺少${label}`} actions={!readOnly&&<Button tone="warning" onPress={()=>patch(path,JSON.stringify(definition!.example[field.key]??''))}>补充字段</Button>}/>;
   if(field.key==='message')return <ComparisonForm key={field.key} kind="message" path={path} jsonPending={messagePending} onSyncPending={setMessagePending}/>;
   if(field.key==='bindings')return <ComparisonForm key={field.key} kind="bindings" path={path} jsonPending={bindingsPending} onSyncPending={setBindingsPending}/>;
   const complex=node.type==='object'||node.type==='array';
@@ -194,8 +214,8 @@ function StepForm({step,rename}:{step:VisualStep;rename:(id:string)=>void}){
  </>;
 }
 
-function ScenarioEditorContent({value,onChange,label,filename,readOnly=false,onPendingChange,fill=false,settingsContent,defaultStep=false,headingStart,headingActions}:{value:string;fill?:boolean;onChange:(value:string)=>void;label:string;filename?:string;readOnly?:boolean;onPendingChange?:(pending:boolean)=>void;settingsContent?:ReactNode;defaultStep?:boolean;headingStart?:ReactNode;headingActions?:ReactNode}){
- const compact=settingsContent!==undefined;
+function ScenarioEditorContent({value,onChange,label,filename,readOnly=false,onPendingChange,fill=false,compact:compactMode,settingsContent,defaultStep=false,headingStart,headingActions}:{value:string;fill?:boolean;compact?:boolean;onChange:(value:string)=>void;label:string;filename?:string;readOnly?:boolean;onPendingChange?:(pending:boolean)=>void;settingsContent?:ReactNode;defaultStep?:boolean;headingStart?:ReactNode;headingActions?:ReactNode}){
+ const compact=compactMode??settingsContent!==undefined;
  const scene=useMemo(()=>readVisualScenario(value),[value]);
  const [mode,setMode]=useViewState<'visual'|'json'>('mode','visual'),[selected,setSelected]=useViewState<string|undefined>('step',()=>defaultStep&&scene.steps[0]?pathKey(scene.steps[0].path):undefined),[newType,setNewType]=useViewState('newType',()=>scene.steps.length?'send':'connect'),[error,setError]=useState(''),[epoch,setEpoch]=useViewState('epoch',0),[pendingFields,setPendingFields]=useState<Record<string,PendingField>>({});
  const [stepWidth,setStepWidth]=useViewState('stepWidth',240);
@@ -236,8 +256,8 @@ function ScenarioEditorContent({value,onChange,label,filename,readOnly=false,onP
  return <section ref={drag.rootRef} className={`scenario-editor ${compact?'scenario-editor-document':''} ${drag.source?'is-dragging':''}`} aria-label={`${label}场景编辑器`} style={{'--scenario-step-width':`${stepWidth}px`} as CSSProperties}>
   {drag.source&&createPortal(<div ref={drag.previewRef} className="scenario-drag-preview" role="status"><GripVertical size={16}/><div><strong>{drag.source.label}</strong><small>{drag.hint}</small></div></div>,drag.rootRef.current!.ownerDocument.body)}
   <ProjectToolTabs label={`${label}编辑方式`} tabs={modes} active={mode} headingStart={headingStart} onSelect={mode=>{if(blocked){setError('当前有未完成输入，请先修正或还原。');return;}setMode(mode);setError('');}} context={<div className="scenario-editor-actions">{readOnly?<Chip size="sm" variant="soft">固定引用 · 只读</Chip>:<><Button variant="ghost" isIconOnly aria-label="撤销场景编辑" isDisabled={!history.current.past.length||blocked} onPress={()=>undo()}><Undo2 size={14}/></Button><Button variant="ghost" isIconOnly aria-label="重做场景编辑" isDisabled={!history.current.future.length||blocked} onPress={()=>undo(true)}><Redo2 size={14}/></Button></>}{headingActions}</div>}>
-   {error&&<p role="alert" className="scenario-editor-notice warning">{error}</p>}
-   {pendingNotices.length>0&&<div role="alert" className="scenario-editor-notice warning"><span>有 {pendingNotices.length} 项输入尚未完成，请先修正。{pendingNotices[0].problem}</span><Button tone="warning" onPress={()=>{setPendingFields({});setEpoch(value=>value+1);setError('');}}>还原未完成输入</Button></div>}
+   {error&&<InlineAlert status="warning" role="alert" className="scenario-editor-notice" title="场景编辑未完成">{error}</InlineAlert>}
+   {pendingNotices.length>0&&<InlineAlert status="warning" role="alert" className="scenario-editor-notice" title={`有 ${pendingNotices.length} 项输入尚未完成，请先修正。`} actions={<Button tone="warning" onPress={()=>{setPendingFields({});setEpoch(value=>value+1);setError('');}}>还原未完成输入</Button>}>{pendingNotices[0].problem}</InlineAlert>}
    {mode==='json'?<CodeEditor fill={fill} label={label} filename={filename} readOnly={readOnly} value={value} onChange={commit} rows={24}/>:scene.issue?<div className="scenario-visual-unavailable"><Braces size={25}/><h3>暂时无法使用可视化编排</h3><p>{scene.issue}</p><Button className="primary" onPress={()=>setMode('json')}>打开 JSON 源码</Button><p className="hint">场景原文已保留。修正后可以切回可视化。</p></div>:<EditingContext.Provider value={{text:value,scene,readOnly,compact,messageView:{layout:messageLayout,width:messageWidth,setLayout:setMessageLayout,setWidth:setMessageWidth},bindingsView:{layout:bindingsLayout,width:bindingsWidth,setLayout:setBindingsLayout,setWidth:setBindingsWidth},patch,syncFragment:(kind,path,raw)=>commit((kind==='message'?patchScenarioMessage:kind==='bindings'?patchScenarioBindings:patchScenarioValue)(value,path,raw)),pending}}><ViewStateScope name={`step:${selected??'settings'}:${epoch}`}>
     <div className="scenario-builder-layout"><aside className="scenario-step-sidebar" aria-label="场景步骤编排">
      <div className="scenario-step-list-heading"><strong><Layers3 size={15}/>执行步骤 <span className="muted">{scene.steps.length}</span></strong>{!compact&&<Chip size="sm" variant="soft" color="accent">{scene.steps.length} 步</Chip>}{compact&&!readOnly&&<Dropdown><Button variant="ghost" isIconOnly aria-label={step&&['loop','periodic'].includes(step.type)?'添加子步骤':step?'在此步骤后添加':'添加步骤'} title={step&&['loop','periodic'].includes(step.type)?'添加子步骤':step?'在此步骤后添加':'添加步骤'} isDisabled={blocked}><Plus size={16}/></Button><Dropdown.Popover placement="bottom start"><Dropdown.Menu className="scenario-step-menu" aria-label="选择要添加的步骤" onAction={key=>add(String(key))}>{stepGroups.map(([title,types])=><Dropdown.Section key={title} aria-label={title}><Header>{title}</Header>{types.map(type=>{const item=stepDefinitions.find(item=>item.type===type)!;return <Dropdown.Item key={item.type} id={item.type} aria-label={item.title} textValue={item.title}><span className="scenario-step-menu-item"><StepIcon type={item.type}/><strong>{item.title}</strong><small>{item.description}</small></span></Dropdown.Item>;})}</Dropdown.Section>)}</Dropdown.Menu></Dropdown.Popover></Dropdown>}</div>
@@ -267,9 +287,9 @@ function ScenarioEditorContent({value,onChange,label,filename,readOnly=false,onP
        <Button isDisabled={blocked} onPress={()=>work(()=>{const next=duplicateScenarioStep(value,step.path);commit(next.text);setSelected(pathKey(next.path));})}><Copy size={13}/>复制步骤</Button>
        <Button variant="ghost" tone="danger" isDisabled={blocked} onPress={()=>setDeleting(value=>!value)}><Trash2 size={13}/>删除步骤</Button>
       </div>}
-      {deleting&&<div role="alert" className="scenario-editor-notice warning"><span>删除 {scenarioStepLabel(step)}{['loop','periodic'].includes(step.type)?' 及全部子步骤':''}？关联请求需重新检查。</span><Button className="danger" onPress={()=>work(()=>{commit(deleteScenarioStep(value,step.path));setSelected(undefined);})}>确认删除步骤</Button><Button onPress={()=>setDeleting(false)}>保留步骤</Button></div>}
+      {deleting&&<InlineAlert status="warning" role="alert" className="scenario-editor-notice" title={<>删除 {scenarioStepLabel(step)}{['loop','periodic'].includes(step.type)?' 及全部子步骤':''}？</>} actions={<><Button className="danger" onPress={()=>work(()=>{commit(deleteScenarioStep(value,step.path));setSelected(undefined);})}>确认删除步骤</Button><Button onPress={()=>setDeleting(false)}>保留步骤</Button></>}>关联请求需重新检查。</InlineAlert>}
       <StepForm step={step} rename={id=>commit(renameScenarioStep(value,step.path,id))}/>
-     </>:<><div className="scenario-form-heading"><h3>场景设置</h3><Chip size="sm" variant="soft" color="accent">格式版本 1</Chip></div>{settingsContent}{compact?<Details summary="场景文件名称（高级）"><DraftInput label="场景显示名称" value={stringAt(scene.root,['name'])} commit={name=>patch(['name'],JSON.stringify(name))}/><p className="hint">这是 JSON 内的 name，用于场景文件及执行记录；资源名称用于场景库和项目选择。修改其中一个不会自动替换另一个。</p></Details>:<DraftInput label="场景显示名称" value={stringAt(scene.root,['name'])} commit={name=>patch(['name'],JSON.stringify(name))}/>}<p className="hint">连接地址、TCP / UDP 和终端号码取自终端配置。左侧步骤按顺序执行；周期块独立运行。</p>{nodeAt(scene.root,['variables'])?<ValueForm path={['variables']} label="初始变量" typed/>:!readOnly&&<Button onPress={()=>patch(['variables'],'{}')}><Plus size={13}/>配置初始变量</Button>}<p className="hint">变量名不能覆盖 terminal. / generation. 内置变量。设置数字、文本等值时请保留正确类型。</p></>}
+     </>:<ScenarioSettings settingsContent={settingsContent}/>}
     </section></div>
    </ViewStateScope></EditingContext.Provider>}
   </ProjectToolTabs>

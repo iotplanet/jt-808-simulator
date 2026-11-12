@@ -35,7 +35,7 @@
 .dock-empty p { margin:0; }
 .dock-inspector,.dock-help { padding:14px; line-height:1.7; overflow-wrap:anywhere; }
 .dock-inspector h3,.dock-help h3 { font-size:13px; margin:0 0 8px; font-weight:600; }
-.dock-inspector p,.dock-help p { margin:0 0 18px; color:var(--wb-muted); }
+.dock-inspector p:not(.alert__title),.dock-help p { margin:0 0 18px; color:var(--wb-muted); }
 .dock-help h4 { margin:20px 0 8px; font-size:12px; }
 .dock-inspector dl,.dock-help dl { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:12px 10px; margin:16px 0; }
 .dock-help dl { grid-template-columns:minmax(0,1fr); gap:4px; }

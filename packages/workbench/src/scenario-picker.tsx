@@ -1,3 +1,4 @@
+import {InlineAlert} from './inline-alert';
 import {useMemo} from 'react';
 import type {ComponentProps,ReactNode} from 'react';
 import {Select} from '@heroui/react/select';
@@ -9,7 +10,7 @@ import {FileCode2,Library,RefreshCw,RotateCcw} from 'lucide-react';
 import {Button} from './ui';
 import {PageNavigation} from './page-navigation';
 import type {Edition,SharedResourceSummary} from './contracts';
-import {resolveScenario,scenarioChoices,scenarioIssue,scenarioTitle,type ScenarioChoice} from './scenario-catalog';
+import {resolveScenario,scenarioChoices,scenarioIssue,scenarioTitle} from './scenario-catalog';
 import {sharedScenarioIssue} from './project-scenario-selection';
 import './scenario-picker.css';
 
@@ -55,21 +56,16 @@ export function ScenarioPicker({label,ariaLabel=label,value,onChange,resources,v
     </ListBox.Item>;}):<ListBox.Item id="shared-status" textValue="公共场景状态" isDisabled><Description>{library.loading?'正在读取公共场景…':library.error?'公共场景读取失败，请在下方重试。':'尚无公共场景，可前往公共资源新建。'}</Description></ListBox.Item>}</ListBox.Section>}
     <ListBox.Section aria-label="内置场景"><Header>内置场景 · 开箱即用</Header>{items('builtin')}</ListBox.Section>
     {choices.some(choice=>choice.source==='project')&&<ListBox.Section aria-label="项目场景"><Header>项目场景 · 当前项目资源</Header>{items('project')}</ListBox.Section>}
-   </ListBox>{library&&<div className="scenario-library-footer">{library.error?<span role="status" className="warning">{library.error}</span>:<PageNavigation compact label={`${ariaLabel}公共场景分页`} page={library.page} pageCount={Math.ceil(library.total/20)} summary={`公共场景共 ${library.total} 项`} onPageChange={library.onPageChange} isDisabled={library.loading}/>}<div className="scenario-library-actions"><Button size="sm" variant="ghost" isDisabled={library.loading} onPress={library.onRetry}><RefreshCw size={13}/>刷新场景</Button><Button size="sm" variant="ghost" onPress={library.onManage}><Library size={13}/>管理公共场景</Button></div></div>}</Select.Popover>
+   </ListBox>{library&&<div className="scenario-library-footer">{library.error?<InlineAlert status="danger" role="status" title="公共场景读取失败">{library.error}</InlineAlert>:<PageNavigation compact label={`${ariaLabel}公共场景分页`} page={library.page} pageCount={Math.ceil(library.total/20)} summary={`公共场景共 ${library.total} 项`} onPageChange={library.onPageChange} isDisabled={library.loading}/>}<div className="scenario-library-actions"><Button size="sm" variant="ghost" isDisabled={library.loading} onPress={library.onRetry}><RefreshCw size={13}/>刷新场景</Button><Button size="sm" variant="ghost" onPress={library.onManage}><Library size={13}/>管理公共场景</Button></div></div>}</Select.Popover>
    <Description>{library?.applying?'正在将公共场景写入项目草稿…':<>{inherited?'继承项目默认场景。':''}{origin?'公共资源固定版本；保存项目后生效。':current.description}{current.source==='builtin'&&` 支持 ${current.versions!.join(' / ')}。`}</>}</Description>
   </Select>
   {current.reference&&!origin&&<code className="scenario-reference" title={current.reference}>{current.reference}</code>}
-  {issue&&<p role="status" className="scenario-warning">{issue}</p>}
+  {issue&&<InlineAlert status="warning" role="status" title="场景选择需要调整">{issue}</InlineAlert>}
   {(!heading||canRestore||actions)&&<div className="scenario-resource-link">
    {canRestore&&<Button size="sm" variant="secondary" isDisabled={Boolean(library?.applying||inheritanceIssue)} title={inheritanceIssue??'取消本组场景覆盖，重新跟随项目默认场景'} onPress={()=>onChange(undefined)}><RotateCcw size={14}/>恢复继承</Button>}
    {!heading&&manageButton}{actions}
    {!heading&&!choices.some(choice=>choice.source==='project')&&<span>{library?'公共场景可直接从下拉框选择。':'自定义场景可在“场景资源”中导入或编写。'}</span>}
   </div>}
-  {canRestore&&inheritanceIssue&&<p role="status" className="scenario-warning">无法继承项目默认场景：{inheritanceIssue}</p>}
+  {canRestore&&inheritanceIssue&&<InlineAlert status="warning" role="status" title="无法继承项目默认场景">{inheritanceIssue}</InlineAlert>}
  </div>;
-}
-
-export function BuiltinScenarioGuide(){
- const choices=useMemo(()=>scenarioChoices({}),[]);
- return <div className="scenario-guide" aria-label="内置场景说明">{choices.map((choice:ScenarioChoice)=><section key={choice.reference}><strong>{choice.title}</strong><span className="scenario-guide-versions">{choice.versions!.join(' / ')}</span><p>{choice.description}</p><code>{choice.reference}</code></section>)}</div>;
 }

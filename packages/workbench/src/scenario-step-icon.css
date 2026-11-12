@@ -1,0 +1,3 @@
+.scenario-step-icon { flex:none; color:var(--accent); }
+:is(.scenario-step-icon-delay,.scenario-step-icon-wait,.scenario-step-icon-waitState,.scenario-step-icon-loop,.scenario-step-icon-periodic) { color:var(--warning); }
+:is(.scenario-step-icon-assert,.scenario-step-icon-extract) { color:var(--success); }

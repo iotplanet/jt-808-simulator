@@ -8,7 +8,7 @@
 
 :is(.project-shell,.project-auth) :is(
   .project-tree,.project-main,.project-dashboard,.dashboard-activity-scroll,.dock-tool-content,
-  .shared-resource-library:not(.shared-scene-workspace) .shared-resource-views>.project-hero-tools>.project-tool-panel,.shared-scene-list,.shared-scene-editor,
+  .shared-resource-library:not(.shared-scene-workspace) .shared-resource-views>.project-hero-tools>.project-tool-panel,.shared-scene-list,.shared-scene-editor,.project-scene-list,.project-resource-tools>.project-hero-tools>.project-tool-panel,
   .shared-scene-auxiliary,.scenario-step-menu,.scenario-step-list,.scenario-step-detail,.scenario-step-sidebar,
   .table-scroll,.monitor-table-scroll,.table__scroll-container,.table__resizable-container,
   .packet-detail-content,.monitor-tools-panel,.history-tools-panel,
@@ -16,7 +16,8 @@
   .project-control-panel [data-slot=disclosure-body],
   .cm-scroller,.cm-mergeView,.code-editor-loading
 ),.scenario-move-menu,.project-dialog,.run-health-popover,.run-health-reasons,
-.shared-resource-inspector :is(.drawer__body,.table__scroll-container,.cm-scroller,.cm-mergeView) {
+.shared-resource-inspector :is(.drawer__body,.table__scroll-container,.cm-scroller,.cm-mergeView),
+.project-scene-fullscreen :is(.scenario-step-list,.scenario-step-detail,.cm-scroller),.project-scene-list-drawer .project-scene-list,.project-scene-info .drawer__body {
   scrollbar-width:thin;
   scrollbar-color:var(--wb-scrollbar-ink) var(--scrollbar-track,transparent);
   scrollbar-gutter:var(--wb-scrollbar-gutter,stable);

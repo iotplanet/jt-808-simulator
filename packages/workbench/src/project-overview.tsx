@@ -1,3 +1,4 @@
+import {InlineAlert} from './inline-alert';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Alert} from '@heroui/react/alert';
 import {Card} from '@heroui/react/card';
@@ -93,7 +94,7 @@ export function ProjectOverview({adapter,project,draft,update,perform,busy,onRel
   {cliExport&&<Card><Details defaultOpen className="cli-export" summary={<>CLI 兼容导出 · 已保存修订</>}>
    <p className="hint">先下载 profile。自定义场景请按下表相对路径放在 profile 同级目录中，文件选择器不会自动创建子目录。执行参数包含持续模式；恢复、保留和账号设置由宿主管理。</p>
    <CodeEditor label="CLI 执行参数" language="text" value={cliExport.cliArguments.join(' ')} readOnly rows={2}/>
-   {cliExport.warnings.map((warning,index)=><p className="warning" key={index}>{warning}</p>)}
+   {cliExport.warnings.length>0&&<InlineAlert status="warning" title="CLI 导出兼容提示"><ul>{cliExport.warnings.map((warning,index)=><li key={index}>{warning}</li>)}</ul></InlineAlert>}
    <div className="project-toolbar"><Button onPress={()=>void perform(()=>adapter.saveFile('jt808-profile.json',JSON.stringify(cliExport.profile,null,2)))}>下载 CLI profile</Button><Button onPress={()=>void perform(()=>adapter.saveFile('jt808-cli-compatibility.json',JSON.stringify({cliArguments:cliExport.cliArguments,warnings:cliExport.warnings,resourcePaths:Object.keys(cliExport.resources)},null,2)))}>下载兼容说明</Button></div>
    {Object.entries(cliExport.resources).map(([path,content])=><p key={path}><code>{path}</code> <Button onPress={()=>void perform(()=>adapter.saveFile(path.split('/').pop()??'scenario.json',content))}>下载场景 {path}</Button></p>)}
   </Details></Card>}

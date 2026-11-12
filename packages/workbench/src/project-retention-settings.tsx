@@ -1,3 +1,4 @@
+import {InlineAlert} from './inline-alert';
 import {Card} from '@heroui/react/card';
 import {Chip} from '@heroui/react/chip';
 import {TextField} from '@heroui/react/textfield';
@@ -58,6 +59,6 @@ export function ProjectRetentionSettings({draft,onChange}:{draft:ProjectDraft;on
     </Card.Content>
    </Card>
   </div>
-  <p className="retention-policy-note"><Info size={14}/><span>报文、异常与指标策略在下次运行时生效，已有运行继续使用接受时的快照。实际保留范围还受宿主的缓存与存储总预算限制；容量是上限，不会提前占满。</span></p>
+  <InlineAlert status="accent" className="retention-policy-note" title="保留策略在下次运行时生效">报文、异常与指标策略在下次运行时生效，已有运行继续使用接受时的快照。实际保留范围还受宿主的缓存与存储总预算限制；容量是上限，不会提前占满。</InlineAlert>
  </section>;
 }

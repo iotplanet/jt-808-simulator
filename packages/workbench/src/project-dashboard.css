@@ -19,7 +19,6 @@
 .dashboard-heading-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .dashboard-live-dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--success); box-shadow:0 0 9px color-mix(in oklch,var(--success) 45%,transparent); margin-right:5px; }
 .dashboard-live-dot.is-stale { background:var(--warning); box-shadow:none; }
-.dashboard-notice { display:flex; gap:12px; align-items:center; justify-content:space-between; color:var(--warning); background:var(--warning-soft); border-radius:var(--radius); padding:12px; font-size:12px; }
 .dashboard-metrics { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; }
 .dashboard-metric-group { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; min-width:0; }
 .dashboard-metric { display:flex; flex-direction:column; gap:14px; min-width:0; padding:8px 16px; }

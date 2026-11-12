@@ -1,0 +1,4 @@
+.wb-inline-alert { min-width:0; flex-wrap:wrap; }
+.wb-inline-alert>.alert__content { flex:1 1 220px; min-width:0; }
+.wb-inline-alert .alert__description { overflow-wrap:anywhere; }
+.wb-inline-alert-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }

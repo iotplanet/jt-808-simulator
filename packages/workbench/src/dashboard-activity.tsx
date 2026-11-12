@@ -1,3 +1,4 @@
+import {InlineAlert} from './inline-alert';
 import {memo,useEffect,useMemo,useRef,useState} from 'react';
 import {Card} from '@heroui/react/card';
 import {Chip} from '@heroui/react/chip';
@@ -36,7 +37,7 @@ export const DashboardActivity=memo(function DashboardActivity({adapter,onError}
  };
  return <Card className="dashboard-activity-card" data-metric={metric} aria-label="运行活动热力图"><Card.Header><div className="dashboard-activity-heading"><Card.Title><CalendarDays size={17}/>运行活动</Card.Title><Card.Description>按本地小时查看保留数据的热度 · 手动查询</Card.Description></div><div className="dashboard-activity-header-actions"><Chip size="sm" variant="soft" color="default">按需统计</Chip><Popover><Button isIconOnly variant="ghost" aria-label="热度统计说明"><Info size={15}/></Button><Popover.Content placement="bottom end" className="dashboard-activity-help"><Popover.Dialog><Popover.Heading>热度统计说明</Popover.Heading><p>当天按今日，近一周含今日共 7 天，近一月含今日共 30 天。</p><p>只统计仍保留的运行与指标；清理、采样缺口及降采样可能影响热度，无保留记录不代表没有运行。</p><p>色阶相对于当前范围的最大值。失败与超时分别展示，不相加。</p></Popover.Dialog></Popover.Content></Popover></div></Card.Header><Card.Content>
   <div className="dashboard-activity-toolbar"><Tabs className="dashboard-activity-range" selectedKey={range} onSelectionChange={key=>{rangeEpoch.current++;setRange(String(key) as ActivityRange);setError('');setFocus(undefined);}}><Tabs.ListContainer><Tabs.List aria-label="热度时间范围">{activityRanges.map(([key,title],i)=><Tabs.Tab key={key} id={key}>{i>0&&<Tabs.Separator/>}<Tabs.Indicator/>{title}</Tabs.Tab>)}</Tabs.List></Tabs.ListContainer></Tabs><div className="dashboard-activity-actions"><Select aria-label="热度指标" value={metric} onValueChange={key=>setMetric(key as ActivityMetric)}>{activityMetrics.map(([key,label])=><SelectOption key={key} value={key}>{label}</SelectOption>)}</Select><Button variant="secondary" isDisabled={busy} onPress={()=>void query()}><RefreshCw size={14}/>{busy?'查询中…':data?'刷新热度':'查询热度'}</Button></div></div>
-  {error&&<p className="dashboard-activity-error" role="alert">{data?'查询失败，当前保留上次结果。':''}{error}</p>}
+  {error&&<InlineAlert status={data?'warning':'danger'} role="alert" title={data?'查询失败，当前保留上次结果。':'活动热度查询失败'}>{error}</InlineAlert>}
   {!data?<div className="dashboard-activity-empty"><CalendarDays size={25}/><span>选择时间范围，点击「查询热度」</span><small>不自动扫描历史数据，也不随首页实时指标刷新</small></div>:<>
    <div className="dashboard-activity-summary"><span>{activityMetrics.find(([key])=>key===metric)?.[1]} <strong>{count(String(total))}</strong></span><time dateTime={data.collectedAt}>查询于 {formatDateTime(data.collectedAt)}</time></div>
    <ActivityGrid days={days} metric={metric} max={max} onInspect={setFocus}/>

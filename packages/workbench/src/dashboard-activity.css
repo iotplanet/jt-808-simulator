@@ -34,4 +34,3 @@
 .dashboard-activity-legend i { display:inline-block; width:12px; height:12px; border-radius:3px; }
 .dashboard-activity-no-data { display:flex; align-items:center; gap:5px; margin-left:10px; }
 .dashboard-activity-selection { flex:1 1 440px; min-width:0; color:var(--muted); font-size:11px; line-height:1.6; margin:0; overflow-wrap:anywhere; }
-.dashboard-activity-error { color:var(--danger); font-size:12px; }

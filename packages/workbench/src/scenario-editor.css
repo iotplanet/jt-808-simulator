@@ -51,6 +51,18 @@
 .scenario-parameter-field,.scenario-compared-field { min-width:0; }
 .scenario-parameter-field>.hint,.scenario-compared-field>.hint { margin:8px 0 0; }
 .scenario-optional-panel { display:flex; justify-content:flex-start; }
+.scenario-settings-form { display:grid; gap:14px; min-width:0; align-content:start; }
+.scenario-settings-card { gap:14px; }
+.scenario-settings-heading { display:flex; flex-direction:row; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.scenario-settings-heading .scenario-settings-title { display:flex; align-items:center; gap:8px; margin:0; font-size:14px; }
+.scenario-settings-title>svg { flex:none; color:var(--accent); }
+.scenario-settings-content { display:flex; flex-direction:column; align-items:stretch; gap:14px; min-width:0; }
+.scenario-settings-content>.hint { margin:0; }
+.scenario-settings-content>.wb-button { align-self:flex-start; }
+.scenario-settings-note { padding-top:12px; border-top:1px solid var(--separator); }
+.scenario-settings-name { margin:0; }
+.scenario-settings-name [data-slot=disclosure-body] { padding:12px 3px 3px; }
+.scenario-settings-name .hint { margin:10px 0 0; }
 .scenario-object-form { margin:12px 0; }
 .scenario-step-overview>.hint { margin:0 0 14px; }
 .scenario-step-basics { margin:0; }
@@ -119,7 +131,7 @@
 .scenario-move-menu-item>strong,.scenario-move-menu-item>small { grid-column:2; white-space:normal; overflow-wrap:anywhere; }
 .scenario-move-menu-item>strong { font-size:13px; font-weight:500; }
 .scenario-move-menu-item>small { color:var(--muted); font-size:11px; }
-.scenario-editor-notice { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; padding:12px; background:var(--surface-secondary); border-radius:var(--radius,8px); margin:8px 0 14px; font-size:13px; }
+.scenario-editor-notice { margin:8px 0 14px; }
 .scenario-visual-unavailable { display:grid; justify-items:start; gap:10px; padding:28px; border:1px solid var(--wb-border); border-radius:var(--radius-lg,12px); }
 .scenario-visual-unavailable h3,.scenario-visual-unavailable p { margin:0; }
 .scenario-editor .code-editor { min-height:0; }
@@ -142,8 +154,3 @@
 .scenario-step-detail .textfield { width:100%; gap:8px; }
 @media(max-width:1000px) { .scenario-builder-layout { grid-template-columns:minmax(220px,260px) minmax(0,1fr); } .scenario-step-detail { padding:14px; } .scenario-add-step { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:700px) { .scenario-builder-layout { grid-template-columns:minmax(0,1fr); } .scenario-step-sidebar { border-right:0; border-bottom:1px solid var(--wb-border); } .scenario-step-list { max-height:320px; } .scenario-step-detail { max-height:none; } .scenario-add-property { grid-template-columns:minmax(0,1fr) 90px; } .scenario-add-property>.wb-button { grid-column:1/-1; } }
-
-/* Shared by the step list and portaled add-step menus. */
-.scenario-step-icon { flex:none; color:var(--accent); }
-:is(.scenario-step-icon-delay,.scenario-step-icon-wait,.scenario-step-icon-waitState,.scenario-step-icon-loop,.scenario-step-icon-periodic) { color:var(--warning); }
-:is(.scenario-step-icon-assert,.scenario-step-icon-extract) { color:var(--success); }

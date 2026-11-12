@@ -37,7 +37,8 @@ test('shared resource forms and pinned selectors render with HeroUI and preserve
   assert.ok(!scenes.includes('同时设为公共场景'),'library template does not pretend to edit a project');
   assert.ok(!scenes.includes('项目内资源路径'),'library template does not require a project path');
   const guide=render({kind:'scenario',form:{...form,kind:'scenario'},guide:true});
-  assert.ok(guide.includes('步骤速查 · 当前支持 12 种'));assert.ok(guide.includes('terminal.registration'));
+  for(const text of ['编写指南章节','文档结构','步骤速查','报文示例','执行规则','最小完整场景示例'])assert.ok(guide.includes(text),text);
+  assert.ok(!guide.includes('步骤字段说明'),'inactive chapters do not mount their tables and code editors');
   const config=structuredClone(initialProject);config.resourceBindings=[{target:{type:'commonServer'},resourceId:'dev-server',revision:3,name:'开发环境'}];
   const before=structuredClone(config);
   const picker=renderToStaticMarkup(React.createElement(SharedResourcePicker,{adapter,config,target:{type:'commonServer'},kind:'server',onChange:()=>mutations++,onLibrary:()=>mutations++,onError:assert.fail}));

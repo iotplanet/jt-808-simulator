@@ -1,3 +1,4 @@
+import {InlineAlert} from './inline-alert';
 import {lazy,Suspense,useMemo} from 'react';
 import type {ReactNode} from 'react';
 import {Card} from '@heroui/react/card';
@@ -101,7 +102,7 @@ export function ProjectAdvancedSettings({draft,onChange,onExecution}:{draft:Proj
     </div>
    </>}
   </ProjectToolTabs>
-  <p className="advanced-policy-note"><Info size={14}/>修改保存为新修订，下一次运行使用新配置；活动运行继续使用接受时的快照。最终有效性由宿主预检确认。</p>
+  <InlineAlert status="accent" className="advanced-policy-note" title="新配置在下一次运行时生效">修改保存为新修订，活动运行继续使用接受时的快照。最终有效性由宿主预检确认。</InlineAlert>
  </section>;
 }
 function SettingsCard({title,description,icon,tone,badge,children}:{title:string;description:string;icon:ReactNode;tone:'accent'|'warning'|'success';badge:string;children:ReactNode}){

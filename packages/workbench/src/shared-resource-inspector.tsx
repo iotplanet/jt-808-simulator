@@ -1,3 +1,4 @@
+import {InlineAlert} from './inline-alert';
 import {useEffect,useState} from 'react';
 import {Alert} from '@heroui/react/alert';
 import {Chip} from '@heroui/react/chip';
@@ -58,7 +59,7 @@ export function SharedResourceInspector({adapter,resource,dirtyProjects,onClose,
       {saved.data.kind==='server'?<dl className="shared-resource-facts"><div><dt>服务器主机</dt><dd><code>{saved.data.host}</code></dd></div><div><dt><Chip size="sm" variant="soft" color="accent">TCP</Chip></dt><dd><code>{saved.data.tcpPort??'未配置'}</code></dd></div><div><dt><Chip size="sm" variant="soft" color="warning">UDP</Chip></dt><dd><code>{saved.data.udpPort??'未配置'}</code></dd></div></dl>:<><p className="hint">适用版本：{saved.compatibleVersions.join(' / ')}。</p><CodeEditor label="公共场景预览" value={saved.data.content} readOnly rows={12}/></>}
       <p className="hint">读取版本只查看已保存内容，编辑草稿会保留。切到“项目引用”可将此版本显式更新到选定项目。</p>
       <div className="shared-resource-delete"><Button variant="danger-soft" isDisabled={resource.deleted||busy} onPress={()=>setDeleteOpen(true)}><Trash2 size={14}/>删除资源</Button>
-       {deleteOpen&&<div role="alert"><p>删除后不再出现在选择列表。已有项目保留具体内容和固定版本，活动任务继续运行。</p><Button onPress={()=>setDeleteOpen(false)} isDisabled={busy}>取消删除</Button><Button variant="danger" onPress={remove} isDisabled={busy}>确认删除公共资源</Button></div>}
+       {deleteOpen&&<InlineAlert status="warning" role="alert" title="确认删除此公共资源？" actions={<><Button onPress={()=>setDeleteOpen(false)} isDisabled={busy}>取消删除</Button><Button variant="danger" onPress={remove} isDisabled={busy}>确认删除公共资源</Button></>}>删除后不再出现在选择列表。已有项目保留具体内容和固定版本，活动任务继续运行。</InlineAlert>}
       </div>
      </section>:<section className="shared-resource-usage" aria-label="公共资源项目引用">
       <div className="shared-resource-usage-heading"><h3>引用此资源的项目</h3><Chip size="sm" variant="soft">{usage?.total??0} 个项目</Chip><Button variant="ghost" tone="accent" isDisabled={busy} onPress={()=>setGeneration(value=>value+1)}><RefreshCw size={14}/>刷新引用</Button></div>

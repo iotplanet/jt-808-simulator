@@ -14,9 +14,9 @@
 .retention-field-label { display:flex; justify-content:flex-end; align-items:center; gap:4px; min-width:0; }
 .retention-field-label>.label { white-space:nowrap; }
 .retention-field-help,.retention-field-error { grid-column:2; font-size:12px; line-height:1.7; }
-.retention-card-note,.retention-policy-note { display:flex; align-items:start; gap:8px; color:var(--muted); font-size:12px; line-height:1.7; }
+.retention-card-note { display:flex; align-items:start; gap:8px; color:var(--muted); font-size:12px; line-height:1.7; }
 .retention-card-note { padding-top:12px; border-top:1px solid var(--separator); }
-.retention-card-note>svg,.retention-policy-note>svg { flex:none; margin-top:3px; color:var(--accent); }
+.retention-card-note>svg { flex:none; margin-top:3px; color:var(--accent); }
 .retention-card-history { grid-column:1/-1; }
 .retention-history-layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; align-items:start; }
 .retention-fields h4 { display:flex; align-items:center; gap:7px; margin:0; font-size:12px; font-weight:550; }

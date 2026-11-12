@@ -1,3 +1,4 @@
+import {InlineAlert} from './inline-alert';
 import {memo,useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import {Card} from '@heroui/react/card';
@@ -76,7 +77,7 @@ export const ProjectDashboard=memo(function ProjectDashboard({adapter,active=tru
  const hasRequests=hasFailures||(counter(traffic?.successfulOperations)??0n)>0n;
  return <main ref={main} className="project-dashboard" aria-label="首页仪表盘" onScroll={event=>{if(active)scrollTop.current=event.currentTarget.scrollTop;}}>
   <header className="dashboard-heading"><div><h1>首页仪表盘</h1><p>当前账号的项目、终端与协议交互</p></div><div className="dashboard-heading-actions"><Chip size="sm" variant="soft" color={error?'warning':data?'success':'default'}><span className={`dashboard-live-dot ${error?'is-stale':''}`}/>{error?'数据更新暂停':data?'每 5 秒更新':'读取统计中'}</Chip><Button variant="ghost" isIconOnly aria-label="刷新仪表盘" onPress={()=>pollRef.current?.refresh()}><RefreshCw size={15}/></Button><Button className="primary" onPress={onCreate}><Plus size={15}/>新建项目</Button></div></header>
-  {error&&<div role="alert" className="dashboard-notice"><span>{data?'当前显示上次成功读取的数据。':'统计暂时无法读取。'}{error}</span><Button onPress={()=>pollRef.current?.refresh()}>重新读取</Button></div>}
+  {error&&<InlineAlert status={data?'warning':'danger'} role="alert" title={data?'统计更新失败，当前显示上次成功读取的数据。':'统计暂时无法读取。'} actions={<Button tone="accent" onPress={()=>pollRef.current?.refresh()}>重新读取</Button>}>{error}</InlineAlert>}
   {!data?<Empty>{loading?'正在汇总当前账号的项目与运行指标…':'等待执行端恢复后重新读取统计。'}</Empty>:<>
    <div className="dashboard-metrics">
     <Card className="dashboard-metric-group" role="group" aria-label="项目与终端概况">

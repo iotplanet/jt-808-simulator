@@ -1,3 +1,5 @@
+import {Spinner} from '@heroui/react/spinner';
+import {InlineAlert} from './inline-alert';
 import {Card} from '@heroui/react/card';
 import {Details} from './ui';
 import {manualInteractions} from './manual-interaction';
@@ -25,7 +27,7 @@ export function ManualTool({adapter,runId,terminalId,version,canSend,send,setSen
   </div>{template!=='heartbeat'&&<p className="hint">示例状态为已定位、北纬东经，无报警；终端时间取载入模板时的本地时间。批量模板包含 1 个位置点，更多位置点可在原始 JSON 中编辑。</p>}
   <Button tone="warning" isDisabled={template==='batchLocation'&&version==='2011'} onPress={()=>void perform(async()=>{setSend(JSON.stringify(manualTemplate(template,fields),null,2));setIsRaw(false);})}>载入模板（替换草稿）</Button>
   </section><section><h3>待发送草稿</h3><dl className="recording-facts"><MonitorFact title="消息类型" tone={isRaw?'warning':draft.error?'warning':'accent'}>{isRaw?'原始 HEX 字节':names[draft.type]??(draft.type||'未识别消息')}</MonitorFact></dl>
-   {isRaw?<p className="hint">当前是原始 HEX 草稿。请在原始数据视图检查完整字节。</p>:draft.error?<p className="warning">{draft.error}</p>:<ValueDetails value={draft.value}/>}
+   {isRaw?<InlineAlert status="accent" title="当前是原始 HEX 草稿">请在原始数据视图检查完整字节。</InlineAlert>:draft.error?<InlineAlert status="warning" title="报文草稿需要修正">{draft.error}</InlineAlert>:<ValueDetails value={draft.value}/>}
    <Button variant="ghost" onPress={()=>setView('json')}>{isRaw?'编辑原始 HEX':'编辑原始 JSON'}</Button>
   </section></div>
  </ToolDataView><ManualSendAction {...{adapter,runId,terminalId,canSend,send,isRaw,perform}}/></>;
@@ -51,13 +53,13 @@ function ManualSendAction({adapter,runId,terminalId,canSend,send,isRaw}:{adapter
  {(state.pending||state.result||state.error||inputError)&&<Card ref={resultElement} className="manual-interaction-result" variant="secondary" aria-label="本次手动交互">
   <Card.Header><Card.Title>本次手动交互</Card.Title><Chip size="sm" variant="soft" color={inputError||state.error?'danger':state.pending?'accent':outcome[1]}>{inputError||state.error?'未完成发送':state.pending?'执行中':outcome[0]}</Chip></Card.Header>
   <Card.Content>
-   {state.pending?<p role="status">正在发送并等待本次请求的关联应答；切换终端或标签页不会停止协议执行。</p>:inputError||state.error?<p role="alert">{inputError||state.error}</p>:<>
+   {state.pending?<InlineAlert status="accent" role="status" title="正在发送并等待关联应答" indicator={<Spinner size="sm"/>}>切换终端或标签页不会停止协议执行。</InlineAlert>:inputError||state.error?<InlineAlert status="danger" role="alert" title="本次发送未完成">{inputError||state.error}</InlineAlert>:<>
     <dl className="monitor-fact-grid"><MonitorFact title="终端" tone="accent">{word(result.phoneNumber)}</MonitorFact><MonitorFact title="发送时间" tone="time">{formatDateTime(word(result.sentAt))}</MonitorFact>{result.serialNumber!==undefined&&<MonitorFact title="发送流水号" tone="accent">{String(result.serialNumber)}</MonitorFact>}{response.elapsedMicros!==undefined&&<MonitorFact title="应答耗时" tone="time">{(Number(response.elapsedMicros)/1000).toFixed(3)} ms</MonitorFact>}</dl>
-    {result.state==='sent'&&<p className="hint">{result.raw?'原始字节已写入连接，不自动关联或判定服务端应答；可在实时收发中查看后续报文。':'此消息无需等待协议应答，已完成发送。'}</p>}
-    {result.state==='success'&&<p className="hint">服务端应答已由执行端按请求、连接代次和流水号关联，结果为成功。</p>}
-    {error.message&&<p role="status" className="warning">{error.category==='businessFailure'?`服务端拒绝了本次请求（结果码 ${String(record(record(response.body).data).result??'未知')}）。`:error.category==='timeout'?'在配置的等待时间内未收到匹配应答。':word(error.message)}</p>}
+    {result.state==='sent'&&<InlineAlert status="success" title="发送完成">{result.raw?'原始字节已写入连接，不自动关联或判定服务端应答；可在实时收发中查看后续报文。':'此消息无需等待协议应答，已完成发送。'}</InlineAlert>}
+    {result.state==='success'&&<InlineAlert status="success" title="服务端应答成功">服务端应答已由执行端按请求、连接代次和流水号关联，结果为成功。</InlineAlert>}
+    {error.message&&<InlineAlert status={error.category==='timeout'?'warning':'danger'} role="status" title={error.category==='timeout'?'等待应答超时':'本次交互未成功'}>{error.category==='businessFailure'?`服务端拒绝了本次请求（结果码 ${String(record(record(response.body).data).result??'未知')}）。`:error.category==='timeout'?'在配置的等待时间内未收到匹配应答。':word(error.message)}</InlineAlert>}
     {response.body!=null&&<section><h4>本次关联应答</h4><ValueDetails value={response.body}/></section>}
-    {response.payloadOmitted===true&&<p className="hint">应答正文较大，已省略详情；关联结果和累计指标不受影响。</p>}
+    {response.payloadOmitted===true&&<InlineAlert status="default" title="应答正文已省略">应答正文较大，已省略详情；关联结果和累计指标不受影响。</InlineAlert>}
     <Details summary="查看交互详情"><JsonView label="本次交互原始数据" value={state.result!}/></Details>
    </>}
   </Card.Content>

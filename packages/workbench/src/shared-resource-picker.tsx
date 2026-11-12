@@ -1,3 +1,4 @@
+import {InlineAlert} from './inline-alert';
 import {useEffect,useId,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import {Drawer} from '@heroui/react/drawer';
@@ -21,9 +22,9 @@ interface Props {
  onLibrary:(resourceId?:string,kind?:SharedResourceKind)=>void;onError:(error:unknown)=>void;
  versions?:readonly Edition[];inherited?:boolean;allowSelection?:boolean;triggerLabel?:string;
  /** Connection fields stay between their own heading/trigger and source actions. */
- heading?:ReactNode;children?:ReactNode;actions?:ReactNode;showOrigin?:boolean;allowInheritance?:boolean;
+ heading?:ReactNode;children?:ReactNode;actions?:ReactNode;showOrigin?:boolean;allowInheritance?:boolean;showActions?:boolean;
 }
-export function SharedResourcePicker({adapter,config,target,kind,onChange,onLibrary,onError,versions,inherited=false,allowSelection=true,triggerLabel='从公共资源选择',heading,children,actions,showOrigin=true,allowInheritance=true}:Props){
+export function SharedResourcePicker({adapter,config,target,kind,onChange,onLibrary,onError,versions,inherited=false,allowSelection=true,triggerLabel='从公共资源选择',heading,children,actions,showOrigin=true,allowInheritance=true,showActions=true}:Props){
  const notifications=useWorkbenchNotifications();
  const binding=bindingFor(config,target),common=bindingFor(config,{type:'commonServer'});
  const current=useRef({config,onChange,onError});current.current={config,onChange,onError};
@@ -35,7 +36,7 @@ export function SharedResourcePicker({adapter,config,target,kind,onChange,onLibr
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[path,setPath]=useState(target.type==='scenario'?target.path:'');
  const [publishing,setPublishing]=useState(false),[publishName,setPublishName]=useState(''),[publishDescription,setPublishDescription]=useState('');
  useEffect(()=>{setPath(target.type==='scenario'?target.path:'');setOpen(false);setSelected('');setSelectedRevision(undefined);setResource(undefined);setPublishing(false);},[target.type,target.type==='scenario'?target.path:target.type==='groupServer'?target.index:'']);
- useEffect(()=>{let stale=false;setOrigin(undefined);if(!binding)return;void adapter.call('sharedResourceGet',{resourceId:binding.resourceId}).then(value=>{if(!stale)setOrigin(value);}).catch(error=>{if(!stale)current.current.onError(error);});return()=>{stale=true;};},[adapter,binding?.resourceId,binding?.revision]);
+ useEffect(()=>{let stale=false;setOrigin(undefined);if(!binding||!showActions)return;void adapter.call('sharedResourceGet',{resourceId:binding.resourceId}).then(value=>{if(!stale)setOrigin(value);}).catch(error=>{if(!stale)current.current.onError(error);});return()=>{stale=true;};},[adapter,binding?.resourceId,binding?.revision,showActions]);
  useEffect(()=>{let stale=false;if(!open)return;setLoading(true);void adapter.call('sharedResourceList',{kind,offset:page*20,limit:20}).then(value=>{if(!stale){setList(value);setPage(value.offset/20);}}).catch(error=>{if(!stale)setError(hostError(error).message);}).finally(()=>{if(!stale)setLoading(false);});return()=>{stale=true;};},[adapter,kind,page,open]);
  useEffect(()=>{let stale=false;setResource(undefined);if(!selected||!open)return;void adapter.call('sharedResourceGet',{resourceId:selected,revision:selectedRevision}).then(value=>{if(!stale)setResource(value);}).catch(error=>{if(!stale)setError(hostError(error).message);});return()=>{stale=true;};},[adapter,selected,selectedRevision,detailRequest,open]);
  const close=()=>{if(!busy){setOpen(false);setPublishing(false);setError('');}};
@@ -70,10 +71,10 @@ export function SharedResourcePicker({adapter,config,target,kind,onChange,onLibr
   finally{if(mounted.current)setBusy(false);}
  };
  const trigger=allowSelection&&<Button size="sm" variant="secondary" isDisabled={busy} onPress={()=>{setPublishing(false);setOpen(true);setError('');}} aria-haspopup="dialog"><Library size={14}/>{triggerLabel}</Button>;
- return <div className={`shared-resource-picker${heading?' shared-resource-picker-with-fields':''}`}>
+ return <div className={`shared-resource-picker${heading?' shared-resource-picker-with-fields':''}${!showActions?' shared-resource-picker-trigger-only':''}`}>
   {(heading||trigger)&&<div className="shared-resource-picker-heading">{heading}{trigger}</div>}
   {children}
-  <div className="shared-resource-actions">
+  {showActions&&<div className="shared-resource-actions">
    {actions}
    {binding&&showOrigin&&<span className="shared-resource-origin"><Chip size="sm" variant="soft" color="accent"><Link2 size={12}/>{binding.name} · v{binding.revision}</Chip>{binding.inherited&&<span className="hint">继承公共服务器</span>}</span>}
    {binding&&origin?.deleted&&<span className="hint">来源已删除，保留当前配置</span>}
@@ -82,7 +83,7 @@ export function SharedResourcePicker({adapter,config,target,kind,onChange,onLibr
    {binding&&<Button size="sm" variant="ghost" tone="warning" onPress={()=>current.current.onChange(detachResource(current.current.config,target))}><Unlink size={12}/>解除引用</Button>}
    {!binding&&(kind==='server'||target.type==='scenario'&&Boolean(config.resources[target.path]))&&<Button size="sm" variant="secondary" tone="accent" isDisabled={busy} onPress={()=>{setOpen(false);setPublishing(true);setError('');setPublishName(kind==='scenario'&&target.type==='scenario'?target.path:'测试服务器');}}><Save size={14}/>另存到公共资源</Button>}
    {allowInheritance&&target.type==='groupServer'&&common&&<Button size="sm" variant="ghost" isDisabled={busy} onPress={()=>{setBusy(true);void adapter.call('sharedResourceApply',{resourceId:common.resourceId,revision:common.revision,target,inherited:true,config}).then(next=>{if(mounted.current&&current.current.config===config)current.current.onChange(next,target);}).catch(error=>current.current.onError(error)).finally(()=>{if(mounted.current)setBusy(false);});}}>继承公共服务器</Button>}
-  </div>
+  </div>}
   <Drawer.Backdrop isOpen={open||publishing} onOpenChange={value=>{if(!value)close();}} isDismissable={!busy} isKeyboardDismissDisabled={busy}>
    <Drawer.Content placement="right"><Drawer.Dialog className="shared-resource-drawer" aria-label={publishing?'另存公共资源':kind==='server'?'引用公共服务器':'引用公共场景'}>
     <Drawer.Header className="shared-resource-drawer-heading"><div><Drawer.Heading>{publishing?'另存到公共资源':kind==='server'?'引用公共服务器':'引用公共场景'}</Drawer.Heading><p className="hint">{targetLabel(target)} · {publishing?'保存为可复用的独立资源':'选定资源后确认写入项目草稿'}</p></div><Button variant="ghost" isIconOnly isDisabled={busy} aria-label="关闭资源抽屉" onPress={close}><X size={16}/></Button></Drawer.Header>
@@ -98,7 +99,7 @@ export function SharedResourcePicker({adapter,config,target,kind,onChange,onLibr
        {resource.data.kind==='server'?<dl className="shared-resource-facts"><div><dt>服务器地址</dt><dd><code>{resource.data.host}</code></dd></div><div><dt><Chip size="sm" variant="soft" color="accent">TCP</Chip></dt><dd>{resource.data.tcpPort??'未配置'}</dd></div><div><dt><Chip size="sm" variant="soft" color="warning">UDP</Chip></dt><dd>{resource.data.udpPort??'未配置'}</dd></div></dl>:<><Label>项目内场景资源路径<Input aria-label="引用场景资源路径" value={path} onChange={event=>setPath(event.target.value)}/></Label><p className={incompatible?'warning':'hint'}>适用版本：{resource.compatibleVersions.join(' / ')}{incompatible?'；当前终端包含不兼容版本，请选择其他场景。':''}</p></>}
        <p className="hint">固定使用 v{resource.revision}，公共资源的后续修改不会自动更新此项目。</p>
        <Details key={`${resource.id}:${resource.revision}`} summary="查看配置差异"><CodeDiff beforeLabel="选用前的项目内容" afterLabel="选用的公共资源内容" before={before} after={resource.data.kind==='scenario'?resource.data.content:JSON.stringify(resource.data,null,2)}/></Details>
-       {collision&&<p className="warning">此路径已有其他项目资源，请选择新的路径以保留原内容。</p>}
+       {collision&&<InlineAlert status="warning" title="资源路径已被使用">此路径已有其他项目资源，请选择新的路径以保留原内容。</InlineAlert>}
       </section>}
      </>}
      {error&&<Alert status="danger" role="alert"><Alert.Indicator/><Alert.Content><Alert.Title>资源操作未完成</Alert.Title><Alert.Description>{error}</Alert.Description></Alert.Content></Alert>}
