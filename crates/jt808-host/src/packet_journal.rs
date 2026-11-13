@@ -505,7 +505,9 @@ async fn index(db: &WorkspaceDatabase, published: &Published) -> Result<()> {
         let inserted=tx.execute("INSERT INTO artifact_indices(id,user_id,project_id,run_id,kind,relative_path,started_at,ended_at,size_bytes,checksum,gap_json) VALUES (?1,?2,?3,?4,'packet',?5,?6,?7,?8,?9,?10) ON CONFLICT(id) DO NOTHING",params![header.segment_id,header.owner,header.project,header.run,format!("packets/{}.seg",header.segment_id),first,last,size,checksum,gap.as_ref().map(|s|serde_json::json!({"reason":s}).to_string())]).map_err(io_error)?;
         let mut insert = tx.prepare_cached("INSERT INTO packet_entries(user_id,project_id,run_id,event_id,segment_id,terminal_id,event_at,byte_offset,byte_length,checksum,metadata_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(user_id,run_id,event_id) DO NOTHING").map_err(io_error)?;
         for row in rows {
-            let mut metadata=row.event.clone();metadata.detail=serde_json::Value::Null;
+            let mut metadata=row.event.clone();
+            // Keep only bounded provenance in list metadata; packet bodies remain lazy.
+            metadata.detail=if row.event.detail["origin"]=="manual" {serde_json::json!({"origin":"manual"})} else {serde_json::Value::Null};
             insert.execute(params![header.owner,header.project,header.run,row.event.id,header.segment_id,row.event.terminal_id,canonical_time(&row.event.timestamp)?,row.offset,row.length,row.checksum,serde_json::to_string(&metadata).map_err(io_error)?]).map_err(io_error)?;
         }
         let _=inserted;

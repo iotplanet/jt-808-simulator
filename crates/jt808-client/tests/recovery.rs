@@ -138,19 +138,28 @@ async fn timed_out_requests_retry_identical_bytes_with_a_finite_limit() {
         .wait_state(TerminalState::EndpointReady, Duration::from_secs(1))
         .await
         .unwrap();
-    let ticket = control.send(MessageBody::Heartbeat).await.unwrap();
+    let ticket = control
+        .send_with_origin(MessageBody::Heartbeat, OperationOrigin::Manual)
+        .await
+        .unwrap();
     let original = peer.next().await;
     let retry = peer.next().await;
     assert_eq!(retry.wire, original.wire);
     peer.reply(&retry, ack(&retry, 0)).await;
     ticket.wait().await.unwrap();
     let mut attempts = Vec::new();
+    let mut origins = Vec::new();
     while let Ok(event) = events.try_recv() {
+        if let TerminalEvent::Sent { origin, .. } | TerminalEvent::Received { origin, .. } = &event
+        {
+            origins.push(*origin);
+        }
         if let TerminalEvent::RequestRetried { attempt, .. } = event {
             attempts.push(attempt);
         }
     }
     assert_eq!(attempts, [1]);
+    assert_eq!(origins, [OperationOrigin::Manual; 3]);
     let ticket = control.send(MessageBody::Heartbeat).await.unwrap();
     let original = peer.next().await;
     for _ in 0..2 {
@@ -202,7 +211,10 @@ async fn reconnect_isolates_old_requests_and_fragments_and_preserves_parameters(
             body(&first.next().await),
             MessageBody::TerminalAck(_)
         ));
-        let ticket = control.send(MessageBody::Heartbeat).await.unwrap();
+        let ticket = control
+            .send_with_origin(MessageBody::Heartbeat, OperationOrigin::Manual)
+            .await
+            .unwrap();
         let old_request = first.next().await;
         let h = FrameHeader::new(ProtocolVersion::V2013, 0x8300, phone, 101);
         let fragments = split_body(&h, &[0, b'a', b'b', b'c'], 2).unwrap();
@@ -243,9 +255,11 @@ async fn reconnect_isolates_old_requests_and_fragments_and_preserves_parameters(
         second.reply(&old_request, ack(&old_request, 0)).await;
         tokio::time::timeout(Duration::from_secs(1), async {
             loop {
-                if let TerminalEvent::UnmatchedResponse { classification } =
-                    events.recv().await.unwrap()
-                {
+                let event = events.recv().await.unwrap();
+                if let TerminalEvent::Received { origin, .. } = &event {
+                    assert_eq!(*origin, OperationOrigin::Automatic);
+                }
+                if let TerminalEvent::UnmatchedResponse { classification } = event {
                     assert_eq!(classification, ResponseClassification::Late);
                     break;
                 }

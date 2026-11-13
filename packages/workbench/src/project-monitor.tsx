@@ -2,33 +2,27 @@ import {useViewState,ViewStateScope} from './view-state';
 import {formatDateTime} from './display-time';
 import {Table} from '@heroui/react/table';
 import {Chip} from '@heroui/react/chip';
-import {Disclosure} from '@heroui/react/disclosure';
-import {CalendarDays} from 'lucide-react';
+import {Download,Info,X} from 'lucide-react';
+import {Drawer} from '@heroui/react/drawer';
 import {Button,Link} from './ui';
-import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import type {HostAdapter,Json,Operations,PacketCursor,ProjectRunSummary,ProjectSummary,TaskSummary,WorkspaceSnapshot} from './contracts';
+import {useEffect,useMemo,useState} from 'react';
+import type {HostAdapter,Json,Operations,ProjectRunSummary,ProjectSummary} from './contracts';
 import type {ProjectAdapter} from './project-contracts';
 import {HostError} from './contracts';
-import {TerminalMonitor} from './workspace-terminal-monitor';
+import {ProjectTerminalWorkspace,type MonitorFocus} from './project-terminal-workspace';
 import {Empty,JsonView,type Perform} from './components';
+import {InlineAlert} from './inline-alert';
 import {object} from './terminal-traffic';
 import {ProjectToolTabs} from './project-tool-tabs';
-import {ProjectControlBar} from './project-control-result';
+import {ProjectControlBar,ProjectControlResult} from './project-control-result';
 import {runLifecycleLabels} from './project-health';
 import {RunHealthBadge,RunHealthSummary} from './project-run-health';
 import type {ProjectControlReceipt} from './project-state';
-import {RecordingGaps,RecordingStatus} from './project-recording';
+import {RecordingStatus} from './project-recording';
 import {useProjectPoll as usePoll} from './project-poll';
 import {PageNavigation} from './page-navigation';
-import {useCursorPagination} from './use-cursor-pagination';
-import {ManualTool} from './project-manual-tool';
-import {ScenarioTool} from './project-scenario-tool';
 import {AnomalyTool} from './project-anomaly-tool';
-import {MetricTool} from './project-metric-tool';
 import {FrozenTool} from './project-frozen-tool';
-import type {DataViewMode} from './project-data-view';
-const DateTimePicker=lazy(()=>import('./date-time-picker').then(module=>({default:module.DateTimePicker})));
-const query=(terminalId:string|null=null,before:PacketCursor|null=null)=>({terminalId,from:null,until:null,before,limit:30});
 export function projectCodecAdapter(adapter:ProjectAdapter,runId?:string):HostAdapter {
  return {kind:adapter.kind,
   async call(operation,input){let result:unknown;const data=input as Record<string,unknown>;
@@ -46,49 +40,31 @@ export function projectCodecAdapter(adapter:ProjectAdapter,runId?:string):HostAd
   },subscribe:()=>()=>{},openFile:()=>adapter.openFile(),saveFile:(name,content)=>adapter.saveFile(name,content),preference:async()=>null,setPreference:async()=>{},
  };
 }
-const monitorTools=[['send','手动交互'],['scenario','场景执行'],['anomalies','异常上下文'],['persistence','保留与落盘'],['metrics','指标历史'],['frozen','冻结配置']] as const;
-type MonitorTool=(typeof monitorTools)[number][0];
+const runTools=[['summary','运行摘要'],['anomalies','异常上下文'],['persistence','保留与落盘'],['frozen','冻结配置'],['control','控制结果']] as const;
+type RunTool=(typeof runTools)[number][0];
 export function ProjectMonitor({adapter,runId,project,controlResult,perform,onError}:{adapter:ProjectAdapter;runId?:string;project:ProjectSummary;controlResult?:ProjectControlReceipt;perform:Perform;onError:(e:unknown)=>void}){
- if(!runId)return <div className="project-monitor"><ProjectControlBar project={project} receipt={controlResult}/><Empty>此项目没有活动运行。启动后直接在这里查看终端；历史运行可从“运行历史”打开。</Empty></div>;
+ if(!runId)return <div className="project-monitor"><ProjectControlBar project={project} receipt={controlResult}/><InlineAlert status="accent" role="status" className="monitor-empty-notice" title="当前没有活动运行">点击顶部“启动”开始模拟，终端状态与收发报文会显示在这里。已结束的运行可从“运行历史”查看。</InlineAlert></div>;
  return <ViewStateScope name={`run:${runId}`}><RunningMonitor key={runId} {...{adapter,runId,project,controlResult,perform,onError}}/></ViewStateScope>;
 }
 function RunningMonitor({adapter,runId,project,controlResult,perform,onError}:{adapter:ProjectAdapter;runId:string;project:ProjectSummary;controlResult?:ProjectControlReceipt;perform:Perform;onError:(e:unknown)=>void}){
  const monitor=usePoll(()=>adapter.call('runMonitor',{runId}),[adapter,runId],onError,1000,'monitor');
- const monitorElement=useRef<HTMLDivElement>(null);
- const showTool=(tool:MonitorTool)=>{setActiveTool(tool);requestAnimationFrame(()=>{const tools=monitorElement.current?.querySelector<HTMLElement>('.monitor-tools');tools?.scrollIntoView({block:'nearest'});tools?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({preventScroll:true});});};
- const [terminalId,setTerminalId]=useViewState('terminalId','');const pagination=useCursorPagination<PacketCursor>();const before=pagination.before;const [from,setFrom]=useViewState('from','');const [until,setUntil]=useViewState('until','');
- const [filtersOpen,setFiltersOpen]=useViewState('filtersOpen',false);
- const [send,setSend]=useViewState('send','{"type":"heartbeat"}');const [isRaw,setIsRaw]=useViewState('isRaw',false);const [sendView,setSendView]=useViewState<DataViewMode>('sendView','visual');const [focus,setFocus]=useViewState('focus','');const [focusRevision,setFocusRevision]=useViewState('focusRevision',0);
- const selectedTerminal=useRef(terminalId);
- const selectTerminal=useCallback((id:string)=>{if(selectedTerminal.current===id)return;selectedTerminal.current=id;setTerminalId(id);pagination.reset();},[]);
- // The poll value is already fenced by terminal/query scope. Copying it to
- // state in an effect added another render and briefly exposed the old page.
- const page=usePoll(async()=>terminalId?adapter.call('runPackets',{runId,query:{...query(terminalId,before),from:from||null,until:until||null}}):{entries:[],next:null,gaps:[]},[adapter,runId,terminalId,before,from,until],onError,1000,'packets');
- const legacy=useMemo(()=>projectCodecAdapter(adapter,runId),[adapter,project.id,runId]);
- const run=monitor?.run;const state=object(monitor?.snapshot);const terminals=Array.isArray(state.terminals)?state.terminals:[];
- const task:TaskSummary={id:runId,requestId:run?.requestId??'',kind:'batch',state:run?.lifecycle==='finished'?run.outcome??'interrupted':'running',createdAt:run?.createdAt??'',updatedAt:run?.updatedAt??'',target:project.name,terminalCount:terminals.length,snapshot:monitor?.snapshot??null,historyGap:false};
- const events=page?.entries??[];
- const snapshot:WorkspaceSnapshot={formatVersion:1,cursor:'',tasks:[task],events,droppedEvents:monitor?.observation.evictedEvents??0,updatedAt:run?.updatedAt??''};
- const [activeTool,setActiveTool]=useViewState<MonitorTool>('tool','send');
- const terminal=object(terminals.find(t=>object(t).id===terminalId));
- return <div className="project-monitor" ref={monitorElement}><ProjectControlBar project={project} receipt={controlResult} reportAction={<Button onPress={()=>void perform(async()=>adapter.saveFile(`report-${runId}.json`,JSON.stringify(await adapter.call('runReport',{runId}),null,2)))}>下载报告</Button>}><span className="run-identity" title={`运行段 ${runId}`}>运行段 <code>{runId}</code></span><span>配置 r{run?.revision??'—'}{run&&run.revision!==project.revision?' · 与最新修订不同':''}</span><Chip size="sm" variant="soft" color={run?.lifecycle==='running'?'success':'default'}>{run?runLifecycleLabels[run.lifecycle]:'正在读取运行状态'}</Chip>{monitor&&<RunHealthSummary run={monitor.run} snapshot={monitor.snapshot} onShowAnomalies={()=>showTool('anomalies')} onShowRecording={()=>showTool('persistence')} compact/>}</ProjectControlBar>
- {run?.resumedFromRunId&&<p className="hint">恢复链：上一个中断段 <code>{run.resumedFromRunId}</code> → 当前段。截止时间 {run.deadlineAt?formatDateTime(run.deadlineAt):'持续运行'}。</p>}
- <Disclosure className="monitor-query" isExpanded={filtersOpen} onExpandedChange={setFiltersOpen}>
- <div className="monitor-query-toolbar"><Disclosure.Heading><Button slot="trigger" variant="ghost"><CalendarDays size={14}/>时间筛选{(from||until)&&<span className="monitor-filter-active">已启用</span>}<Disclosure.Indicator/></Button></Disclosure.Heading><div className="monitor-packet-navigation"><PageNavigation label="历史报文分页" compact page={pagination.page} hasNext={Boolean(page?.next)} onPageChange={next=>pagination.change(next,page?.next)} previousLabel="较新报文" nextLabel="更早报文"/><Button onPress={()=>{pagination.reset();setFrom('');setUntil('');}}>跟随最新页</Button></div><span className="hint">每页最多 30 条 · {before?'历史分页':'实时最新'}</span></div>
- <Disclosure.Content><Disclosure.Body>{filtersOpen&&<Suspense fallback={<span className="hint">正在载入时间筛选…</span>}><div className="monitor-time-filters">
-  <DateTimePicker label="开始时间" accessibleLabel="报文开始时间" value={from} onChange={value=>{setFrom(value);pagination.reset();}}/>
-  <DateTimePicker label="结束时间" accessibleLabel="报文结束时间" value={until} onChange={value=>{setUntil(value);pagination.reset();}}/>
- </div></Suspense>}</Disclosure.Body></Disclosure.Content></Disclosure>
- <TerminalMonitor {...{task,snapshot}} adapter={legacy} onTerminalSelect={selectTerminal} focusTerminalId={focus} focusRevision={focusRevision}/>
- <RecordingGaps gaps={page?.gaps??[]} persistence={state.packetPersistence} onShowRecording={()=>showTool('persistence')}/>
- <ProjectToolTabs label="终端监控工具" tabs={monitorTools} active={activeTool} onSelect={setActiveTool} regionLabel="终端工具区" className="monitor-tools" panelClassName="monitor-tools-panel" context={activeTool==='persistence'||activeTool==='frozen'||activeTool==='anomalies'?<span className="monitor-tools-terminal">本次运行 · 所有终端</span>:<span className="monitor-tools-terminal" title={terminalId}>当前终端 <code>{terminal.phoneNumber??(terminalId||'未选择')}</code></span>}>
-   {activeTool==='send'&&<ManualTool key={terminalId} {...{adapter,runId,terminalId,send,setSend,isRaw,setIsRaw,perform}} version={terminal.version} canSend={run?.lifecycle==='running'} view={sendView} setView={setSendView}/>}
-   {activeTool==='scenario'&&<ScenarioTool key={terminalId} {...{adapter,runId,terminalId,onError}}/>}
-   {activeTool==='anomalies'&&<AnomalyTool {...{adapter,runId,onError}} onFocus={(id,first,last)=>{selectTerminal(id);setFocus(id);setFocusRevision(n=>n+1);setFrom(first);setUntil(last);setFiltersOpen(true);}}/>}
-   {activeTool==='persistence'&&<RecordingStatus monitor={monitor}/>}
-   {activeTool==='metrics'&&<MetricTool key={`${terminalId}:${from}:${until}`} {...{adapter,runId,terminalId,from,until,onError}}/>}
-   {activeTool==='frozen'&&<FrozenTool adapter={adapter} runId={runId} onError={onError}/>}
- </ProjectToolTabs>
+ const [open,setOpen]=useState(false),[tool,setTool]=useViewState<RunTool>('runTool','summary');
+ const [focus,setFocus]=useViewState<MonitorFocus>('anomalyFocus');
+ const show=(value:RunTool)=>{setTool(value);setOpen(true);};
+ const run=monitor?.run,state=object(monitor?.snapshot),all=Array.isArray(state.terminals)?state.terminals:[];
+ const traffic=object(object(object(state.metrics).total).traffic);
+ const codec=useMemo(()=>projectCodecAdapter(adapter,runId),[adapter,runId]);
+ const metrics=[['在线终端',`${all.filter(t=>object(t).state==='online').length} / ${all.length}`,'实时','success'],['成功交互',traffic.successfulOperations,'累计','accent'],['确认位置点',traffic.confirmedPositionPoints,'累计','accent'],['失败操作',traffic.failedOperations,'累计',Number(traffic.failedOperations)>0?'danger':'default']] as const;
+ return <div className="project-monitor monitor-workspace">
+  <header className="monitor-run-toolbar" aria-label="本次运行摘要"><Chip size="sm" variant="soft" color={run?.lifecycle==='running'?'success':'default'}>{run?runLifecycleLabels[run.lifecycle]:'读取运行状态…'}</Chip><div className="monitor-summary-metrics" role="group" aria-label="本次运行指标">{metrics.map(([name,value,scope,tone])=><div key={name} className="monitor-summary-metric" role="group" aria-label={name} title={`${scope==='累计'?'本次运行累计，独立于详情保留':'当前连接状态'} · ${name}`}><span>{name}</span><strong data-tone={tone}>{value===undefined?'—':String(value)}</strong><small>{scope}</small></div>)}</div><div className="monitor-run-actions">{monitor&&<RunHealthSummary run={monitor.run} snapshot={monitor.snapshot} onShowAnomalies={()=>show('anomalies')} onShowRecording={()=>show('persistence')} compact trigger={<Info size={14}/>} triggerIconOnly/>}<Button variant="ghost" onPress={()=>show('summary')}><Info size={14}/>运行详情</Button><Button variant="ghost" title="下载当前运行报告" onPress={()=>void perform(async()=>adapter.saveFile(`report-${runId}.json`,JSON.stringify(await adapter.call('runReport',{runId}),null,2)))}><Download size={14}/>下载报告</Button></div></header>
+  <ProjectTerminalWorkspace {...{adapter,runId,monitor,focus,perform,onError}} codecAdapter={codec} onShowRecording={()=>show('persistence')}/>
+  <Drawer.Backdrop isOpen={open} onOpenChange={setOpen}><Drawer.Content placement="right"><Drawer.Dialog className="monitor-run-drawer" aria-label="运行详情"><Drawer.Header><div><Drawer.Heading>运行详情</Drawer.Heading><p className="hint">{project.name} · 本次运行 · 所有终端</p></div><Button variant="ghost" isIconOnly aria-label="关闭运行详情" onPress={()=>setOpen(false)}><X size={16}/></Button></Drawer.Header><Drawer.Body>{open&&<ProjectToolTabs label="运行详情工具" tabs={runTools} active={tool} onSelect={setTool} className="monitor-run-tools" regionLabel="运行工具区">
+   {tool==='summary'&&<><HistoryRunSummary {...{adapter,runId,onError}} summary={run} healthDetails={false}/>{monitor&&<RunHealthSummary run={monitor.run} snapshot={monitor.snapshot} onShowAnomalies={()=>setTool('anomalies')} onShowRecording={()=>setTool('persistence')}/>}</>}
+   {tool==='anomalies'&&<AnomalyTool {...{adapter,runId,onError}} onFocus={(id,from,until)=>{setFocus(previous=>({id,from,until,revision:(previous?.revision??0)+1}));setOpen(false);}}/>}
+   {tool==='persistence'&&<RecordingStatus monitor={monitor}/>}
+   {tool==='frozen'&&<FrozenTool {...{adapter,runId,onError}}/>}
+   {tool==='control'&&<ProjectControlResult project={project} receipt={controlResult}/>}
+  </ProjectToolTabs>}</Drawer.Body><Drawer.Footer><span className="hint">运行级信息，独立于当前选中的终端。</span><Button onPress={()=>setOpen(false)}>返回监控</Button></Drawer.Footer></Drawer.Dialog></Drawer.Content></Drawer.Backdrop>
  </div>;
 }
 const historyTools=[['summary','运行摘要'],['report','运行报告'],['frozen','冻结配置']] as const;
@@ -106,11 +82,11 @@ export function ProjectHistory({adapter,projectId,state,setState,onRun,onError,p
  <ViewStateScope key={state.runId??''} name={`run:${state.runId??''}`}>{!state.runId?<Empty>选择上方的运行记录，查看摘要、报告或冻结配置。</Empty>:active==='summary'?<HistoryRunSummary key={state.runId} adapter={adapter} runId={state.runId} summary={rows?.find(run=>run.id===state.runId)} onSelect={id=>setState({...state,runId:id,tool:'summary'})} onError={onError}/>:<HistoryRunDocument key={`${state.runId}:${active}`} adapter={adapter} runId={state.runId} kind={active} lifecycle={rows?.find(run=>run.id===state.runId)?.lifecycle} onError={onError} perform={perform}/>}</ViewStateScope>
  </ProjectToolTabs></section>;
 }
-function HistoryRunSummary({adapter,runId,summary,onSelect,onError}:{adapter:ProjectAdapter;runId:string;summary?:ProjectRunSummary;onSelect:(id:string)=>void;onError:(e:unknown)=>void}){
+function HistoryRunSummary({adapter,runId,summary,onSelect,onError,healthDetails=true}:{adapter:ProjectAdapter;runId:string;summary?:ProjectRunSummary;healthDetails?:boolean;onSelect?:(id:string)=>void;onError:(e:unknown)=>void}){
  const [remote,setRemote]=useViewState<ProjectRunSummary>(`summary:${runId}`);
  useEffect(()=>{if(summary)return;let alive=true;void adapter.call('runGet',{runId}).then(run=>{if(alive)setRemote(run);}).catch(e=>{if(alive)onError(e);});return()=>{alive=false;};},[adapter,runId,summary,onError]);
  const run=summary??remote;if(!run)return <Empty>正在读取运行摘要…</Empty>;
- return <dl className="project-facts history-run-facts"><dt>运行段</dt><dd className="mono">{run.id}</dd><dt>状态与结果</dt><dd>{runStates[run.lifecycle]} · {run.outcome?runStates[run.outcome]:'尚无最终结果'} <RunHealthBadge health={run.health}/><RunHealthSummary run={run}/></dd><dt>配置修订</dt><dd>r{run.revision} · 接受启动时冻结，后续保存不改变本次运行</dd><dt>创建 / 更新</dt><dd>{formatDateTime(run.createdAt)} / {formatDateTime(run.updatedAt)}</dd><dt>截止时间</dt><dd>{run.deadlineAt?formatDateTime(run.deadlineAt):'持续运行'}</dd><dt>恢复来源</dt><dd>{run.resumedFromRunId?<Link className="mono history-run-link" onPress={()=>onSelect(run.resumedFromRunId!)}>{run.resumedFromRunId}</Link>:'独立启动，无恢复来源'}</dd><dt>控制请求</dt><dd className="mono">{run.requestId}</dd></dl>;
+ return <dl className="project-facts history-run-facts"><dt>运行段</dt><dd className="mono">{run.id}</dd><dt>状态与结果</dt><dd>{runStates[run.lifecycle]} · {run.outcome?runStates[run.outcome]:'尚无最终结果'} <RunHealthBadge health={run.health}/>{healthDetails&&<RunHealthSummary run={run}/>}</dd><dt>配置修订</dt><dd>r{run.revision} · 接受启动时冻结，后续保存不改变本次运行</dd><dt>创建 / 更新</dt><dd>{formatDateTime(run.createdAt)} / {formatDateTime(run.updatedAt)}</dd><dt>截止时间</dt><dd>{run.deadlineAt?formatDateTime(run.deadlineAt):'持续运行'}</dd><dt>恢复来源</dt><dd>{run.resumedFromRunId?onSelect?<Link className="mono history-run-link" onPress={()=>onSelect(run.resumedFromRunId!)}>{run.resumedFromRunId}</Link>:<code>{run.resumedFromRunId}</code>:'独立启动，无恢复来源'}</dd><dt>控制请求</dt><dd className="mono">{run.requestId}</dd></dl>;
 }
 function HistoryRunDocument({adapter,runId,kind,lifecycle,onError,perform}:{adapter:ProjectAdapter;runId:string;kind:'report'|'frozen';lifecycle?:ProjectRunSummary['lifecycle'];onError:(e:unknown)=>void;perform:Perform}){
  const [document,setDocument]=useViewState<{value:Json}|undefined>(`document:${runId}:${kind}`,undefined,'data');const [revision,setRevision]=useState(0);const [failed,setFailed]=useState(false);const [pending,setPending]=useState(false);

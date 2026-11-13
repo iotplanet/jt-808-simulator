@@ -562,6 +562,7 @@ fn project_event(
         }
         TerminalEvent::Sent {
             request_id,
+            origin,
             serial,
             generation,
             frames,
@@ -576,20 +577,25 @@ fn project_event(
                     .first()
                     .and_then(|frame| decode_frame(frame.as_bytes(), DecodeOptions::default()).ok())
                     .map(|frame| frame.header.header.message_id),
-                json!({"serial":serial,"generation":generation,"frames":if bytes<=32*1024 {json!(frames)} else {Value::Null},"payloadOmitted":bytes>32*1024,"wireBytes":bytes,"frameCount":receipt.buffers_written}),
+                json!({"origin":origin,"serial":serial,"generation":generation,"frames":if bytes<=32*1024 {json!(frames)} else {Value::Null},"payloadOmitted":bytes>32*1024,"wireBytes":bytes,"frameCount":receipt.buffers_written}),
             )
         }
-        TerminalEvent::Received { message, body } => {
+        TerminalEvent::Received {
+            message,
+            body,
+            request_id,
+            origin,
+        } => {
             let bytes = message.body.as_bytes().len();
             (
                 "receive",
                 "received".into(),
-                None,
+                request_id.clone(),
                 Some(message.header.message_id),
                 if bytes <= 32 * 1024 && message.frames.len() <= 64 {
-                    json!({"message":message,"body":body})
+                    json!({"origin":origin,"message":message,"body":body})
                 } else {
-                    json!({"header":message.header,"payloadOmitted":true,"bodyBytes":bytes})
+                    json!({"origin":origin,"header":message.header,"payloadOmitted":true,"bodyBytes":bytes})
                 },
             )
         }

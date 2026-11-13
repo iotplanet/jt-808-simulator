@@ -20,6 +20,13 @@ async function chooseDurationUnit(page:Page,label:string,unit:string){await page
 async function revisionAction(page:Page,name:string){await page.getByRole('button',{name:'修订与兼容导出',exact:true}).click();await page.getByRole('menuitem',{name,exact:true}).click();await expect(page.getByRole('menu',{name:'修订与兼容导出',exact:true})).toHaveCount(0);}
 async function accountAction(page:Page,name:string){await page.locator('.account-name-button').click();await page.getByRole('menuitem',{name,exact:true}).click();}
 async function openResourceInspector(page:Page,tab:'历史版本'|'项目引用'='历史版本'){await page.getByRole('button',{name:'查看版本与项目引用',exact:true}).click();const drawer=page.getByRole('dialog',{name:'版本与项目引用',exact:true});await expect(drawer).toBeVisible();await drawer.getByRole('tab',{name:tab,exact:true}).click();return drawer;}
+async function runDetails(page:Page,tab='运行摘要'){
+ const drawer=page.getByRole('dialog',{name:'运行详情',exact:true});
+ if(!await drawer.count())await page.getByRole('button',{name:'运行详情',exact:true}).click();
+ await drawer.getByRole('tab',{name:tab,exact:true}).click();return drawer;
+}
+async function closeRunDetails(page:Page){await page.getByRole('button',{name:'关闭运行详情',exact:true}).click();await expect(page.getByRole('dialog',{name:'运行详情',exact:true})).toHaveCount(0);}
+async function packetDetails(page:Page){await page.getByRole('link',{name:/^查看报文 /}).first().click();}
 async function closeResourceInspector(page:Page){await page.getByRole('button',{name:'关闭版本与项目引用',exact:true}).click();await expect(page.getByRole('dialog',{name:'版本与项目引用',exact:true})).toHaveCount(0);}
 async function stopProject(page:Page){const stop=page.getByRole('toolbar',{name:'项目操作',exact:true}).getByRole('button',{name:'停止',exact:true});if(await stop.count())await stop.click();else await projectAction(page,'停止');}
 async function setChecked(page:Page,label:string,checked=true){const input=page.getByRole('checkbox',{name:label,exact:true});if(await input.isChecked()!==checked)await page.locator('[data-slot=checkbox]').filter({has:input}).locator('[data-slot=checkbox-content]').click();await expect(input).toBeChecked({checked});}
@@ -56,7 +63,7 @@ test('real mixed three-edition 100 terminals, bounded monitor, drafts and indepe
  await expect.poll(async()=>{const m=await rpc(page,'runMonitor',{runId:active});return m.snapshot.terminals.filter((t:any)=>t.state==='online').length;}).toBe(100);
  await expect(page.getByRole('toolbar',{name:'项目操作',exact:true}).getByRole('button',{name:'停止',exact:true})).toHaveClass(/(?:^|\s)button--danger(?:\s|$)/);
  await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(20);
- await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toBeVisible();
+ await packetDetails(page);await page.getByRole('tablist',{name:'报文详情内容',exact:true}).getByRole('tab',{name:'原始 Hex',exact:true}).click();await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toBeVisible();
  const editTimings:number[]=[];const timings=[];for(let i=0;i<5;i++){const start=Date.now();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.getByLabel('公共主机')).toHaveValue('draft.example.test');timings.push(Date.now()-start);const editStart=Date.now();await page.getByLabel('公共主机').fill(`draft-${i}.example.test`);await expect(page.getByLabel('公共主机')).toHaveValue(`draft-${i}.example.test`);editTimings.push(Date.now()-editStart);await page.getByLabel('公共主机').fill('draft.example.test');await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();}
  await page.getByLabel('筛选实际终端').fill('00000000015800000001');await page.getByRole('link',{name:'查看终端 00000000015800000001',exact:true}).click();await expect(page.getByRole('heading',{name:'00000000015800000001',exact:true})).toBeVisible();
  for(const theme of ['dark','light']){await choose(page,'主题',theme);await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-monitor.png`});}
@@ -155,13 +162,13 @@ test('terminal selection fences delayed bodies, pause freezes only display, and 
  await page.getByRole('treeitem',{name:'TCP 实时'}).click();
  let delayed=false;let released=false;let release!:()=>void;const gate=new Promise<void>(resolve=>release=()=>{released=true;resolve();});
  await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();if(call.operation==='runPacket'&&!delayed){delayed=true;const response=await route.fetch();await gate;await route.fulfill({response});}else await route.continue();});
- await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await expect.poll(()=>delayed).toBe(true);
- await page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true}).click();await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();release();
- await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toBeVisible();await expect(page.locator('.terminal-packet-list [data-selected="true"] .packet-select')).toHaveCount(1);await expect(page.locator('.terminal-packet-list .monitor-time-cell time').first()).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$/);await page.waitForTimeout(150);await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();expect(released).toBe(true);
+ await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await packetDetails(page);await expect.poll(()=>delayed).toBe(true);
+ await page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true}).click();await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();await packetDetails(page);release();
+ await page.getByRole('tablist',{name:'报文详情内容',exact:true}).getByRole('tab',{name:'原始 Hex',exact:true}).click();await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toBeVisible();await expect(page.locator('.monitor-traffic-table [data-selected="true"] .monitor-message')).toHaveCount(1);await expect(page.locator('.monitor-traffic-table .monitor-time-cell time').first()).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$/);await page.waitForTimeout(150);await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();expect(released).toBe(true);
  await page.getByRole('button',{name:'暂停显示',exact:true}).click();const before=await page.getByLabel('终端收发列表').innerText();const sent=(await rpc(page,'runMonitor',{runId:aRun})).snapshot.metrics.total.traffic.sentMessages;
  await expect.poll(async()=>(await rpc(page,'runMonitor',{runId:aRun})).snapshot.metrics.total.traffic.sentMessages).toBeGreaterThan(sent);expect(await page.getByLabel('终端收发列表').innerText()).toBe(before);
  await page.getByRole('button',{name:'继续实时',exact:true}).click();await page.getByRole('button',{name:'时间筛选',exact:true}).click();const startPicker=page.locator('.monitor-date-picker').first();for(const [segment,value] of [['year','2026'],['month','11'],['day','01'],['hour','12'],['minute','00'],['second','00']]){const input=startPicker.locator(`[data-type="${segment}"]`);await input.click();await input.pressSequentially(value);}await expect(startPicker.locator('[data-type="year"]')).toHaveAttribute('aria-valuenow','2026');
- await page.getByRole('treeitem',{name:'UDP 同号'}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await expect(page.locator('.project-run-strip')).toContainText(bRun);await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toBeVisible();
+ await page.getByRole('treeitem',{name:'UDP 同号'}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();const runDrawer=await runDetails(page);await expect(runDrawer).toContainText(bRun);await closeRunDetails(page);await packetDetails(page);await page.getByRole('tablist',{name:'报文详情内容',exact:true}).getByRole('tab',{name:'原始 Hex',exact:true}).click();await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toBeVisible();
  await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-traffic',projectIds:[a.summary.id,b.summary.id]});
 });
 
@@ -180,14 +187,16 @@ test('CLI compatibility export downloads an actual mixed profile readable by the
 
 test('anomaly navigation uses its terminal and time; retained gaps never invent packet details',async({page})=>{
  await register(page,`anomaly-ui-${Date.now()}`);const c=config();c.profile.groups=[{...c.profile.groups[2],count:2}];const p=await rpc(page,'projectCreate',{name:'异常定位',description:'',config:c});const group=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'anomaly-run',projects:[{projectId:p.summary.id,revision:1}]});const runId=group.members[0].runId;
+ try{
+ await expect.poll(async()=>(await rpc(page,'runMonitor',{runId})).snapshot.terminals.length).toBe(2);
  const state=await rpc(page,'runMonitor',{runId});const terminalId=state.snapshot.terminals[1].id;
  // This UI contract fixture models already evicted evidence. Backend retention,
  // corruption and actual anomaly capture have separate Rust integration tests.
  await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();switch(call.operation){case 'runAnomalies':await route.fulfill({json:{entries:[{id:'retained-anomaly',terminalId,kind:'timeout',firstAt:'2026-11-04T01:02:03Z',lastAt:'2026-11-04T01:02:04Z',occurrences:2,retainedEvents:0,omittedEvents:4,truncated:true}],next:null,gaps:[]}});break;case 'runAnomaly':await route.fulfill({json:{state:'gap',reason:'anomalyRetention'}});break;case 'runPacket':await route.fulfill({json:{state:'gap',reason:'retention'}});break;default:await route.continue();}});
- await page.getByRole('treeitem',{name:'异常定位'}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'无法读取报文详情'})).toBeVisible();await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toHaveCount(0);
- await page.getByRole('tab',{name:'异常上下文',exact:true}).click();await page.getByRole('button',{name:terminalId,exact:true}).click();await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();await expect(page.locator('.monitor-date-picker').first().locator('[data-type="year"]')).toHaveAttribute('aria-valuenow','2026');
- await page.getByRole('button',{name:'查看前后文',exact:true}).click();await expect(page.locator('.monitor-data-notice[title="anomalyRetention"]')).toContainText('异常证据已按保留策略清理');await expect(page.getByText('已保留上下文',{exact:true})).toHaveCount(0);
- await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-anomaly',projectIds:[p.summary.id]});
+ await page.getByRole('treeitem',{name:'异常定位'}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await packetDetails(page);await expect(page.getByRole('status').filter({hasText:'无法读取报文详情'})).toBeVisible();await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toHaveCount(0);
+ await runDetails(page,'异常上下文');await page.getByRole('button',{name:terminalId,exact:true}).click();await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();await expect(page.locator('.monitor-date-picker').first().locator('[data-type="year"]')).toHaveAttribute('aria-valuenow','2026');await expect(page.getByRole('dialog',{name:'运行详情',exact:true})).toHaveCount(0);
+ await runDetails(page,'异常上下文');await page.getByRole('button',{name:'查看前后文',exact:true}).click();await expect(page.locator('.monitor-data-notice[title="anomalyRetention"]')).toContainText('异常证据已按保留策略清理');await expect(page.getByText('已保留上下文',{exact:true})).toHaveCount(0);await closeRunDetails(page);
+ }finally{await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-anomaly',projectIds:[p.summary.id]});}
 });
 
 test('file picker imports a second self-contained project while another project is selected',async({page})=>{
@@ -213,100 +222,48 @@ test('ten thousand historical segments load only one page and recovery links rem
  await mkdir('artifacts/validation',{recursive:true});await writeFile('artifacts/validation/project-history-scale.json',JSON.stringify({historicalSegments:10000,renderedRows:20,dom,requests,source:'UI contract fixture; no claim of 10000 actual executions'},null,2));
 });
 
-test('monitor, expanded preflight JSON and control results never overlap after resize and scrolling',async({page})=>{
+test('monitor, expanded preflight and run drawer fit resized windows without outer scrolling',async({page})=>{
  await register(page,`layout-${Date.now()}`);const p=await rpc(page,'projectCreate',{name:'布局回归百终端',description:'',config:config()});
  await page.getByRole('treeitem',{name:'布局回归百终端'}).click();await page.getByRole('button',{name:'启动已保存修订',exact:true}).click();await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(20);
- await projectAction(page,'预检');const preview=page.locator('.project-main>.project-bottom').filter({hasText:'运行预检'});await expect(preview).toBeVisible();
- await page.locator('.project-run-actions').getByRole('button',{name:'控制结果',exact:true}).click();
- await page.locator('.project-control-result [data-slot=disclosure-trigger]').click();
- await expect(page.locator('.project-main>.project-bottom').filter({hasText:'最近控制结果'})).toHaveCount(0);
- for(const theme of ['dark','light']) {
-  await choose(page,'主题',theme);
-  for(const [width,height] of [[1440,960],[1440,600],[1440,1080],[800,900]]) {
-  await page.setViewportSize({width,height});
-  const measurements=await page.locator('.project-main').evaluate(main=>{
-   const children=Array.from(main.children);return children.map(el=>{const r=el.getBoundingClientRect();const content=el.querySelector('.terminal-monitor, .json-view')?.getBoundingClientRect();return {className:el.className,top:r.top,bottom:r.bottom,height:r.height,contentBottom:content?.bottom};});
-  });
-  for(let i=0;i<measurements.length;i++){const m=measurements[i];expect(m.contentBottom??m.bottom,JSON.stringify(measurements)).toBeLessThanOrEqual(m.bottom+1);if(i)expect(m.top,JSON.stringify(measurements)).toBeGreaterThanOrEqual(measurements[i-1].bottom-1);}
-  const panes=await page.locator('.terminal-monitor-panes').evaluate(el=>{const bounds=el.getBoundingClientRect();return {top:bounds.top,bottom:bounds.bottom,children:Array.from(el.children).map(child=>{const rect=child.getBoundingClientRect();return {top:rect.top,bottom:rect.bottom};})};});
-  for(const child of panes.children){expect(child.top).toBeGreaterThanOrEqual(panes.top-1);expect(child.bottom).toBeLessThanOrEqual(panes.bottom+1);}
-  const table=page.locator('.terminal-state-table .monitor-table-scroll');const tableScroll=await table.evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop;});expect(tableScroll).toBeGreaterThan(0);await table.evaluate(el=>{el.scrollTop=0;});
-  await preview.locator('[data-slot=disclosure-trigger]').scrollIntoViewIfNeeded();await expect(preview.locator('[data-slot=disclosure-trigger]')).toBeInViewport();
-  const hit=await preview.locator('[data-slot=disclosure-trigger]').evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+10,r.top+r.height/2));});expect(hit).toBe(true);
-  await page.locator('.project-main').evaluate(el=>{el.scrollTop=0;});await expect(page.getByRole('button',{name:'更多项目操作',exact:true})).toBeInViewport();
-  }
-  await page.setViewportSize({width:1440,height:960});
-  await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-expanded-preflight-${theme}.png`});
- }
- await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'layout-stop',projectIds:[p.summary.id]});
-});
-
-test('monitor tool tabs preserve terminal and unfinished input, load on demand and stop hidden polling',async({page})=>{
- await register(page,`tools-${Date.now()}`);
- const c=config();c.profile.groups=[{...c.profile.groups[2],count:2}];
- const project=await rpc(page,'projectCreate',{name:'终端工具页签',description:'',config:c});
- const group=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'tool-tabs-start',projects:[{projectId:project.summary.id,revision:1}]});
- const runId=group.members[0].runId;
- expect(runId).toMatch(/^\d{8}-\d{9}-[0-9a-f]{16}$/);
- const reads:Record<string,number>={};const deferred=['runScenario','runAnomalies','runMetrics','runFrozen','requestResult','runGroup'];let sent:any;
- await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();if(deferred.includes(call.operation))reads[call.operation]=(reads[call.operation]??0)+1;if(call.operation==='runSend')sent=call.input;await route.continue();});
- await page.getByRole('treeitem',{name:'终端工具页签',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();
- await expect(page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true})).toBeVisible();
- await expect.poll(async()=>(await rpc(page,'runMonitor',{runId})).snapshot.terminals.filter((t:any)=>t.state==='online').length).toBe(2);
- // Mounting the lower tool strip must not scroll the terminal table away.
- await expect.poll(()=>page.locator('.project-main').evaluate(el=>el.scrollTop)).toBe(0);
- const tools=page.getByRole('region',{name:'终端工具区',exact:true});
- const tabs=tools.getByRole('tablist',{name:'终端监控工具',exact:true});
- await expect(tabs.getByRole('tab')).toHaveCount(6);await expect(tabs.getByRole('tab',{name:'手动交互',exact:true})).toHaveAttribute('aria-selected','true');
- expect(deferred.every(name=>!reads[name])).toBe(true);
- const manualTabs=tools.getByRole('tablist',{name:'手动交互显示方式',exact:true});
- await expect(manualTabs.getByRole('tab',{name:'可视化',exact:true})).toHaveAttribute('aria-selected','true');
- await expect(tools.getByRole('heading',{name:'常用报文模板',exact:true})).toBeVisible();
- await expect(tools.getByRole('textbox',{name:'手动报文',exact:true})).toHaveCount(0);
- await manualTabs.getByRole('tab',{name:'原始 JSON',exact:true}).click();
- const draft='{"type":"heartbeat","unfinished":';await page.getByLabel('手动报文',{exact:true}).fill(draft);
- await tabs.getByRole('tab',{name:'场景执行',exact:true}).click();await expect.poll(()=>reads.runScenario??0).toBeGreaterThan(0);await expect(page.getByLabel('手动报文',{exact:true})).toHaveCount(0);
- await tabs.getByRole('tab',{name:'异常上下文',exact:true}).click();await expect.poll(()=>reads.runAnomalies??0).toBeGreaterThan(0);
- await tabs.getByRole('tab',{name:'保留与落盘',exact:true}).click();
- await expect(tools.locator('.monitor-tools-terminal')).toHaveText('本次运行 · 所有终端');
- const recording=tools.getByRole('region',{name:'本次运行记录保存状态',exact:true});
- const recordingTabs=recording.getByRole('tablist',{name:'记录保存显示方式',exact:true});
- await expect(recordingTabs.getByRole('tab')).toHaveCount(2);
- await expect(recordingTabs.getByRole('tab',{name:'可视化',exact:true})).toHaveAttribute('aria-selected','true');
- await expect(recording).toContainText('记录完整性');
- await expect(recording).toContainText('近期显示缓存');
- await expect(recording).toContainText('后台保存');
- await expect(tools.getByRole('region',{name:'记录保存原始数据编辑器',exact:true})).toHaveCount(0);
- await recordingTabs.getByRole('tab',{name:'原始 JSON',exact:true}).click();
- await expect(recording).toContainText('packetPersistence');
- await expect(recording.locator('.recording-status-sections')).toHaveCount(0);
- await recordingTabs.getByRole('tab',{name:'可视化',exact:true}).click();
- await expect(recording).toContainText('记录完整性');
- await expect(tools.getByRole('region',{name:'记录保存原始数据编辑器',exact:true})).toHaveCount(0);
- await tabs.getByRole('tab',{name:'指标历史',exact:true}).click();await expect.poll(()=>reads.runMetrics??0).toBeGreaterThan(0);
- await tabs.getByRole('tab',{name:'冻结配置',exact:true}).click();await expect.poll(()=>reads.runFrozen??0).toBe(1);
- const controlButton=page.locator('.project-run-actions').getByRole('button',{name:'控制结果',exact:true});await controlButton.click();await expect(page.locator('.project-control-panel')).toContainText('还没有此项目的启动或停止返回结果');expect(reads.requestResult??0).toBe(0);expect(reads.runGroup??0).toBe(0);await controlButton.click();
- await expect(tabs.getByRole('tab',{selected:true})).toHaveCount(1);await expect(tools.locator('.monitor-tools-panel')).toHaveCount(1);await expect(tools.getByRole('tablist',{name:'冻结配置显示方式',exact:true}).getByRole('tab',{selected:true})).toHaveCount(1);
- await tabs.getByRole('tab',{name:'冻结配置',exact:true}).focus();await page.keyboard.press('Home');await expect(page.getByLabel('手动报文',{exact:true})).toHaveText(draft);
- await setChecked(page,'原始 Hex（保持输入字节）');await page.getByLabel('手动报文',{exact:true}).fill('7E00');
- await page.keyboard.press('Tab');await tabs.getByRole('tab',{name:'手动交互',exact:true}).focus();await page.keyboard.press('ArrowRight');await expect(tabs.getByRole('tab',{name:'场景执行',exact:true})).toHaveAttribute('aria-selected','true');await page.keyboard.press('ArrowLeft');
- await expect(page.getByLabel('原始 Hex（保持输入字节）',{exact:true})).toBeChecked();await expect(page.getByLabel('手动报文',{exact:true})).toHaveText('7E00');
- const counts={...reads};await page.waitForTimeout(5200);expect(reads).toEqual(counts);
- await page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true}).click();await expect(tools.locator('.monitor-tools-terminal')).toContainText('00000000015800000002');
- await setChecked(page,'原始 Hex（保持输入字节）',false);await tools.getByRole('button',{name:'发送到所选终端',exact:true}).click();
- await expect.poll(()=>sent?.body?.type).toBe('heartbeat');expect(sent.runId).toBe(runId);expect(sent.terminalId).toContain('00000000015800000002');
- await expect(page.getByRole('status').filter({hasText:'发送已提交'})).toBeVisible();
+ try{await projectAction(page,'预检');const preview=page.locator('.project-main>.project-bottom').filter({hasText:'运行预检'});await expect(preview).toBeVisible();await expect(preview.locator('.json-view')).toBeVisible();
  for(const theme of ['dark','light']){
   await choose(page,'主题',theme);
-  for(const width of [1440,800]){
-   await page.setViewportSize({width,height:1000});await tabs.getByRole('tab',{name:'手动交互',exact:true}).focus();await page.keyboard.press('End');
-   await expect.poll(()=>tabs.getByRole('tab',{name:'冻结配置',exact:true}).evaluate(tab=>{const t=tab.getBoundingClientRect(),container=tab.closest('[role="tablist"]')!.parentElement!.getBoundingClientRect();return t.left>=container.left-1&&t.right<=container.right+1;})).toBe(true);
-   await page.keyboard.press('Home');await expect(page.getByLabel('手动报文',{exact:true})).toHaveText('{"type":"heartbeat"}');
-   const bounds=await tools.evaluate(el=>{const r=el.getBoundingClientRect(),panel=el.querySelector('.monitor-tools-panel')!.getBoundingClientRect();return {width:document.documentElement.scrollWidth,viewport:innerWidth,panelBottom:panel.bottom,bottom:r.bottom};});expect(bounds.width).toBeLessThanOrEqual(bounds.viewport);expect(bounds.panelBottom).toBeLessThanOrEqual(bounds.bottom+1);
+  for(const [width,height] of [[1440,960],[1440,600],[1440,1080],[800,900]]){
+   await page.setViewportSize({width,height});await expectFit(page);
+   await expect.poll(()=>page.locator('.project-main').evaluate(main=>main.scrollHeight-main.clientHeight)).toBeLessThanOrEqual(1);
+   const workspace=page.locator('.monitor-workspace');await expect(workspace).toBeVisible();expect((await workspace.boundingBox())!.height).toBeGreaterThan(150);
+   const table=page.locator('.terminal-state-table .monitor-table-scroll');if(await table.isVisible()){expect(await table.evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop;})).toBeGreaterThan(0);await table.evaluate(el=>{el.scrollTop=0;});}
+   await expect(preview.locator('[data-slot=disclosure-trigger]')).toBeInViewport();expect(await preview.locator('[data-slot=disclosure-trigger]').evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+10,r.top+r.height/2));})).toBe(true);
+   const drawer=await runDetails(page,'控制结果');const raw=drawer.locator('[data-slot=disclosure-trigger]');if(await raw.getAttribute('aria-expanded')!=='true')await raw.click();await expect(drawer.locator('.json-view')).toBeVisible();await expect(drawer.getByRole('button',{name:'关闭运行详情',exact:true})).toBeInViewport();await closeRunDetails(page);
   }
-  await page.setViewportSize({width:1440,height:1000});await tools.scrollIntoViewIfNeeded();await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-monitor-tools.png`});
+  await page.setViewportSize({width:1440,height:960});await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-expanded-preflight-${theme}.png`});
  }
- await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'tool-tabs-stop',projectIds:[project.summary.id]});
+ }finally{await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'layout-stop',projectIds:[p.summary.id]});}
+});
+
+test('run details load recording, frozen and anomaly tools on demand and stop hidden polling',async({page})=>{
+ await register(page,`tools-${Date.now()}`);const c=config();c.profile.groups=[{...c.profile.groups[2],count:2}];
+ const project=await rpc(page,'projectCreate',{name:'终端工具页签',description:'',config:c});
+ const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'tool-tabs-start',projects:[{projectId:project.summary.id,revision:1}]});
+ const runId=started.members[0].runId,reads:Record<string,number>={};
+ page.on('request',request=>{if(request.url().endsWith('/api/v1/rpc')){const operation=request.postDataJSON()?.operation;if(['runAnomalies','runFrozen','runScenario','runMetrics','requestResult','runGroup'].includes(operation))reads[operation]=(reads[operation]??0)+1;}});
+ try{
+  await page.getByRole('treeitem',{name:'终端工具页签',exact:true}).click();await page.keyboard.press('Alt+4');
+  await expect(page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true})).toBeVisible();expect(Object.keys(reads)).toHaveLength(0);
+  const tools=await runDetails(page,'保留与落盘'),tabs=tools.getByRole('tablist',{name:'运行详情工具',exact:true});await expect(tabs.getByRole('tab')).toHaveCount(5);
+  await expect(tools.locator('.monitor-tools-terminal')).toHaveText('本次运行 · 所有终端');
+  const recording=tools.getByRole('region',{name:'本次运行记录保存状态',exact:true}),recordingTabs=recording.getByRole('tablist',{name:'记录保存显示方式',exact:true});
+  await expect(recordingTabs.getByRole('tab')).toHaveCount(2);await expect(recordingTabs.getByRole('tab',{name:'可视化',exact:true})).toHaveAttribute('aria-selected','true');
+  for(const title of ['记录完整性','近期显示缓存','后台保存'])await expect(recording).toContainText(title);
+  await expect(tools.getByRole('region',{name:'记录保存原始数据编辑器',exact:true})).toHaveCount(0);
+  await recordingTabs.getByRole('tab',{name:'原始 JSON',exact:true}).click();await expect(recording).toContainText('packetPersistence');await expect(recording.locator('.recording-status-sections')).toHaveCount(0);
+  await recordingTabs.getByRole('tab',{name:'可视化',exact:true}).click();await expect(recording).toContainText('记录完整性');
+  await tabs.getByRole('tab',{name:'异常上下文',exact:true}).click();await expect.poll(()=>reads.runAnomalies??0).toBeGreaterThan(0);
+  await tabs.getByRole('tab',{name:'冻结配置',exact:true}).click();await expect.poll(()=>reads.runFrozen??0).toBe(1);await page.waitForTimeout(100);const counts={...reads};await page.waitForTimeout(2200);expect(reads).toEqual(counts);
+  await tabs.getByRole('tab',{name:'控制结果',exact:true}).click();await expect(tools).toContainText('还没有此项目的启动或停止返回结果');expect(reads.requestResult??0).toBe(0);expect(reads.runGroup??0).toBe(0);
+  await tabs.getByRole('tab',{name:'运行摘要',exact:true}).focus();await page.keyboard.press('End');await expect(tabs.getByRole('tab',{name:'控制结果',exact:true})).toHaveAttribute('aria-selected','true');
+  await closeRunDetails(page);const hidden={...reads};await page.waitForTimeout(1200);expect(reads).toEqual(hidden);
+ }finally{await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'tool-tabs-stop',projectIds:[project.summary.id]});}
 });
 
 test('monitor visual tools explain checkpoints and retained evidence without requiring raw JSON',async({page})=>{
@@ -332,7 +289,7 @@ test('monitor visual tools explain checkpoints and retained evidence without req
   await route.continue();
  });
  await page.getByRole('treeitem',{name:'可视化监控工具',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();
- const tools=page.getByRole('region',{name:'终端工具区',exact:true});const tabs=tools.getByRole('tablist',{name:'终端监控工具',exact:true});
+ let tools=page.locator('.monitor-terminal-session');const tabs=tools.getByRole('tablist',{name:'所选终端工作区',exact:true});
  await tabs.getByRole('tab',{name:'场景执行',exact:true}).click();
  await expect(tools.getByRole('heading',{name:'长跑摘要',exact:true})).toBeVisible();
  await expect(tools.locator('.recording-fact').filter({hasText:'累计完成步骤'})).toContainText('187');
@@ -348,9 +305,9 @@ test('monitor visual tools explain checkpoints and retained evidence without req
  await expect(tools.getByRole('grid',{name:'终端指标时间桶',exact:true})).toContainText('7 / 6');
  await expect(tools).toContainText('早期指标已按保存期限清理');await expect(tools.locator('.json-view')).toHaveCount(0);
  await tools.getByRole('tablist',{name:'指标历史显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();await expect(tools.locator('.json-view')).toContainText('cumulative');
- await tabs.getByRole('tab',{name:'冻结配置',exact:true}).click();await expect(tools.getByRole('grid',{name:'冻结终端分组',exact:true})).toContainText('00000000015800000001');await expect(tools).toContainText('启动时快照 · 只读');await expect(tools.locator('.json-view')).toHaveCount(0);
+ tools=await runDetails(page,'冻结配置');await expect(tools.getByRole('grid',{name:'冻结终端分组',exact:true})).toContainText('00000000015800000001');await expect(tools).toContainText('启动时快照 · 只读');await expect(tools.locator('.json-view')).toHaveCount(0);
  await tools.getByRole('tablist',{name:'冻结配置显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();await tools.getByRole('textbox',{name:'冻结配置原始数据',exact:true}).press('ControlOrMeta+End');await expect(tools.locator('.json-view')).toContainText('recentSeconds');
- await tabs.getByRole('tab',{name:'异常上下文',exact:true}).click();await tools.getByRole('button',{name:'查看前后文',exact:true}).click();await expect(tools).toContainText('上下文不完整');await tools.getByRole('button',{name:'查看事件',exact:true}).click();await expect(tools.locator('.monitor-wire code')).toHaveText('7E007E');expect(evidencePacketReads).toBe(0);await expect(tools.locator('.json-view')).toHaveCount(0);
+ await tools.getByRole('tab',{name:'异常上下文',exact:true}).click();await tools.getByRole('button',{name:'查看前后文',exact:true}).click();await expect(tools).toContainText('上下文不完整');await tools.getByRole('button',{name:'查看事件',exact:true}).click();await expect(tools.locator('.monitor-wire code')).toHaveText('7E007E');expect(evidencePacketReads).toBe(0);await expect(tools.locator('.json-view')).toHaveCount(0);
  const evidenceRow=tools.getByRole('grid',{name:'异常证据事件',exact:true}).locator('.expandable-table-row').first();
  await evidenceRow.getByRole('gridcell').first().click();await expect(tools.locator('.monitor-wire code')).toHaveCount(0);
  await evidenceRow.getByRole('gridcell').first().click();await expect(tools.locator('.monitor-wire code')).toHaveText('7E007E');
@@ -358,10 +315,10 @@ test('monitor visual tools explain checkpoints and retained evidence without req
  await anomalyRow.getByRole('gridcell').first().click();await expect(tools.getByRole('grid',{name:'异常证据事件',exact:true})).toHaveCount(0);
  await anomalyRow.getByRole('gridcell').first().click();await expect(tools.getByRole('grid',{name:'异常证据事件',exact:true})).toBeVisible();
  await tools.getByRole('tablist',{name:'异常上下文显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();await expect(tools.getByRole('region',{name:'所选异常原始数据编辑器',exact:true})).toContainText('requestTimeout');
- await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'visual-tools-stop',projectIds:[p.summary.id]});
+ await closeRunDetails(page);await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'visual-tools-stop',projectIds:[p.summary.id]});
 });
 
-test('the project control button toggles receipts beside report download independently of terminal tools',async({page})=>{
+test('run details show each project control receipt independently of terminals',async({page})=>{
  await register(page,`control-tabs-${Date.now()}`);
  const c=config();c.profile.groups=[{...c.profile.groups[2],count:2}];
  const a=await rpc(page,'projectCreate',{name:'控制项目 A',description:'',config:c});
@@ -369,29 +326,33 @@ test('the project control button toggles receipts beside report download indepen
  const b=await rpc(page,'projectCreate',{name:'控制项目 B',description:'',config:other});
  const responses:{operation:string;group:any}[]=[];
  await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();if(!['projectsStart','projectsStop'].includes(call.operation)){await route.continue();return;}const response=await route.fetch();responses.push({operation:call.operation,group:await response.json()});await route.fulfill({response});});
- const panel=page.locator('.project-control-panel');
- async function openControl(name:string){await page.getByRole('treeitem',{name,exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();const button=page.locator('.project-run-actions').getByRole('button',{name:'控制结果',exact:true});if(await button.getAttribute('aria-expanded')!=='true')await button.click();await expect(button).toHaveAttribute('aria-expanded','true');}
- await openControl('控制项目 A');await expect(panel).toContainText('还没有此项目的启动或停止返回结果');
+ const panel=page.getByRole('region',{name:'项目控制结果',exact:true});
+ async function openControl(name:string,active=false){
+  if(await page.getByRole('dialog',{name:'运行详情',exact:true}).count())await closeRunDetails(page);
+  await page.getByRole('treeitem',{name,exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();
+  if(active)await runDetails(page,'控制结果');else{const button=page.getByRole('button',{name:'控制结果',exact:true});await expect(button).toBeVisible();if(await button.getAttribute('aria-expanded')!=='true')await button.click();}
+ }
+ try{await openControl('控制项目 A');await expect(page.locator('.project-control-panel')).toContainText('还没有此项目的启动或停止返回结果');
  await stopProject(page);await expect(panel).toContainText('本次请求没有需要停止的活动运行');
  await setChecked(page,'选中项目 控制项目 A');await setChecked(page,'选中项目 控制项目 B');
  await page.locator('.explorer-context').getByRole('button',{name:'启动',exact:true}).click();
  await expect.poll(()=>responses.filter(r=>r.operation==='projectsStart').length).toBe(1);
  const started=responses.find(r=>r.operation==='projectsStart')!.group;expect(started.members).toHaveLength(2);
  const runA=started.members.find((m:any)=>m.projectId===a.summary.id).runId,runB=started.members.find((m:any)=>m.projectId===b.summary.id).runId;
- await openControl('控制项目 A');await expect(panel).toContainText(started.requestId);await expect(panel).toContainText(runA);await expect(panel).not.toContainText(runB);await expect(panel).toContainText('启动 · 已接受');
- await expect(page.getByRole('tablist',{name:'终端监控工具',exact:true}).getByRole('tab')).toHaveCount(6);await expect(page.getByRole('tab',{name:'控制结果',exact:true})).toHaveCount(0);
- const buttons=page.locator('.project-run-actions');await expect(buttons.getByRole('button',{name:'下载报告',exact:true})).toBeVisible();await expect(buttons.getByRole('button',{name:'控制结果',exact:true})).toBeVisible();
- await page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true}).click();await expect(panel).toContainText(started.requestId);await expect(buttons.getByRole('button',{name:'控制结果',exact:true})).toHaveAttribute('aria-expanded','true');
- await buttons.getByRole('button',{name:'控制结果',exact:true}).click();await expect(panel).toBeHidden();await buttons.getByRole('button',{name:'控制结果',exact:true}).click();await expect(panel).toContainText(started.requestId);
- await openControl('控制项目 B');await expect(panel).toContainText(started.requestId);await expect(panel).toContainText(runB);await expect(panel).not.toContainText(runA);
- await setChecked(page,'选中项目 控制项目 A',false);await setChecked(page,'选中项目 控制项目 B',false);
- await stopProject(page);await expect(page.getByRole('status').filter({hasText:'停止意图已提交'})).toBeVisible();await openControl('控制项目 B');await expect(panel).toContainText('停止 · 已接受');
+ await openControl('控制项目 A',true);await expect(panel).toContainText(started.requestId);await expect(panel).toContainText(runA);await expect(panel).not.toContainText(runB);await expect(panel).toContainText('启动 · 已接受');
+ await expect(page.getByRole('tablist',{name:'运行详情工具',exact:true}).getByRole('tab')).toHaveCount(5);
+ await closeRunDetails(page);await expect(page.locator('.monitor-run-actions').getByRole('button',{name:'下载报告',exact:true})).toBeVisible();
+ await page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true}).click();await runDetails(page,'控制结果');await expect(panel).toContainText(started.requestId);
+ await closeRunDetails(page);await runDetails(page,'控制结果');await expect(panel).toContainText(started.requestId);
+ await openControl('控制项目 B',true);await expect(panel).toContainText(started.requestId);await expect(panel).toContainText(runB);await expect(panel).not.toContainText(runA);
+ await closeRunDetails(page);await setChecked(page,'选中项目 控制项目 A',false);await setChecked(page,'选中项目 控制项目 B',false);
+ await stopProject(page);await expect(page.getByRole('status').filter({hasText:'停止意图已提交'})).toBeVisible();await expect.poll(async()=>(await rpc(page,'runGet',{runId:runB})).lifecycle).toBe('finished');await openControl('控制项目 B');await expect(panel).toContainText('停止 · 已接受');
  const stopped=responses.filter(r=>r.operation==='projectsStop').at(-1)!.group;await expect(panel).toContainText(stopped.requestId);
- await openControl('控制项目 A');await expect(panel).toContainText(started.requestId);await expect(panel).not.toContainText(stopped.requestId);
+ await openControl('控制项目 A',true);await expect(panel).toContainText(started.requestId);await expect(panel).not.toContainText(stopped.requestId);
  await panel.locator('[data-slot=disclosure-trigger]').click();await expect(panel.locator('.json-view')).toContainText(a.summary.id);await expect(panel.locator('.json-view')).not.toContainText(b.summary.id);
- await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.locator('.project-control-result')).toHaveCount(0);await expect(page.locator('.project-main>.project-bottom')).toHaveCount(0);
+ await closeRunDetails(page);await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.locator('.project-control-result')).toHaveCount(0);await expect(page.locator('.project-main>.project-bottom')).toHaveCount(0);
  expect((await rpc(page,'runGet',{runId:runA})).lifecycle).toBe('running');
- await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'control-tabs-cleanup',projectIds:[a.summary.id]});
+ }finally{await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'control-tabs-cleanup',projectIds:[a.summary.id,b.summary.id]});}
 });
 
 test('project branches expand independently of selection, tabs and group controls',async({page})=>{
@@ -702,7 +663,7 @@ test('history tool tabs load only the selected run, preserve selection and expor
  await tabs.getByRole('tab',{name:'运行摘要',exact:true}).click();await expect(panel).toContainText(secondId);
  for(const theme of ['dark','light']){await choose(page,'主题',theme);for(const width of [1440,800]){await page.setViewportSize({width,height:1000});await tabs.getByRole('tab',{name:'运行摘要',exact:true}).focus();await page.keyboard.press('End');await expect(tabs.getByRole('tab',{name:'冻结配置',exact:true})).toHaveAttribute('aria-selected','true');await page.keyboard.press('Home');await expect(panel).toContainText(secondId);await expectFit(page);}await page.setViewportSize({width:1440,height:1000});await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-history-tools.png`});}
  await page.keyboard.press('Alt+2');await page.waitForTimeout(100);const hiddenCounts=reads.length;await page.waitForTimeout(3300);expect(reads).toHaveLength(hiddenCounts);await page.getByRole('tab',{name:'历史详情页签 / 运行历史',exact:true}).click();await expect(panel).toContainText(secondId);await expect(tabs.getByRole('tab',{name:'运行摘要',exact:true})).toHaveAttribute('aria-selected','true');
- await history.getByRole('button',{name:'打开终端监控',exact:true}).click();await expect(page.locator('.project-run-strip')).toContainText(secondId);await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(1);
+ await history.getByRole('button',{name:'打开终端监控',exact:true}).click();await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(1);const drawer=await runDetails(page);await expect(drawer).toContainText(secondId);await closeRunDetails(page);
  await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'history-tools-final-stop',projectIds:[project.summary.id]});
 });
 
@@ -822,6 +783,47 @@ test('group rows expand an adjacent editor and preserve phone strings, overrides
   for(const width of [1440,800]){await page.setViewportSize({width,height:1000});await expectFit(page);await expect(rows.last()).toContainText('00000000015800000010');}
   await page.setViewportSize({width:1440,height:1000});await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-group-table.png`});
  }
+});
+
+test('group range capacity is explained beside the count and explicit repair preserves phone strings',async({page})=>{
+ const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+ await register(page,`range-capacity-${Date.now()}`);
+ const c=config();c.profile.groups=[c.profile.groups[2]];
+ const project=await rpc(page,'projectCreate',{name:'号段容量校验',description:'',config:c});
+ await page.getByRole('treeitem',{name:'号段容量校验',exact:true}).click();await page.keyboard.press('Alt+2');await page.getByRole('button',{name:'编辑分组 1',exact:true}).click();
+ const basics=page.getByRole('region',{name:'分组 1基础信息与号段',exact:true});
+ const count=page.getByLabel('分组 1 数量',{exact:true}),end=page.getByLabel('分组 1 结束号码',{exact:true});
+ await basics.getByText('起始号码',{exact:true}).click();await expect(page.getByLabel('分组 1 起始号码',{exact:true})).toBeFocused();
+ await count.fill('100');await count.press('Tab');
+ await expect(count).toHaveAttribute('aria-invalid','true');
+ await expect(basics).toContainText('当前号段最多容纳 40 个终端，已设置 100 个');
+ await expect(page.locator('.project-group-row')).toContainText('号段待检查');
+ await expect(end).toHaveValue('00000000015800000040');
+ let saves=0;page.on('request',request=>{if(request.url().endsWith('/api/v1/rpc')&&request.postDataJSON()?.operation==='projectSave')saves++;});
+ await page.getByRole('button',{name:/^保存/}).click();
+ await expect(page.getByRole('alert')).toContainText('分组 1（2019 TCP）：当前号段最多容纳 40 个终端，已设置 100 个');
+ expect(saves).toBe(0);expect((await rpc(page,'projectGet',{projectId:project.summary.id})).summary.revision).toBe(1);
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);await page.setViewportSize({width:1440,height:1000});await expectFit(page);
+  await expect.poll(()=>basics.getByRole('radiogroup',{name:'分组 1 协议版本',exact:true}).locator('[data-slot=radio-content]').evaluateAll(elements=>new Set(elements.map(el=>Math.round(el.getBoundingClientRect().top))).size)).toBe(1);
+  await basics.scrollIntoViewIfNeeded();await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-group-range-error.png`});
+ }
+ await basics.getByRole('button',{name:'按数量计算结束号码',exact:true}).click();
+ await expect(end).toHaveValue('00000000015800000100');await expect(count).not.toHaveAttribute('aria-invalid','true');
+ await expect(basics.locator('.group-basics-range-state')).toContainText('100 个');
+ await expect(basics.locator('.group-basics-allocation')).toContainText('00000000015800000100');
+ await choose(page,'分组 1 协议版本','2013');await expect(basics).toContainText('2013 终端号码最多 12 位');await expect(end).toHaveValue('00000000015800000100');
+ await choose(page,'分组 1 协议版本','2019');
+ for(const width of [800,640]){
+  await page.setViewportSize({width,height:1000});await expectFit(page);await end.scrollIntoViewIfNeeded();await expect(end).toBeInViewport();
+  await expect.poll(()=>basics.evaluate(el=>{const bounds=el.getBoundingClientRect();return Array.from(el.querySelectorAll('input,[data-slot=number-field-group]')).every(input=>input.getBoundingClientRect().right<=bounds.right+1);})).toBe(true);
+ }
+ await page.setViewportSize({width:1440,height:1000});
+ await page.getByRole('button',{name:/^保存/}).click();await expect(page.getByRole('status').filter({hasText:'已保存新修订'})).toBeVisible();
+ const saved=await rpc(page,'projectGet',{projectId:project.summary.id});
+ expect(saved.revision.config.profile.groups[0]).toEqual({...c.profile.groups[0],count:100,range:{start:'00000000015800000001',end:'00000000015800000100'}});
+ expect(saved.revision.config.serverDefaults).toEqual(c.serverDefaults);expect(saved.summary.revision).toBe(2);expect(saves).toBe(1);expect(errors).toEqual([]);
+ for(const theme of ['dark','light']){await choose(page,'主题',theme);await basics.scrollIntoViewIfNeeded();await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-group-range-valid.png`});}
 });
 
 test('a long group table opens the editor beside the clicked row and switches without losing draft edits',async({page})=>{
@@ -1903,7 +1905,7 @@ test('monitor tabs restore terminal context and stop hidden polling; a new run a
   await page.getByRole('button',{name:'下一页终端',exact:true}).click();
   const terminal=page.getByRole('link',{name:'查看终端 00000000015800000023',exact:true});await terminal.click();
   await page.getByRole('button',{name:'暂停显示',exact:true}).click();
-  await page.getByRole('tablist',{name:'终端监控工具',exact:true}).getByRole('tab',{name:'指标历史',exact:true}).click();
+  await page.getByRole('tablist',{name:'所选终端工作区',exact:true}).getByRole('tab',{name:'指标历史',exact:true}).click();
   await page.getByRole('tablist',{name:'指标历史显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();
   await page.getByRole('tab',{name:'首页仪表盘',exact:true}).click();
   await page.getByRole('treeitem',{name:'其他项目',exact:true}).click();await expect(page.getByLabel('编辑项目名称',{exact:true})).toHaveValue(peer.summary.name);
@@ -1912,9 +1914,9 @@ test('monitor tabs restore terminal context and stop hidden polling; a new run a
   await page.getByRole('tab',{name:'监控上下文 / 终端监控',exact:true}).click();
   await expect(page.getByLabel('筛选实际终端',{exact:true})).toHaveValue('2019');
   await expect(terminal).toBeVisible();await expect(page.getByRole('heading',{name:'00000000015800000023',exact:true})).toBeVisible();
-  await expect(page.getByRole('button',{name:'继续实时',exact:true})).toBeVisible();
-  await expect(page.getByRole('tablist',{name:'终端监控工具',exact:true}).getByRole('tab',{name:'指标历史',exact:true})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByRole('tablist',{name:'所选终端工作区',exact:true}).getByRole('tab',{name:'指标历史',exact:true})).toHaveAttribute('aria-selected','true');
   await expect(page.getByRole('tablist',{name:'指标历史显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true})).toHaveAttribute('aria-selected','true');
+  await page.getByRole('tablist',{name:'所选终端工作区',exact:true}).getByRole('tab',{name:'收发报文',exact:true}).click();await expect(page.getByRole('button',{name:'继续实时',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'关闭标签：监控上下文 / 终端监控',exact:true}).click();await page.getByRole('treeitem',{name:'监控上下文',exact:true}).click();await page.keyboard.press('Alt+4');
   await expect(page.getByLabel('筛选实际终端',{exact:true})).toHaveValue('');await expect(page.getByRole('button',{name:'暂停显示',exact:true})).toBeVisible();
   await page.getByLabel('筛选实际终端',{exact:true}).fill('last-run-only');
@@ -2091,7 +2093,7 @@ test('generic codec stays offline and manual interaction shows its own reply in 
  await expect.poll(async()=>(await rpc(page,'runMonitor',{runId})).snapshot.terminals.filter((t:any)=>t.state==='online').length).toBe(1);
  await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();
  await expect(page.getByRole('tab',{name:'场景执行',exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:'发送到所选终端',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'发送报文',exact:true}).click();await expect(page.getByRole('button',{name:'发送到所选终端',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'发送到所选终端',exact:true}).click();
  const result=page.getByLabel('本次手动交互',{exact:true});
  await expect(result).toContainText('应答成功');await expect(result).toContainText('本次关联应答');

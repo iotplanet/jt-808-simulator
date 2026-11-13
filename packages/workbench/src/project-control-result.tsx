@@ -3,7 +3,8 @@ import {Chip} from '@heroui/react/chip';
 import {Disclosure} from '@heroui/react/disclosure';
 import {useState,type ReactNode} from 'react';
 import {Button,Details} from './ui';
-import {Empty,JsonView} from './components';
+import {JsonView} from './components';
+import {InlineAlert} from './inline-alert';
 import type {ProjectSummary} from './contracts';
 import type {ProjectControlReceipt} from './project-state';
 
@@ -19,7 +20,7 @@ export function ProjectControlBar({project,receipt,children,reportAction}:{proje
 /** A command receipt explains acceptance; live connection state stays in the monitor. */
 export function ProjectControlResult({project,receipt}:{project:Pick<ProjectSummary,'id'|'name'>;receipt?:ProjectControlReceipt}){
  const group=receipt?.group;const member=group?.members.find(item=>item.projectId===project.id);
- if(!receipt||!group||!member)return <Empty>当前工作台还没有此项目的启动或停止返回结果。操作后可在这里查看请求、接受状态及关联运行。</Empty>;
+ if(!receipt||!group||!member)return <InlineAlert status="accent" role="status" title="暂无控制结果">当前工作台还没有此项目的启动或停止返回结果。操作后可在这里查看请求、接受状态及关联运行。</InlineAlert>;
  const operation=receipt.operation==='start'?'启动':'停止';
  const explanation=member.error?`${operation}操作未接受：${member.error.message}`:receipt.operation==='start'?'启动请求已接受。终端连接、鉴权及场景执行结果请查看终端监控。':member.runId?'停止请求已接受，执行端正在回收端点。是否已完成请查看运行生命周期。':'停止请求已接受，本次请求没有需要停止的活动运行。';
  return <section className="project-control-result" aria-label="项目控制结果">

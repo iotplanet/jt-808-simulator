@@ -247,6 +247,14 @@ pub enum RequestOutcome {
     Cancelled,
 }
 
+/// Execution provenance, independent of the terminal's lifecycle mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OperationOrigin {
+    Automatic,
+    Manual,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalEvent {
     ReconnectScheduled {
@@ -261,12 +269,15 @@ pub enum TerminalEvent {
     Diagnostic(SimulatorError),
     Sent {
         request_id: String,
+        origin: OperationOrigin,
         serial: Option<u16>,
         generation: String,
         frames: Vec<HexBytes>,
         receipt: SendReceipt,
     },
     Received {
+        request_id: Option<String>,
+        origin: OperationOrigin,
         message: Box<LogicalMessage>,
         body: BodyInterpretation,
     },
@@ -345,10 +356,12 @@ enum Command {
     },
     Send {
         body: Box<MessageBody>,
+        origin: OperationOrigin,
         reply: oneshot::Sender<Result<SentRequest>>,
     },
     Raw {
         bytes: HexBytes,
+        origin: OperationOrigin,
         reply: oneshot::Sender<Result<SendReceipt>>,
     },
     RawRequest {
@@ -446,11 +459,20 @@ impl TerminalControl {
         self.stop.send_replace(true);
     }
     pub async fn send(&self, body: MessageBody) -> Result<SentRequest> {
+        self.send_with_origin(body, OperationOrigin::Automatic)
+            .await
+    }
+    pub async fn send_with_origin(
+        &self,
+        body: MessageBody,
+        origin: OperationOrigin,
+    ) -> Result<SentRequest> {
         self.require_endpoint()?;
         let (reply, received) = oneshot::channel();
         self.commands
             .send(Command::Send {
                 body: Box::new(body),
+                origin,
                 reply,
             })
             .await
@@ -458,10 +480,22 @@ impl TerminalControl {
         received.await.map_err(|_| cancelled())?
     }
     pub async fn send_raw(&self, bytes: HexBytes) -> Result<SendReceipt> {
+        self.send_raw_with_origin(bytes, OperationOrigin::Automatic)
+            .await
+    }
+    pub async fn send_raw_with_origin(
+        &self,
+        bytes: HexBytes,
+        origin: OperationOrigin,
+    ) -> Result<SendReceipt> {
         self.require_endpoint()?;
         let (reply, received) = oneshot::channel();
         self.commands
-            .send(Command::Raw { bytes, reply })
+            .send(Command::Raw {
+                bytes,
+                origin,
+                reply,
+            })
             .await
             .map_err(|_| cancelled())?;
         received.await.map_err(|_| cancelled())?
@@ -662,6 +696,7 @@ enum Handshake {
     Authenticate,
 }
 struct PendingValue {
+    origin: OperationOrigin,
     prepared: PreparedSend,
     attempts: u32,
     response: Option<oneshot::Sender<Result<ReceivedResponse>>>,
@@ -924,18 +959,28 @@ impl Runner {
                         recoverable = true;
                     }
                 }
-                Action::Command(Some(Command::Send { body, reply })) => {
+                Action::Command(Some(Command::Send {
+                    body,
+                    origin,
+                    reply,
+                })) => {
                     if reply.is_closed() {
                         continue;
                     }
-                    let result = self.send_operation(&sender, *body, None).await;
+                    let result = self
+                        .send_operation_with_origin(&sender, *body, None, origin)
+                        .await;
                     let _ = reply.send(result);
                 }
-                Action::Command(Some(Command::Raw { bytes, reply })) => {
+                Action::Command(Some(Command::Raw {
+                    bytes,
+                    origin,
+                    reply,
+                })) => {
                     if reply.is_closed() {
                         continue;
                     }
-                    let result = self.send_raw(&sender, bytes).await;
+                    let result = self.send_raw(&sender, bytes, origin).await;
                     let _ = reply.send(result);
                 }
                 Action::Command(Some(Command::RawRequest {
@@ -947,7 +992,15 @@ impl Runner {
                         continue;
                     }
                     let result = self
-                        .submit(&sender, PreparedSend::raw(bytes), identity, true, None, 0)
+                        .submit(
+                            &sender,
+                            PreparedSend::raw(bytes),
+                            identity,
+                            true,
+                            None,
+                            0,
+                            OperationOrigin::Automatic,
+                        )
                         .await;
                     let _ = reply.send(result);
                 }
@@ -1063,6 +1116,7 @@ impl Runner {
         let attempt = pending.value.attempts;
         let message_id = pending.message_id;
         let points = pending.value.position_points;
+        let origin = pending.value.origin;
         self.pending.insert(pending)?;
         self.metrics
             .lock()
@@ -1078,6 +1132,7 @@ impl Runner {
         self.sent(Some(message_id), points, &receipt, false);
         self.emit(TerminalEvent::Sent {
             request_id: id,
+            origin,
             serial: Some(serial),
             generation: self.generation.to_string(),
             frames,
@@ -1119,6 +1174,16 @@ impl Runner {
         sender: &EndpointSender,
         body: MessageBody,
         purpose: Option<Handshake>,
+    ) -> Result<SentRequest> {
+        self.send_operation_with_origin(sender, body, purpose, OperationOrigin::Automatic)
+            .await
+    }
+    async fn send_operation_with_origin(
+        &mut self,
+        sender: &EndpointSender,
+        body: MessageBody,
+        purpose: Option<Handshake>,
+        origin: OperationOrigin,
     ) -> Result<SentRequest> {
         let expects = requests::expects_response(&body);
         let points = match &body {
@@ -1166,6 +1231,7 @@ impl Runner {
                 expects,
                 purpose,
                 points,
+                origin,
             )
             .await?;
         if let Some(observer) = &self.observer {
@@ -1199,6 +1265,7 @@ impl Runner {
         expects: bool,
         purpose: Option<Handshake>,
         position_points: u64,
+        origin: OperationOrigin,
     ) -> Result<SentRequest> {
         let RawRequestIdentity {
             message_id,
@@ -1225,6 +1292,7 @@ impl Runner {
                 started: now,
                 deadline,
                 value: PendingValue {
+                    origin,
                     prepared: prepared.clone(),
                     attempts: 0,
                     response: purpose.is_none().then_some(response_tx),
@@ -1245,6 +1313,7 @@ impl Runner {
                 self.sent(Some(message_id), position_points, &receipt, true);
                 self.emit(TerminalEvent::Sent {
                     request_id: id.clone(),
+                    origin,
                     serial: Some(serial),
                     generation: self.generation.to_string(),
                     frames,
@@ -1280,7 +1349,12 @@ impl Runner {
             response: (expects && purpose.is_none()).then_some(response_rx),
         })
     }
-    async fn send_raw(&mut self, sender: &EndpointSender, bytes: HexBytes) -> Result<SendReceipt> {
+    async fn send_raw(
+        &mut self,
+        sender: &EndpointSender,
+        bytes: HexBytes,
+        origin: OperationOrigin,
+    ) -> Result<SendReceipt> {
         let id = self.next_id()?;
         let prepared = PreparedSend::raw(bytes);
         self.metrics
@@ -1296,6 +1370,7 @@ impl Runner {
             .update(None, |m| m.traffic.no_response_operations += 1);
         self.emit(TerminalEvent::Sent {
             request_id: id,
+            origin,
             serial: None,
             generation: self.generation.to_string(),
             frames,
@@ -1330,7 +1405,20 @@ impl Runner {
                     m.traffic.decode_errors += 1
                 });
         }
+        // Use the same pending request that completes below; adjacency and wire serials
+        // alone cannot identify a manual reply across terminals or reconnects.
+        let pending = match &interpretation {
+            BodyInterpretation::Structured { decoded } => self
+                .pending
+                .matched_serial(self.generation, &decoded.body)
+                .and_then(|serial| self.pending.take(serial, Completion::Completed)),
+            _ => None,
+        };
         self.emit(TerminalEvent::Received {
+            request_id: pending.as_ref().map(|p| p.id.clone()),
+            origin: pending
+                .as_ref()
+                .map_or(OperationOrigin::Automatic, |p| p.value.origin),
             message: Box::new(message.clone()),
             body: interpretation.clone(),
         });
@@ -1355,7 +1443,7 @@ impl Runner {
                 return Ok(());
             }
         };
-        let Some(serial) = self.pending.matched_serial(self.generation, &decoded.body) else {
+        let Some(pending) = pending else {
             if requests::is_response(&decoded.body) {
                 self.emit(TerminalEvent::UnmatchedResponse {
                     classification: match self.pending.unmatched(self.generation, &decoded.body) {
@@ -1369,10 +1457,7 @@ impl Runner {
             }
             return Ok(());
         };
-        let pending = self
-            .pending
-            .take(serial, Completion::Completed)
-            .expect("matched pending request");
+        let serial = pending.serial;
         let purpose = pending.value.purpose;
         let response = ReceivedResponse {
             request_id: pending.id.clone(),

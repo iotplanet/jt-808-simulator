@@ -1958,6 +1958,73 @@ async fn manual_interactions_match_replies_keep_negative_ack_and_report_timeout(
                 .unwrap();
         }
         f.finished(&f.alice, id).await;
+        let page = f
+            .runs
+            .packets(
+                &f.alice,
+                id.clone(),
+                crate::PacketQuery {
+                    terminal_id: Some(terminal.clone()),
+                    from: None,
+                    until: None,
+                    before: None,
+                    limit: 100,
+                },
+            )
+            .await
+            .unwrap();
+        // Provenance survives the packet summary projection and finalization.
+        for reply in [&no_reply, &a, &b] {
+            let request = reply["requestId"].as_str().unwrap();
+            let sent = page
+                .entries
+                .iter()
+                .find(|e| e.direction == "send" && e.request_id.as_deref() == Some(request))
+                .unwrap();
+            assert_eq!(sent.detail, json!({"origin":"manual"}));
+            let received = page
+                .entries
+                .iter()
+                .filter(|e| e.direction == "receive" && e.request_id.as_deref() == Some(request))
+                .collect::<Vec<_>>();
+            let expects_reply = reply["response"].is_object();
+            assert_eq!(received.len(), usize::from(expects_reply));
+            assert!(
+                received
+                    .iter()
+                    .all(|e| e.detail == json!({"origin":"manual"}))
+            );
+        }
+        assert!(
+            page.entries
+                .iter()
+                .any(|e| e.direction == "send" && e.detail.is_null())
+        );
+        assert!(
+            page.entries
+                .iter()
+                .filter(|e| e.direction == "receive" && e.request_id.is_none())
+                .all(|e| e.detail.is_null())
+        );
+        let mut raw_found = false;
+        for entry in page
+            .entries
+            .iter()
+            .filter(|e| e.direction == "send" && e.detail["origin"] == "manual")
+        {
+            if let crate::PacketBody::Available { entry: full } = f
+                .runs
+                .packet(&f.alice, id.clone(), entry.id.clone())
+                .await
+                .unwrap()
+            {
+                if full.detail["serial"].is_null() {
+                    assert_eq!(full.detail["frames"], json!([HexBytes::from(raw.clone())]));
+                    raw_found = true;
+                }
+            }
+        }
+        assert!(raw_found);
         f.close().await;
         server.abort();
     }

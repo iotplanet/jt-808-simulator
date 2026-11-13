@@ -12,6 +12,7 @@ import {PageNavigation} from './page-navigation';
 import type {Edition,SharedResourceSummary} from './contracts';
 import {resolveScenario,scenarioChoices,scenarioIssue,scenarioTitle} from './scenario-catalog';
 import {sharedScenarioIssue} from './project-scenario-selection';
+import {FieldHelpLabel} from './field-help';
 import './scenario-picker.css';
 
 export interface ScenarioLibraryOptions {
@@ -24,9 +25,9 @@ interface Props {
  resources:Record<string,string>;versions:readonly Edition[];inherit?:{reference:string|undefined};
  onManageResources:(reference?:string)=>void;className?:string;library?:ScenarioLibraryOptions;
  origin?:{name:string;revision:number};
- heading?:ReactNode;actions?:ReactNode;variant?:ComponentProps<typeof Select>['variant'];
+ heading?:ReactNode;actions?:ReactNode;help?:ReactNode;variant?:ComponentProps<typeof Select>['variant'];
 }
-export function ScenarioPicker({label,ariaLabel=label,value,onChange,resources,versions,inherit,onManageResources,className='',library,origin,heading,actions,variant}:Props){
+export function ScenarioPicker({label,ariaLabel=label,value,onChange,resources,versions,inherit,onManageResources,className='',library,origin,heading,actions,help,variant}:Props){
  const choices=useMemo(()=>scenarioChoices(resources),[resources]);
  const inherited=Boolean(inherit&&value===undefined);
  const inheritanceIssue=inherit?scenarioIssue(resolveScenario(inherit.reference,choices),versions):undefined;
@@ -46,7 +47,7 @@ export function ScenarioPicker({label,ariaLabel=label,value,onChange,resources,v
  return <div className={`scenario-field${heading?' scenario-field-with-heading':''} ${className}`}>
   {heading&&<div className="shared-resource-picker-heading scenario-picker-heading">{heading}{manageButton}</div>}
   <Select variant={variant} className="wb-select" aria-label={ariaLabel} value={value===undefined?(inherit?'inherit':null):`scenario:${value}`} onOpenChange={library?.onOpenChange} isDisabled={library?.applying} onChange={key=>{if(key===null)return;const id=String(key);if(id.startsWith('shared:')){const resource=library?.entries.find(item=>`shared:${item.id}`===id);if(resource)library?.onSelect(resource);return;}onChange(key==='inherit'?undefined:id.slice('scenario:'.length));}} isInvalid={Boolean(issue)}>
-   <Label>{label}</Label>
+   {help?<FieldHelpLabel label={label}>{help}</FieldHelpLabel>:<Label>{label}</Label>}
    <Select.Trigger aria-label={ariaLabel}><Select.Value>{()=>currentLabel}</Select.Value><Select.Indicator/></Select.Trigger>
    <Select.Popover className="scenario-picker-popover"><ListBox aria-label={`${ariaLabel}可选场景`}>
     {inherit&&<ListBox.Section aria-label="继承设置"><ListBox.Item id="inherit" data-value="inherit" textValue={`继承项目默认场景 ${scenarioTitle(inherit.reference,choices)}`} isDisabled={Boolean(inheritanceIssue)}><div className="scenario-option"><Label>继承项目默认场景</Label><Description>{inheritanceIssue??`${scenarioTitle(inherit.reference,choices)} · 项目默认场景修改后本组随之更新。`}</Description></div><ListBox.ItemIndicator/></ListBox.Item></ListBox.Section>}

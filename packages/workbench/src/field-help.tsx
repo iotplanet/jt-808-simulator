@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import type {ReactNode} from 'react';
 import {Tooltip} from '@heroui/react/tooltip';
+import {LabelContext} from 'react-aria-components';
 import {Info} from 'lucide-react';
 import {Button,Label} from './ui';
 import './field-help.css';
@@ -14,6 +15,8 @@ export function FieldHelp({label,children}:{label:string;children:ReactNode}){
  </Tooltip>;
 }
 
-export function FieldHelpLabel({label,children,htmlFor}:{label:string;children:ReactNode;htmlFor?:string}){
- return <div className="field-help-label"><Label htmlFor={htmlFor}>{label}</Label><FieldHelp label={label}>{children}</FieldHelp></div>;
+export function FieldHelpLabel({label,children,htmlFor,standalone=false}:{label:string;children:ReactNode;htmlFor?:string;standalone?:boolean}){
+ const fieldLabel=<Label htmlFor={htmlFor}>{label}</Label>;
+ // An explicit field aria-label can include its group; htmlFor preserves label clicks.
+ return <div className="field-help-label">{standalone?<LabelContext.Provider value={{}}>{fieldLabel}</LabelContext.Provider>:fieldLabel}<FieldHelp label={label}>{children}</FieldHelp></div>;
 }

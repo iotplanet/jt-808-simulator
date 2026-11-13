@@ -4,8 +4,9 @@ export function pageItems(page:number,count:number,compact=false):(number|'gap')
  const current=Math.max(0,Math.min(Math.floor(page),last));
  if(compact){
   if(last<5)return Array.from({length:last+1},(_,index)=>index);
-  const start=Math.max(0,Math.min(current-1,last-2));
-  return [start,start+1,start+2];
+  if(current<=2)return [0,1,2,'gap',last];
+  if(current>=last-2)return [0,'gap',last-2,last-1,last];
+  return [0,'gap',current,'gap',last];
  }
  if(last<7)return Array.from({length:last+1},(_,index)=>index);
  const pages=new Set([0,last]);

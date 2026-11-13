@@ -659,14 +659,21 @@ impl ProjectRunService {
             .ok_or_else(not_found)?;
         let control = run.observation.terminal_control(&terminal_id)?;
         if let Some(body) = body {
-            let request = control.send(body).await?;
+            let request = control
+                .send_with_origin(body, jt808_client::OperationOrigin::Manual)
+                .await?;
             let id = request.id.clone();
             tokio::spawn(async move {
                 let _ = request.wait().await;
             });
             Ok(json!({"requestId":id}))
         } else {
-            control.send_raw(raw.expect("raw selected")).await?;
+            control
+                .send_raw_with_origin(
+                    raw.expect("raw selected"),
+                    jt808_client::OperationOrigin::Manual,
+                )
+                .await?;
             Ok(json!({"requestId":format!("raw-{}",identity())}))
         }
     }
@@ -709,7 +716,9 @@ impl ProjectRunService {
             "phoneNumber":terminal.phone_number,"version":terminal.version});
         if let Some(body) = body {
             let message_id = body.message_id();
-            let request = control.send(body).await?;
+            let request = control
+                .send_with_origin(body, jt808_client::OperationOrigin::Manual)
+                .await?;
             result["sentAt"] = json!(timestamp());
             result["requestId"] = json!(request.id);
             result["messageId"] = json!(message_id);
@@ -749,7 +758,9 @@ impl ProjectRunService {
             let bytes = raw.expect("raw selected");
             result["raw"] = json!(true);
             result["wireBytes"] = json!(bytes.as_bytes().len());
-            let receipt = control.send_raw(bytes).await?;
+            let receipt = control
+                .send_raw_with_origin(bytes, jt808_client::OperationOrigin::Manual)
+                .await?;
             result["receipt"] = json!({"bytesWritten":receipt.bytes_written,"buffersWritten":receipt.buffers_written});
             result["sentAt"] = json!(timestamp());
             result["state"] = json!("sent");

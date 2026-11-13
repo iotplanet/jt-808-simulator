@@ -1,6 +1,10 @@
 # 当前浏览器验收入口
 
-账号和项目工作台的入口为 `tests/projects/workbench.spec.ts`。默认的 `playwright.config.ts`、真实交互的 `playwright.live.config.ts` 均执行该套用例；`playwright.performance.config.ts` 从中选择百终端响应、草稿隔离、延迟报文和万段历史分页用例。使用的是生产前端、本项目 TCP/UDP mock 和独立工作区。
+账号和项目工作台的主要验收入口为 `tests/projects/workbench.spec.ts`，终端监控工作区使用 `tests/projects/monitor-workspace.spec.ts`。
+
+监控用例覆盖分栏与底部工具窗、按需查询、首次切换的稳定布局、迟到响应隔离和终端草稿保留，以及长报文详情的单层滚动、模板与发送草稿分离、2011 模板限制、手动收发来源标记及历史保留。分页用例核对已知总页数的省略页码和首尾跳转；布局同时核对深浅主题和窄窗口。
+
+当前项目配置为 `playwright.projects.config.ts`；默认的 `playwright.config.ts`、真实交互的 `playwright.live.config.ts` 均执行同一套项目用例。`playwright.performance.config.ts` 从中选择百终端响应、草稿隔离、延迟报文和万段历史分页用例。测试使用生产前端、本项目 TCP/UDP mock 和独立工作区。
 
 ```sh
 cargo build -p jt808-web -p jt808-cli --locked

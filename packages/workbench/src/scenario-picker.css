@@ -17,10 +17,12 @@
 .project-scenario-picker>.scenario-field-with-heading { flex:1; }
 .project-group-connections .scenario-field>.wb-select { display:grid; grid-template-columns:var(--project-form-label-width) minmax(0,1fr); align-items:center; gap:8px 12px; }
 .project-group-connections .scenario-field>.wb-select>.label { text-align:end; }
+.project-group-connections .scenario-field>.wb-select>.field-help-label { justify-content:flex-end; }
 .project-group-connections .scenario-field>.wb-select>[data-slot="description"] { grid-column:1/-1; }
 @container (max-width:360px) {
  .project-group-connections .scenario-field>.wb-select { grid-template-columns:minmax(0,1fr); }
  .project-group-connections .scenario-field>.wb-select>.label { text-align:start; }
+ .project-group-connections .scenario-field>.wb-select>.field-help-label { justify-content:flex-start; }
 }
 .scenario-resource-link>.shared-resource-picker { margin:0; }
 .scenario-option-version { margin-inline-start:8px; font-size:12px; color:var(--accent); }

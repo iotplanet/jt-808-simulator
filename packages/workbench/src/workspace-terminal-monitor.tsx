@@ -4,11 +4,13 @@ import {formatDateTime} from './display-time';
 import {Table} from '@heroui/react/table';
 import {Chip} from '@heroui/react/chip';
 import {Card} from '@heroui/react/card';
-import {Button,Input,Link,Select,SelectOption} from './ui';
+import {SearchField} from '@heroui/react/search-field';
+import {Tabs} from '@heroui/react/tabs';
+import {Button,Link,Select,SelectOption} from './ui';
 import {memo,useCallback,useEffect,useMemo,useRef} from "react";
-import {ArrowDownLeft,ArrowUpRight,Pause,Play,Search} from "lucide-react";
+import {ArrowDownLeft,ArrowUpRight,Pause,Play} from "lucide-react";
 import type {Edition,HostAdapter,TaskSummary,TimelineEntry,WorkspaceSnapshot} from "./contracts";
-import {Empty,JsonView,LazyDetails} from "./components";
+import {Empty,JsonView} from "./components";
 import {CodeEditor} from "./code-editor";
 import {messageLabel,object,packetContent,terminalTraffic} from "./terminal-traffic";
 
@@ -53,19 +55,21 @@ function usePacket(adapter:HostAdapter,entry:TimelineEntry|undefined,version:Edi
   return result?.id===entry?.id?result:undefined;
 }
 
-function PacketDetails({adapter,entry,version}:{adapter:HostAdapter;entry?:TimelineEntry;version:Edition}) {
+export function PacketDetails({adapter,entry,version}:{adapter:HostAdapter;entry?:TimelineEntry;version:Edition}) {
   const result=usePacket(adapter,entry,version);
+  const [view,setView]=useViewState<'body'|'hex'|'header'>('packetDetailView','body');
   return <section className="terminal-packet-detail" aria-label="当前报文详情">
     <header className="monitor-section-heading"><h3>报文详情</h3>{entry&&<span className="mono">{messageLabel(entry.messageId)}</span>}</header>
     <div className="packet-detail-content">
-      {!entry?<Empty>等待该终端的收发报文。</Empty>:!result?<p className="hint" role="status">正在读取报文详情…</p>:result.error?<p className="warning" role="status">{result.error}</p>:result.packet&&<>
-        <div className="packet-context"><span className={entry.direction==="send"?"send":"receive"}>{entry.direction==="send"?"终端 → 平台":"平台 → 终端"}</span><time dateTime={entry.timestamp} title={formatDateTime(entry.timestamp)}>{formatDateTime(entry.timestamp)}</time>{result.packet.serial!==undefined&&<span>流水号 {result.packet.serial}</span>}{!result.packet.omitted&&<span>{result.packet.frames.length} 帧</span>}</div>
-        <h4>原始 Hex</h4>
-        {result.packet.omitted?<p className="warning">该报文超过详情保留上限，原文已省略。</p>:result.packet.frames.length?<CodeEditor label="报文原始 Hex" language="hex" value={result.packet.frames.join("\n")} readOnly rows={3}/>:<p className="hint">该事件未保留原始字节。</p>}
-        {result.packet.error&&<p className="warning">解析失败：{result.packet.error}</p>}
-        <h4>消息体</h4>{result.packet.body!==null?<div aria-label="报文解析内容"><JsonView value={result.packet.body}/></div>:<p className="hint">没有可用的结构化消息体。</p>}
-        {result.packet.header!==null&&<LazyDetails summary="查看消息头"><JsonView value={result.packet.header}/></LazyDetails>}
-      </>}
+      {!entry?<Empty>等待该终端的收发报文。</Empty>:!result?<p className="hint" role="status">正在读取报文详情…</p>:result.error?<p className="warning" role="status">{result.error}</p>:result.packet&&<Tabs className="packet-detail-tabs" selectedKey={view} onSelectionChange={key=>setView(key as typeof view)}>
+        <div className="packet-detail-toolbar"><Tabs.ListContainer><Tabs.List aria-label="报文详情内容"><Tabs.Tab id="body"><Tabs.Indicator/>消息体</Tabs.Tab><Tabs.Tab id="hex"><Tabs.Separator/><Tabs.Indicator/>原始 Hex</Tabs.Tab><Tabs.Tab id="header"><Tabs.Separator/><Tabs.Indicator/>消息头</Tabs.Tab></Tabs.List></Tabs.ListContainer>
+         <div className="packet-context"><span className={entry.direction==="send"?"send":"receive"}>{entry.direction==="send"?"终端 → 平台":"平台 → 终端"}</span><time dateTime={entry.timestamp} title={formatDateTime(entry.timestamp)}>{formatDateTime(entry.timestamp)}</time>{result.packet.serial!==undefined&&<span>流水号 {result.packet.serial}</span>}{!result.packet.omitted&&<span>{result.packet.frames.length} 帧</span>}</div>
+        </div>
+        {result.packet.error&&<p className="warning packet-detail-notice">解析失败：{result.packet.error}</p>}
+        <Tabs.Panel id="body" className="packet-detail-panel">{view==='body'&&(result.packet.body!==null?<JsonView label="报文消息体" value={result.packet.body} fill/>:<p className="hint">{result.packet.omitted?'该报文超过详情保留上限，原文已省略。':'没有可用的结构化消息体，可切换到原始 Hex 检查保留的字节。'}</p>)}</Tabs.Panel>
+        <Tabs.Panel id="hex" className="packet-detail-panel">{view==='hex'&&(result.packet.omitted?<p className="warning">该报文超过详情保留上限，原文已省略。</p>:result.packet.frames.length?<CodeEditor label="报文原始 Hex" language="hex" value={result.packet.frames.join("\n")} readOnly fill/>:<p className="hint">该事件未保留原始字节。</p>)}</Tabs.Panel>
+        <Tabs.Panel id="header" className="packet-detail-panel">{view==='header'&&(result.packet.header!==null?<JsonView label="报文消息头" value={result.packet.header} fill/>:<p className="hint">没有可用的结构化消息头。</p>)}</Tabs.Panel>
+      </Tabs>}
     </div>
   </section>;
 }
@@ -129,24 +133,23 @@ export function TerminalMonitor({adapter,task,snapshot,onTerminalSelect,focusTer
 
 // Packet polling and detail loading must not rebuild the terminal collection.
 // Only a terminal snapshot, selection, filter or terminal page affects this pane.
-const TerminalStatePane=memo(function TerminalStatePane({allCount,terminalCount,taskState,terminals,query,currentPage,selectedId,onQuery,onSelect,onPage}:{allCount:number;terminalCount:number;taskState:TaskSummary['state'];terminals:Record<string,any>[];query:string;currentPage:number;selectedId?:string;onQuery:(text:string)=>void;onSelect:(id:string)=>void;onPage:(page:number)=>void}) {
+export const TerminalStatePane=memo(function TerminalStatePane({allCount,terminalCount,taskState,terminals,query,currentPage,selectedId,onQuery,onSelect,onPage,compact=false}:{allCount:number;terminalCount:number;taskState:TaskSummary['state'];terminals:Record<string,any>[];query:string;currentPage:number;selectedId?:string;onQuery:(text:string)=>void;onSelect:(id:string)=>void;onPage:(page:number)=>void;compact?:boolean}) {
   const selection=useMemo(()=>new Set(selectedId?[selectedId]:[]),[selectedId]);
   return <section className="terminal-state-pane" aria-label="模拟终端状态">
       <header className="monitor-section-heading monitor-pane-heading"><div><h2>模拟终端</h2><p>{allCount} / {terminalCount} 个已创建 · 选择终端查看收发</p></div></header>
-      <div className="filters monitor-pane-toolbar"><Search size={14}/><Input aria-label="筛选实际终端" placeholder="号码、版本、状态" value={query} onChange={event=>onQuery(event.target.value)}/></div>
-      <Table variant="primary" className="wb-table monitor-table terminal-state-table">
+      <div className="filters monitor-pane-toolbar"><SearchField fullWidth aria-label="筛选实际终端" value={query} onChange={onQuery}><SearchField.Group><SearchField.SearchIcon aria-hidden="true"/><SearchField.Input placeholder="号码、版本、状态"/><SearchField.ClearButton aria-label="清空终端筛选"/></SearchField.Group></SearchField></div>
+      <Table variant="primary" className={`wb-table monitor-table terminal-state-table${compact?' is-compact':''}`}>
         <Table.ScrollContainer className="monitor-table-scroll"><Table.Content aria-label="模拟终端状态" selectionMode="single" selectionBehavior="replace" selectedKeys={selection} onSelectionChange={keys=>{if(keys!=="all"){const key=[...keys][0];if(key!==undefined)onSelect(String(key));}}}>
-          <Table.Header><Table.Column id="terminal" isRowHeader>终端号码 / 版本</Table.Column><Table.Column id="state">状态</Table.Column><Table.Column id="pending" className="monitor-count-cell">待应答</Table.Column><Table.Column id="reconnects" className="monitor-count-cell">重连</Table.Column><Table.Column id="error">错误</Table.Column></Table.Header>
+          <Table.Header><Table.Column id="terminal" isRowHeader>终端号码 / 版本</Table.Column><Table.Column id="state">状态</Table.Column>{!compact&&<><Table.Column id="pending" className="monitor-count-cell">待应答</Table.Column><Table.Column id="reconnects" className="monitor-count-cell">重连</Table.Column><Table.Column id="error">错误</Table.Column></>}</Table.Header>
           <Table.Body renderEmptyState={()=><Empty>{query?"当前筛选没有匹配的终端。":taskState==="running"?"终端正在准备，稍后会显示连接状态。":"此任务没有保留的终端状态。"}</Empty>}>
             {terminals.slice(currentPage*pageSize,currentPage*pageSize+pageSize).map(terminal=>{const error=object(terminal.error).message??(typeof terminal.error==="string"?terminal.error:"");return <Table.Row key={terminal.id} id={terminal.id}>
-              <Table.Cell><div className="terminal-identity" title={terminal.phoneNumber}><Link className="terminal-select mono" aria-label={`查看终端 ${terminal.phoneNumber}`} onPress={()=>onSelect(terminal.id)}>{terminal.phoneNumber}</Link><span className="terminal-edition">{terminal.version}</span></div></Table.Cell>
+              <Table.Cell><div className="terminal-identity" title={terminal.phoneNumber}><Link className="terminal-select mono" aria-label={`查看终端 ${terminal.phoneNumber}`} onPress={()=>onSelect(terminal.id)}>{terminal.phoneNumber}</Link><span className="terminal-edition"><Chip size="sm" variant="soft" color="accent" title={`协议版本：JT/T 808-${terminal.version}`}>{terminal.version}</Chip>{compact&&<>{terminal.pendingRequests>0&&<span>待应答 {terminal.pendingRequests}</span>}{terminal.reconnectAttempts>0&&<span>重连 {terminal.reconnectAttempts}</span>}{error&&<span className="monitor-error failure" title={error}>{error}</span>}</>}</span></div></Table.Cell>
               <Table.Cell><Chip size="sm" variant="soft" color={terminal.state==="online"?"success":terminal.state==="failed"?"danger":"default"}>{terminalStates[terminal.state]??terminal.state}</Chip></Table.Cell>
-              <Table.Cell className="monitor-count-cell">{terminal.pendingRequests??0}</Table.Cell><Table.Cell className="monitor-count-cell">{terminal.reconnectAttempts??0}</Table.Cell>
-              <Table.Cell><span className={`monitor-error ${error?"failure":"muted"}`} title={error||"无错误"}>{error||"—"}</span></Table.Cell>
+              {!compact&&<><Table.Cell className="monitor-count-cell">{terminal.pendingRequests??0}</Table.Cell><Table.Cell className="monitor-count-cell">{terminal.reconnectAttempts??0}</Table.Cell><Table.Cell><span className={`monitor-error ${error?"failure":"muted"}`} title={error||"无错误"}>{error||"—"}</span></Table.Cell></>}
             </Table.Row>;})}
           </Table.Body>
         </Table.Content></Table.ScrollContainer>
-        <Table.Footer className="monitor-table-footer"><span className="hint">{terminals.length} 个终端 · 第 {currentPage+1} 页</span><PageNavigation label="模拟终端分页" compact page={currentPage} pageCount={Math.ceil(terminals.length/pageSize)} onPageChange={onPage} previousLabel="上一页终端" nextLabel="下一页终端"/></Table.Footer>
+        <Table.Footer className="monitor-table-footer"><span className="hint">{terminals.length} 个终端{terminals.length>pageSize&&` · 第 ${currentPage+1} 页`}</span>{(!compact||terminals.length>pageSize)&&<PageNavigation label="模拟终端分页" compact page={currentPage} pageCount={Math.ceil(terminals.length/pageSize)} onPageChange={onPage} previousLabel="上一页终端" nextLabel="下一页终端"/>}</Table.Footer>
       </Table>
     </section>;
 });

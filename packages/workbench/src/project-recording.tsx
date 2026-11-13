@@ -1,8 +1,9 @@
 import {Chip} from '@heroui/react/chip';
+import {Popover} from '@heroui/react/popover';
 import {Database,HardDrive,ShieldCheck} from 'lucide-react';
 import {useState} from 'react';
 import type {PacketGap,ProjectRunMonitor} from './contracts';
-import {Details,Button} from './ui';
+import {Button} from './ui';
 import {Empty,JsonView} from './components';
 import {object} from './terminal-traffic';
 import {ProjectToolTabs} from './project-tool-tabs';
@@ -10,15 +11,17 @@ import {MonitorFact as Fact,type FactTone} from './project-data-view';
 import {packetPersistenceHealth,recordingBytes,recordingCount,recordingGapNotice,recordingRange,recordingTime} from './recording-status';
 
 export function RecordingGaps({gaps,persistence,onShowRecording}:{gaps:PacketGap[];persistence:unknown;onShowRecording:()=>void}){
+ const [open,setOpen]=useState(false);
  if(!gaps.length)return null;
  const health=packetPersistenceHealth(persistence);
  const notices=gaps.map(gap=>({gap,...recordingGapNotice(gap,health)}));
  const incomplete=notices.some(notice=>!notice.normal);
- return <div className="recording-gaps"><Details summary={<span className="recording-gap-heading"><Chip size="sm" variant="soft" color={incomplete?'warning':'default'}>{incomplete?'收发记录不完整':'早期记录已清理'}</Chip><span>{notices.length===1?notices[0].count:`${notices.length} 类记录状态`}</span><span className="hint">本次运行 · {incomplete?'记录保存状态不代表协议交互结果':'正常保留策略'}</span></span>}>
+ return <Popover isOpen={open} onOpenChange={setOpen}><Button variant="ghost" tone={incomplete?'warning':undefined} aria-label="记录保存说明" title="查看本次运行的收发记录保存说明"><Database size={14}/>{incomplete?'记录不完整':'旧记录已清理'}</Button><Popover.Content placement="bottom end" className="recording-gap-popover"><Popover.Dialog><Popover.Heading>收发记录保存说明</Popover.Heading>
+  <div className="recording-status-heading"><Chip size="sm" variant="soft" color={incomplete?'warning':'default'}>{incomplete?'收发记录不完整':'早期记录已清理'}</Chip><span className="hint">本次运行 · 所有终端</span></div>
   <p className="hint">以下为整次运行的记录汇总，未按当前终端或时间筛选。记录缺失数量不代表网络丢包，实际交互结果请看成功、失败和超时统计。</p>
   <dl className="recording-gap-list">{notices.map(({gap,title,description,count},index)=><div key={`${gap.reason}-${index}`}><dt>{title}<span>{count}</span></dt><dd>{description}</dd><dd>首末时间（本地） <time title={recordingRange(gap.firstAt,gap.lastAt)}>{recordingRange(gap.firstAt,gap.lastAt)}</time></dd></div>)}</dl>
-  <Button variant="ghost" onPress={onShowRecording}>查看记录状态</Button>
- </Details></div>;
+  <Button variant="ghost" onPress={()=>{setOpen(false);onShowRecording();}}>查看记录状态</Button>
+ </Popover.Dialog></Popover.Content></Popover>;
 }
 
 const lossTone=(count:number|undefined):FactTone=>count===undefined?'default':count>0?'warning':'success';
@@ -34,7 +37,7 @@ export function RecordingStatus({monitor}:{monitor:ProjectRunMonitor|undefined})
  return <section className="recording-status" aria-label="本次运行记录保存状态">
  <ProjectToolTabs label="记录保存显示方式" regionLabel="记录保存视图" tabs={recordingViews} active={view} onSelect={setView} className="recording-views">
  {view==='json'?<JsonView label="记录保存原始数据" value={{observation,packetPersistence:persistence,health:monitor.run.health}}/>:<>
-  <div className="recording-status-heading"><Chip size="sm" variant="soft" color={incomplete?'warning':'success'}>{incomplete?'收发记录不完整':'未报告记录丢弃'}</Chip><span className="hint">本次运行 · 所有终端 · 时间均为本地时间</span></div>
+  <div className="recording-status-heading"><Chip size="sm" variant="soft" color={incomplete?'warning':'success'}>{incomplete?'收发记录不完整':'未报告记录丢弃'}</Chip><span className="hint">时间均为本地时间</span></div>
   <p className="hint">这里说明监控记录能否完整回看。终端是否通信成功，请查看成功、失败和超时统计；正常清理旧记录不会减少累计指标。</p>
   <div className="recording-status-sections">
    <section><h3><Chip size="sm" variant="soft" color={incomplete?'warning':'success'}><ShieldCheck size={14} aria-hidden="true"/></Chip>记录完整性</h3><dl className="recording-facts">

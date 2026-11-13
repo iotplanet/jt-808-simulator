@@ -269,6 +269,48 @@ async fn deletion_marker_survives_restart_without_resurrecting_evicted_packets()
 }
 
 #[tokio::test]
+async fn packet_summaries_keep_manual_provenance_without_loading_bodies() {
+    let f = Fixture::new().await;
+    let mut segment = f.segment();
+    for id in 0..3 {
+        let mut entry = event(id);
+        if id > 0 {
+            entry.request_id = Some("manual-request".into());
+            entry.detail["origin"] = json!("manual");
+        }
+        if id == 2 {
+            entry.direction = "receive".into();
+            entry.status = "received".into();
+        }
+        segment
+            .append(entry.clone(), &serde_json::to_vec(&entry).unwrap())
+            .unwrap();
+    }
+    let published = segment.publish().unwrap();
+    index(&f.db, &published).await.unwrap();
+    let entries = page(&f.db, &f.alice, "run".into(), query())
+        .await
+        .unwrap()
+        .entries;
+    assert_eq!(entries.len(), 3);
+    for entry in &entries[..2] {
+        assert_eq!(entry.detail, json!({"origin":"manual"}));
+        assert_eq!(entry.request_id.as_deref(), Some("manual-request"));
+        let PacketBody::Available { entry: full } =
+            body(&f.db, &f.alice, "run".into(), entry.id.clone())
+                .await
+                .unwrap()
+        else {
+            panic!("missing packet")
+        };
+        assert_eq!(full.detail["origin"], "manual");
+        assert!(full.detail["frames"].is_array());
+    }
+    assert!(entries[2].detail.is_null());
+    f.close().await;
+}
+
+#[tokio::test]
 async fn sealed_packets_page_by_terminal_time_and_cursor_and_enforce_ownership() {
     let f = Fixture::new().await;
     let owner = f.alice.id().to_owned();
