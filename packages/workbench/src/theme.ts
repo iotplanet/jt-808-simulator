@@ -1,5 +1,6 @@
 import type { HostAdapter, ThemePreference } from "./contracts";
 import {useSyncExternalStore} from "react";
+import {ACCENT_KEY,accentPreference,applyDocumentAccent,type ThemeAccent} from './theme-palette.ts';
 export type ResolvedTheme = "dark" | "light";
 export const THEME_KEY = "theme";
 const themeListeners=new Set<()=>void>();
@@ -15,24 +16,35 @@ export function useResolvedTheme():ResolvedTheme {
 export function preference(value: string | null): ThemePreference { return value === "light" || value === "system" ? value : "dark"; }
 export function resolveTheme(value: ThemePreference, darkSystem: boolean): ResolvedTheme { return value === "system" ? darkSystem ? "dark" : "light" : value; }
 /** Select HeroUI's built-in theme and clear the former inline workbench palette. */
-export function applyDocumentTheme(theme:ResolvedTheme,preference:ThemePreference){
+export function applyDocumentTheme(theme:ResolvedTheme,preference:ThemePreference,accent:ThemeAccent='blue'){
  const root=document.documentElement;
  root.dataset.theme=theme;root.dataset.themePreference=preference;
  root.classList.toggle('dark',theme==='dark');root.classList.toggle('light',theme==='light');
  for(const key of ['background','panel','foreground','muted','send','receive','success','warning','failure'])root.style.removeProperty(`--wb-${key}`);
+ applyDocumentAccent(theme,accent);
 }
 export class ThemeController {
   private host:Pick<HostAdapter, "preference" | "setPreference">;
   private media:Pick<MediaQueryList, "matches" | "addEventListener" | "removeEventListener">;
-  private render:(theme: ResolvedTheme, preference: ThemePreference) => void;
+  private render:(theme: ResolvedTheme, preference: ThemePreference, accent:ThemeAccent) => void;
   private value: ThemePreference = "dark";
+  private accent:ThemeAccent='blue';
+  private selected=false;
+  private accentSelected=false;
   private destroyed = false;
   private changed = () => this.apply();
-  constructor(host: Pick<HostAdapter, "preference" | "setPreference">, media: Pick<MediaQueryList, "matches" | "addEventListener" | "removeEventListener">, render: (theme: ResolvedTheme, preference: ThemePreference) => void) {this.host=host;this.media=media;this.render=render;}
-  async start() { this.media.addEventListener("change", this.changed); this.value = preference(await this.host.preference(THEME_KEY)); if (!this.destroyed) this.apply(); }
-  async select(value: ThemePreference) { this.value = value; this.apply(); await this.host.setPreference(THEME_KEY, value); }
+  constructor(host: Pick<HostAdapter, "preference" | "setPreference">, media: Pick<MediaQueryList, "matches" | "addEventListener" | "removeEventListener">, render: (theme: ResolvedTheme, preference: ThemePreference, accent:ThemeAccent) => void) {this.host=host;this.media=media;this.render=render;}
+  async start() {
+    this.media.addEventListener("change", this.changed);
+    const [theme,accent]=await Promise.all([this.host.preference(THEME_KEY).catch(()=>null),this.host.preference(ACCENT_KEY).catch(()=>null)]);
+    if(!this.selected)this.value=preference(theme);
+    if(!this.accentSelected)this.accent=accentPreference(accent);
+    this.apply();
+  }
+  async select(value: ThemePreference) { this.selected=true;this.value = value; this.apply(); await this.host.setPreference(THEME_KEY, value); }
+  async selectAccent(value:ThemeAccent){this.accentSelected=true;this.accent=value;this.apply();await this.host.setPreference(ACCENT_KEY,value);}
   stop() { this.destroyed = true; this.media.removeEventListener("change", this.changed); }
-  private apply() { if (!this.destroyed) this.render(resolveTheme(this.value, this.media.matches), this.value); }
+  private apply() { if (!this.destroyed) this.render(resolveTheme(this.value, this.media.matches), this.value,this.accent); }
 }
 /** Historical palette for the legacy Workbench; ProjectApp uses HeroUI tokens. */
 export const semanticColors = {

@@ -1,0 +1,16 @@
+.theme-accent-icon { color:var(--accent); }
+.theme-accent-popover { width:282px; max-width:calc(100vw - 24px); }
+.theme-accent-dialog { padding:18px; }
+.theme-accent-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+.theme-accent-title { font-size:14px; font-weight:600; }
+.theme-accent-heading>span { color:var(--muted); font-size:12px; }
+.theme-accent-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px 12px; }
+.theme-accent-option { align-items:stretch; min-width:0; }
+.theme-accent-choice { display:flex; flex-direction:column; gap:9px; padding:4px; border-radius:var(--radius); }
+.theme-accent-choice>[data-slot="label"] { font-size:12px; font-weight:400; color:var(--muted); }
+.theme-accent-swatch { display:flex; align-items:center; justify-content:center; width:46px; height:46px; border-radius:50%; color:#fff; background:linear-gradient(145deg,color-mix(in oklab,var(--swatch) 60%,white),var(--swatch) 65%,color-mix(in oklab,var(--swatch) 72%,black)); }
+.theme-accent-option:has(input:checked) .theme-accent-swatch { outline:2px solid var(--accent); outline-offset:3px; }
+.theme-accent-option:has(input:checked) [data-slot="label"] { color:var(--foreground); }
+.theme-accent-choice:is(:focus-visible,[data-focus-visible="true"]) { outline:2px solid var(--focus); outline-offset:2px; }
+.theme-accent-choice:is(:hover,[data-hovered="true"]) { background:var(--default); }
+.theme-accent-note { margin:17px 0 0; padding-top:12px; border-top:1px solid var(--border); color:var(--muted); text-align:center; font-size:11px; }

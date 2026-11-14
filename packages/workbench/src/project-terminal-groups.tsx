@@ -1,4 +1,4 @@
-import {memo,useCallback,useId,useMemo,useRef} from 'react';
+import {createContext,memo,useCallback,useContext,useId,useMemo,useRef,type ReactNode} from 'react';
 import {ChevronUp,Pencil,Plus,Trash2} from 'lucide-react';
 import {Table} from '@heroui/react/table';
 import {groupServer,inheritGroupServer,inheritsServer} from './project-connections';
@@ -12,6 +12,14 @@ import {ProjectGroupBasics} from './project-group-basics';
 import {inspectGroupRange} from './project-terminal-range';
 import {ExpandableTableRow} from './expandable-table-row';
 import {scenarioChoices,scenarioTitle,resolveScenario,scenarioIssue} from './scenario-catalog';
+
+// Collection cells commit their own snapshot after the input event. Read the
+// current editor through context so controlled inputs never restore stale text.
+const GroupEditorContext=createContext<{index:number|null;content:ReactNode}|null>(null);
+function GroupEditorPanel({index}:{index:number}){
+ const editor=useContext(GroupEditorContext);
+ return editor?.index===index?editor.content:null;
+}
 
 /** Summaries stay readable; the selected group's form expands directly below its row. */
 export const ProjectTerminalGroups=memo(function ProjectTerminalGroups({profile,resources,selectedIndex,onSelect,onChange,onManageScenarios,adapter,config,onConfigChange,onLibrary,onError}:{adapter:ProjectAdapter;config:ProjectConfig;onConfigChange:(config:ProjectConfig)=>void;onLibrary:(resourceId?:string,kind?:SharedResourceKind)=>void;onError:(error:unknown)=>void;profile:Profile;resources:Record<string,string>;onManageScenarios:(reference?:string)=>void;selectedIndex:number|null;onSelect:(index:number|null)=>void;onChange:(groups:GroupConfig[])=>void}){
@@ -39,7 +47,7 @@ export const ProjectTerminalGroups=memo(function ProjectTerminalGroups({profile,
   </section>;
  return <section aria-label="终端分组管理">
   <div className="project-section-toolbar project-group-toolbar"><div className="project-group-heading"><h3>终端分组 · TCP / UDP 可混合</h3><span className="hint">{profile.groups.length} 组 · {profile.groups.reduce((sum,group)=>sum+group.count,0)} 个终端</span></div><Button tone="accent" onPress={()=>{const next={...config,profile:{...profile,groups:[...profile.groups,{name:'新分组',version:'2019' as const,range:{start:'00000000000000000001',end:'00000000000000000001'},count:1,server:{transport:profile.server.transport}}]}};onConfigChange(inheritGroupServer(next,profile.groups.length));showEditor(profile.groups.length);}}><Plus size={16}/>添加分组</Button></div>
-  <div ref={table} className="project-group-table"><Table variant="primary" className="wb-table"><Table.ScrollContainer><Table.Content aria-label="终端分组" selectionMode="none">
+  <GroupEditorContext.Provider value={{index:selectedIndex,content:groupEditor}}><div ref={table} className="project-group-table"><Table variant="primary" className="wb-table"><Table.ScrollContainer><Table.Content aria-label="终端分组" selectionMode="none">
    <Table.Header><Table.Column id="identity" isRowHeader>分组 / 协议</Table.Column><Table.Column id="range">终端号段</Table.Column><Table.Column id="count">数量</Table.Column><Table.Column id="server">连接目标</Table.Column><Table.Column id="scenario">场景</Table.Column><Table.Column id="actions" aria-label="分组操作"/></Table.Header>
    <Table.Body>{profile.groups.flatMap((group,index)=>{
     const server=groupServer(config,index);const binding=bindingFor(config,{type:'groupServer',index});const scenario=group.scenario??profile.scenario;const expanded=index===selectedIndex;const range=inspectGroupRange(group);
@@ -53,8 +61,8 @@ export const ProjectTerminalGroups=memo(function ProjectTerminalGroups({profile,
      <Table.Cell><div className="table-row-actions"><Button variant="ghost" tone={expanded?undefined:"accent"} isIconOnly data-group-editor={index} aria-label={`${expanded?'收起':'编辑'}分组 ${index+1}`} aria-expanded={expanded} aria-controls={expanded?editorId:undefined} title={`${expanded?'收起':'编辑'} ${group.name||`分组 ${index+1}`}`} onPress={toggle}>{expanded?<ChevronUp size={16}/>:<Pencil size={16}/>}</Button><Button variant="ghost" tone="danger" isIconOnly aria-label={`删除分组 ${index+1}`} title="从项目草稿移除此分组" onPress={()=>remove(index)}><Trash2 size={16}/></Button></div></Table.Cell>
     </ExpandableTableRow>;
     // Only disable selection on the detail row: all form controls remain interactive.
-    return expanded?[row,<Table.Row key={`editor-${index}`} id={`editor-${index}`} className="project-group-detail-row" textValue={`编辑分组 ${index+1}`} isDisabled disabledBehavior="selection"><Table.Cell colSpan={6}>{groupEditor}</Table.Cell></Table.Row>]:[row];
+    return expanded?[row,<Table.Row key={`editor-${index}`} id={`editor-${index}`} className="project-group-detail-row" textValue={`编辑分组 ${index+1}`} isDisabled disabledBehavior="selection"><Table.Cell colSpan={6}><GroupEditorPanel index={index}/></Table.Cell></Table.Row>]:[row];
    })}</Table.Body>
-  </Table.Content></Table.ScrollContainer></Table></div>
+  </Table.Content></Table.ScrollContainer></Table></div></GroupEditorContext.Provider>
  </section>;
 });

@@ -1,6 +1,7 @@
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {initialProject} from '../../packages/workbench/src/project-state';
+import {codecTemplates} from '../../packages/workbench/src/codec-templates';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createServer} from 'node:net';
@@ -119,7 +120,7 @@ test('closed registration uses the common login layout and a foreign tab cannot 
 
 test('project editors retain invalid inputs, codec drafts and frozen revisions; keyboard and narrow layout work',async({page})=>{
  await register(page,`editors-${Date.now()}`);
- const c=config();c.profile.groups=[{...c.profile.groups[2],count:1}];
+ const c=config();c.profile.groups=[{...c.profile.groups[2],count:1}];c.resources={'scenarios/main.json':await readFile('examples/scenarios/register-location.json','utf8')};c.profile.scenario='scenarios/main.json';
  const a=await rpc(page,'projectCreate',{name:'编辑器 A',description:'',config:c});
  const b=await rpc(page,'projectCreate',{name:'编辑器 B',description:'',config:c});
  await page.getByRole('treeitem',{name:'编辑器 A'}).click();
@@ -213,10 +214,14 @@ test('file picker imports a second self-contained project while another project 
 
 test('ten thousand historical segments load only one page and recovery links remain visible',async({page})=>{
  await register(page,`history-${Date.now()}`);const p=await rpc(page,'projectCreate',{name:'长期项目历史',description:'',config:config()});
- const at=new Date().toISOString();const history=Array.from({length:10000},(_,i)=>({id:`history-${i}`,projectId:p.summary.id,revision:1,requestId:`request-${i}`,lifecycle:'finished',outcome:'interrupted',health:{state:'degraded',reasons:['host interrupted'],lastSentAt:null,lastReceivedAt:null,lastPersistedAt:at,droppedObservations:0},createdAt:at,updatedAt:at,deadlineAt:null,resumedFromRunId:i<9999?`history-${i+1}`:null}));
- const requests:{offset:number;limit:number;bytes:number}[]=[];
- await page.route('**/api/v1/rpc',async route=>{const {operation,input}=route.request().postDataJSON();if(operation!=='runHistory'){await route.fallback();return;}expect(input.limit).toBe(20);const rows=history.slice(input.offset,input.offset+input.limit);requests.push({...input,bytes:Buffer.byteLength(JSON.stringify(rows))});await route.fulfill({json:{entries:rows,total:history.length,offset:input.offset,limit:input.limit}});});
- await page.getByRole('treeitem',{name:'长期项目历史'}).click();await page.locator('.current-project').getByRole('button',{name:'运行历史',exact:true}).click();await expect(page.locator('.project-history tbody tr')).toHaveCount(20);await expect(page.locator('.project-history tbody tr').first()).toContainText('history-1');await expect(page.getByRole('navigation',{name:'运行历史分页'})).toContainText('共 10,000 条 · 第 1 / 500 页 · 每页 20 条');
+ const at=new Date().toISOString();const history=Array.from({length:10000},(_,i)=>({id:`history-${i}`,projectId:p.summary.id,revision:1,requestId:`request-${i}`,lifecycle:'finished',outcome:i===0?'passed':'interrupted',health:{state:'degraded',reasons:i===0?['observation queue overflow']:['host interrupted'],lastSentAt:null,lastReceivedAt:null,lastPersistedAt:at,droppedObservations:i===0?36:0},createdAt:at,updatedAt:at,deadlineAt:null,resumedFromRunId:i<9999?`history-${i+1}`:null}));
+ const requests:{offset:number;limit:number;bytes:number}[]=[],detailReads:string[]=[];
+ await page.route('**/api/v1/rpc',async route=>{const {operation,input}=route.request().postDataJSON();if(['runGet','runFrozen','runReport'].includes(operation))detailReads.push(operation);if(operation==='runGet'&&history.some(run=>run.id===input.runId)){await route.fulfill({json:history.find(run=>run.id===input.runId)});return;}if(operation!=='runHistory'){await route.fallback();return;}expect(input.limit).toBe(20);const rows=history.slice(input.offset,input.offset+input.limit);requests.push({...input,bytes:Buffer.byteLength(JSON.stringify(rows))});await route.fulfill({json:{entries:rows,total:history.length,offset:input.offset,limit:input.limit}});});
+ await page.getByRole('treeitem',{name:'长期项目历史'}).click();await page.locator('.current-project').getByRole('button',{name:'运行历史',exact:true}).click();await expect(page.locator('.project-history tbody tr')).toHaveCount(20);await expect(page.locator('.project-history tbody tr').first()).toContainText('history-0');await expect(page.locator('.project-history tbody tr').first().getByRole('link',{name:'查看恢复来源 history-1',exact:true})).toBeVisible();await expect(page.getByRole('navigation',{name:'运行历史分页'})).toContainText('共 10,000 条 · 第 1 / 500 页 · 每页 20 条');
+ const firstRow=page.locator('.project-history tbody tr').first();await expect(firstRow.getByText('通过',{exact:true})).toBeVisible();await expect(firstRow.getByText('记录不完整',{exact:true})).toBeVisible();
+ await firstRow.click({position:{x:12,y:20}});const details=page.getByRole('dialog',{name:'历史运行详情',exact:true});await expect(details).toBeVisible();await expect(details.getByRole('tabpanel')).toContainText('request-0');expect(detailReads).toEqual([]);await details.getByRole('button',{name:'关闭历史运行详情',exact:true}).click();await expect(details).toHaveCount(0);
+ await firstRow.getByRole('link',{name:'查看恢复来源 history-1',exact:true}).click();await expect(details.getByRole('tabpanel')).toContainText('request-1');await details.getByRole('button',{name:'关闭历史运行详情',exact:true}).click();await expect(details).toHaveCount(0);
+ const scroll=page.locator('.project-history-table>.table__scroll-container');await scroll.evaluate(element=>{element.scrollTop=240;});await expect.poll(()=>page.locator('.project-history-table .table__header').evaluate(element=>Math.abs(element.getBoundingClientRect().top-element.closest('.table__scroll-container')!.getBoundingClientRect().top))).toBeLessThanOrEqual(1);await scroll.evaluate(element=>{element.scrollTop=0;});
  await page.locator('.project-history').getByRole('button',{name:'下一页',exact:true}).click();await expect(page.locator('.project-history tbody tr').first()).toContainText('history-20');expect(requests.some(r=>r.offset===20)).toBe(true);expect(requests.every(r=>r.limit===20)).toBe(true);await expect(page.getByRole('navigation',{name:'运行历史分页'})).toContainText('第 2 / 500 页');await page.getByRole('navigation',{name:'运行历史分页'}).getByRole('button',{name:'第 500 页',exact:true}).click();await expect(page.locator('.project-history tbody tr').first()).toContainText('history-9980');await expect(page.getByRole('navigation',{name:'运行历史分页'}).getByRole('button',{name:'下一页',exact:true})).toBeDisabled();
  const dom=await page.locator('*').count();expect(dom).toBeLessThan(1500);await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.getByLabel('公共主机')).toHaveValue('127.0.0.1');
  await mkdir('artifacts/validation',{recursive:true});await writeFile('artifacts/validation/project-history-scale.json',JSON.stringify({historicalSegments:10000,renderedRows:20,dom,requests,source:'UI contract fixture; no claim of 10000 actual executions'},null,2));
@@ -654,16 +659,31 @@ test('history tool tabs load only the selected run, preserve selection and expor
  await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'history-tools-stop-first',projectIds:[project.summary.id]});await expect.poll(async()=>(await rpc(page,'runGet',{runId:firstId})).lifecycle).toBe('finished');
  const second=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'history-tools-second',projects:[{projectId:project.summary.id,revision:1}]});const secondId=second.members[0].runId;
  const reads:{operation:string;input:any}[]=[];await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();if(['runHistory','runFrozen','runReport','runGet'].includes(call.operation))reads.push(call);await route.continue();});
- await page.getByRole('treeitem',{name:'历史详情页签',exact:true}).click();await page.keyboard.press('Alt+5');const tabs=page.getByRole('tablist',{name:'运行历史工具',exact:true});const history=page.locator('.project-history');const panel=history.getByRole('tabpanel');
- await expect(history.locator('tbody tr')).toHaveCount(2);await expect(tabs.getByRole('tab')).toHaveCount(3);await expect(panel).toContainText(secondId);expect(reads.filter(r=>['runFrozen','runReport'].includes(r.operation))).toEqual([]);await tabs.getByRole('tab',{name:'运行报告',exact:true}).click();await expect(panel).toContainText('最终报告待生成');expect(reads.filter(r=>r.operation==='runReport')).toEqual([]);await tabs.getByRole('tab',{name:'运行摘要',exact:true}).click();
- await page.getByRole('link',{name:`查看运行 ${firstId}`,exact:true}).click();await expect(panel).toContainText(firstId);await tabs.getByRole('tab',{name:'运行报告',exact:true}).click();await expect(panel.locator('.json-view')).toContainText(firstId);expect(reads.filter(r=>r.operation==='runReport').map(r=>r.input.runId)).toEqual([firstId]);
+ await page.getByRole('treeitem',{name:'历史详情页签',exact:true}).click();await page.keyboard.press('Alt+5');
+ const history=page.locator('.project-history'),details=page.getByRole('dialog',{name:'历史运行详情',exact:true}),tabs=details.getByRole('tablist',{name:'运行历史工具',exact:true}),panel=details.getByRole('tabpanel');
+ const close=async()=>{await details.getByRole('button',{name:'关闭历史运行详情',exact:true}).click();await expect(details).toHaveCount(0);};
+ const open=async(id:string)=>{await history.getByRole('link',{name:`查看运行 ${id}`,exact:true}).click();await expect(details).toBeVisible();};
+ await expect(history.locator('tbody tr')).toHaveCount(2);await expect(details).toHaveCount(0);expect(reads.filter(r=>['runFrozen','runReport'].includes(r.operation))).toEqual([]);
+ // A row is also a keyboard action; the list stays in place behind its detail drawer.
+ const newest=history.locator('tbody tr').first();await newest.focus();await page.keyboard.press('Enter');await expect(details).toBeVisible();
+ await expect(tabs.getByRole('tab')).toHaveCount(3);await expect(panel).toContainText(secondId);await expect(panel.getByText('history-tools-second',{exact:true})).toBeVisible();await tabs.getByRole('tab',{name:'运行报告',exact:true}).click();await expect(panel).toContainText('最终报告待生成');expect(reads.filter(r=>r.operation==='runReport')).toEqual([]);await tabs.getByRole('tab',{name:'运行摘要',exact:true}).click();
+ await close();await open(firstId);await expect(panel).toContainText(firstId);await tabs.getByRole('tab',{name:'运行报告',exact:true}).click();await expect(panel.locator('.json-view')).toContainText(firstId);expect(reads.filter(r=>r.operation==='runReport').map(r=>r.input.runId)).toEqual([firstId]);
  const download=page.waitForEvent('download');await panel.getByRole('button',{name:'下载报告',exact:true}).click();const report=JSON.parse(await readFile((await (await download).path())!,'utf8'));expect(report.runId).toBe(firstId);
  await tabs.getByRole('tab',{name:'冻结配置',exact:true}).click();await panel.getByRole('textbox',{name:'JSON 详情',exact:true}).press('ControlOrMeta+End');await expect(panel.locator('.json-view')).toContainText('7626');expect(reads.filter(r=>r.operation==='runFrozen').map(r=>r.input.runId)).toEqual([firstId]);
- await page.getByRole('link',{name:`查看运行 ${secondId}`,exact:true}).click();await expect.poll(()=>reads.filter(r=>r.operation==='runFrozen').map(r=>r.input.runId)).toEqual([firstId,secondId]);await expect(history.locator('.history-run-context')).toContainText(secondId);
- await tabs.getByRole('tab',{name:'运行摘要',exact:true}).click();await expect(panel).toContainText(secondId);
- for(const theme of ['dark','light']){await choose(page,'主题',theme);for(const width of [1440,800]){await page.setViewportSize({width,height:1000});await tabs.getByRole('tab',{name:'运行摘要',exact:true}).focus();await page.keyboard.press('End');await expect(tabs.getByRole('tab',{name:'冻结配置',exact:true})).toHaveAttribute('aria-selected','true');await page.keyboard.press('Home');await expect(panel).toContainText(secondId);await expectFit(page);}await page.setViewportSize({width:1440,height:1000});await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-history-tools.png`});}
- await page.keyboard.press('Alt+2');await page.waitForTimeout(100);const hiddenCounts=reads.length;await page.waitForTimeout(3300);expect(reads).toHaveLength(hiddenCounts);await page.getByRole('tab',{name:'历史详情页签 / 运行历史',exact:true}).click();await expect(panel).toContainText(secondId);await expect(tabs.getByRole('tab',{name:'运行摘要',exact:true})).toHaveAttribute('aria-selected','true');
- await history.getByRole('button',{name:'打开终端监控',exact:true}).click();await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(1);const drawer=await runDetails(page);await expect(drawer).toContainText(secondId);await closeRunDetails(page);
+ await close();await open(secondId);await expect.poll(()=>reads.filter(r=>r.operation==='runFrozen').map(r=>r.input.runId)).toEqual([firstId,secondId]);await expect(details.locator('.history-run-context')).toContainText(secondId);
+ await tabs.getByRole('tab',{name:'运行摘要',exact:true}).click();await expect(panel).toContainText(secondId);await close();
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);
+  for(const width of [1440,800,640]){
+   await page.setViewportSize({width,height:1000});const projects=page.getByRole('button',{name:'项目窗口',exact:true});if(width<1000&&await projects.getAttribute('aria-pressed')==='true')await projects.click();
+   const layout=await history.evaluate(element=>{const scroll=element.querySelector('.table__scroll-container')!;return {outerOverflow:element.scrollHeight-element.clientHeight,tableScrollable:scroll.scrollWidth>scroll.clientWidth,footerBottom:element.querySelector('.history-pagination')!.getBoundingClientRect().bottom,bottom:element.getBoundingClientRect().bottom};});
+   expect(layout.outerOverflow).toBeLessThanOrEqual(1);expect(layout.footerBottom).toBeLessThanOrEqual(layout.bottom+1);
+   await open(secondId);await tabs.getByRole('tab',{name:'运行摘要',exact:true}).focus();await page.keyboard.press('End');await expect(tabs.getByRole('tab',{name:'冻结配置',exact:true})).toHaveAttribute('aria-selected','true');await page.keyboard.press('Home');await expect(panel).toContainText(secondId);await expectFit(page);await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-history-details-${width}.png`});await close();
+  }
+  await page.setViewportSize({width:1440,height:1000});if(await page.getByRole('button',{name:'项目窗口',exact:true}).getAttribute('aria-pressed')==='false')await page.getByRole('button',{name:'项目窗口',exact:true}).click();await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-history-list.png`});
+ }
+ await page.keyboard.press('Alt+2');await page.waitForTimeout(100);const hiddenCounts=reads.length;await page.waitForTimeout(3300);expect(reads).toHaveLength(hiddenCounts);await page.getByRole('tab',{name:'历史详情页签 / 运行历史',exact:true}).click();await expect(details).toHaveCount(0);await expect(history.locator('tr.history-row-current')).toContainText(secondId);await open(secondId);await expect(panel).toContainText(secondId);await expect(tabs.getByRole('tab',{name:'运行摘要',exact:true})).toHaveAttribute('aria-selected','true');
+ await details.getByRole('button',{name:'打开终端监控',exact:true}).click();await expect(details).toHaveCount(0);await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(1);const drawer=await runDetails(page);await expect(drawer).toContainText(secondId);await closeRunDetails(page);
  await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'history-tools-final-stop',projectIds:[project.summary.id]});
 });
 
@@ -824,6 +844,32 @@ test('group range capacity is explained beside the count and explicit repair pre
  expect(saved.revision.config.profile.groups[0]).toEqual({...c.profile.groups[0],count:100,range:{start:'00000000015800000001',end:'00000000015800000100'}});
  expect(saved.revision.config.serverDefaults).toEqual(c.serverDefaults);expect(saved.summary.revision).toBe(2);expect(saves).toBe(1);expect(errors).toEqual([]);
  for(const theme of ['dark','light']){await choose(page,'主题',theme);await basics.scrollIntoViewIfNeeded();await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-group-range-valid.png`});}
+});
+
+test('inline terminal group fields retain the caret during middle edits across all editions',async({page})=>{
+ await register(page,`group-caret-${Date.now()}`);const c=config();
+ c.profile.groups=(['2011','2013','2019'] as const).map(version=>({name:`分组-${version}`,version,range:{start:version==='2019'?'00000000015800000001':version==='2013'?'013900000001':'013800000001',end:version==='2019'?'00000000015800000100':version==='2013'?'013900000100':'013800000100'},count:1}));
+ const project=await rpc(page,'projectCreate',{name:'分组输入光标',description:'',config:c});await page.getByRole('treeitem',{name:'分组输入光标',exact:true}).click();await page.keyboard.press('Alt+2');
+ async function editMiddle(input:Locator,original:string){
+  const node=await input.elementHandle();await input.focus();await input.evaluate((element:HTMLInputElement)=>element.setSelectionRange(4,6));
+  await page.keyboard.type('98');let value=original.slice(0,4)+'98'+original.slice(6);await expect(input).toHaveValue(value);
+  expect(await input.evaluate((element:HTMLInputElement)=>[element.selectionStart,element.selectionEnd])).toEqual([6,6]);
+  await page.keyboard.press('Backspace');value=value.slice(0,5)+value.slice(6);await expect(input).toHaveValue(value);expect(await input.evaluate((element:HTMLInputElement)=>element.selectionStart)).toBe(5);
+  await page.keyboard.press('Delete');value=value.slice(0,5)+value.slice(6);await expect(input).toHaveValue(value);expect(await input.evaluate((element:HTMLInputElement)=>element.selectionStart)).toBe(5);
+  await input.evaluate((element:HTMLInputElement)=>element.setSelectionRange(2,4));await page.keyboard.type('67');value=value.slice(0,2)+'67'+value.slice(4);await expect(input).toHaveValue(value);
+  expect(await input.evaluate((element:HTMLInputElement)=>[element.selectionStart,element.selectionEnd])).toEqual([4,4]);await expect(input).toBeFocused();expect(await input.evaluate((element,original)=>element===original,node)).toBe(true);
+  await input.fill(original);
+ }
+ for(const [index,group] of c.profile.groups.entries()){
+  await page.getByRole('button',{name:`编辑分组 ${index+1}`,exact:true}).click();
+  await editMiddle(page.getByLabel(`分组 ${index+1} 起始号码`,{exact:true}),group.range.start);
+  await editMiddle(page.getByLabel(`分组 ${index+1} 结束号码`,{exact:true}),group.range.end);
+  await editMiddle(page.getByLabel(`分组 ${index+1} 名称`,{exact:true}),group.name!);
+ }
+ await choose(page,'分组 3 服务器来源','custom');const host=page.getByLabel('分组 3 主机',{exact:true});await host.fill('example.test');await editMiddle(host,'example.test');
+ await page.getByRole('button',{name:'收起编辑',exact:true}).click();await page.getByRole('button',{name:'编辑分组 3',exact:true}).click();await expect(page.getByLabel('分组 3 结束号码',{exact:true})).toHaveValue(c.profile.groups[2].range.end);
+ await page.getByRole('button',{name:/^保存/}).click();await expect(page.getByRole('status').filter({hasText:'已保存新修订'})).toBeVisible();
+ const saved=await rpc(page,'projectGet',{projectId:project.summary.id});expect(saved.revision.config.profile.groups.map((group:any)=>group.range)).toEqual(c.profile.groups.map(group=>group.range));
 });
 
 test('a long group table opens the editor beside the clicked row and switches without losing draft edits',async({page})=>{
@@ -1275,6 +1321,48 @@ test('shared toolbar remains usable across login, project context and simulated 
  await page.evaluate(()=>{document.documentElement.dataset.windowFullscreen='true';});expect(await geometry()).toEqual({height:40,start:12});expect(await topGap()).toBe(2);
  await accountAction(page,'退出登录');
  await expect(page.getByRole('button',{name:'登录工作台',exact:true})).toBeVisible();await expect(toolbar).toHaveCount(1);
+});
+
+test('nine accent colors preview immediately, preserve semantic colors and persist across appearance and login',async({page})=>{
+ const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+ await page.goto('/');
+ const root=page.locator('html'),trigger=page.getByRole('button',{name:'主题色',exact:true}),picker=page.getByRole('dialog',{name:'主题色配置',exact:true}),group=picker.getByRole('radiogroup',{name:'主题色',exact:true});
+ const open=async()=>{await trigger.click();await expect(picker).toBeVisible();await expect(group.getByRole('radio')).toHaveCount(9);};
+ const close=async()=>{await page.keyboard.press('Escape');await expect(picker).toHaveCount(0);await expect(trigger).toBeFocused();};
+ const select=async(id:string)=>{const input=group.getByRole('radio').and(group.locator(`input[value="${id}"]`));await input.locator('xpath=ancestor::*[@data-slot="radio"]').locator('[data-slot="radio-content"]').click();await expect(input).toBeChecked();await expect(root).toHaveAttribute('data-accent',id);};
+ const colors=()=>page.evaluate(()=>{
+  const style=getComputedStyle(document.documentElement),probe=document.createElement('span');document.body.append(probe);
+  const color=(token:string)=>{probe.style.color=`var(--${token})`;return getComputedStyle(probe).color;};
+  const result={accent:color('accent'),focus:color('focus'),success:color('success'),warning:color('warning'),danger:color('danger'),background:color('background'),surface:color('surface'),foreground:color('accent-foreground'),soft:color('accent-soft'),hover:color('accent-hover'),inline:document.documentElement.style.getPropertyValue('--accent')};probe.remove();return result;
+ });
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);const baseline=await colors();await open();
+  const geometry=await group.locator('.theme-accent-option').evaluateAll(nodes=>nodes.map(node=>{const box=node.getBoundingClientRect();return {x:box.x,y:box.y};}));
+  expect(new Set(geometry.map(box=>Math.round(box.x))).size).toBe(3);expect(new Set(geometry.map(box=>Math.round(box.y))).size).toBe(3);
+  const seen=new Set();
+  for(const id of ['blue','sky','mint','lime','violet','lavender','rose','coral','amber']){
+   await select(id);const current=await colors();seen.add(current.accent);
+   for(const key of ['success','warning','danger','background','surface'] as const)expect(current[key]).toBe(baseline[key]);
+   expect(current.focus).toBe(current.accent);expect(current.soft).not.toBe(current.accent);expect(current.hover).not.toBe(current.accent);
+  }
+  expect(seen.size).toBe(9);
+  await select('violet');await page.screenshot({path:test.info().outputPath(`accent-picker-${theme}.png`),animations:'disabled'});await close();
+ }
+ // Native radio keyboard behavior remains available inside the color grid.
+ await open();const violet=group.getByRole('radio',{name:'鸢尾',exact:true});await violet.focus();await page.keyboard.press('ArrowRight');await expect(group.getByRole('radio',{name:'兰紫',exact:true})).toBeChecked();await expect(root).toHaveAttribute('data-accent','lavender');await close();
+ await choose(page,'主题','system');await page.emulateMedia({colorScheme:'dark'});await expect(root).toHaveAttribute('data-theme','dark');await expect(root).toHaveAttribute('data-accent','lavender');
+ await page.emulateMedia({colorScheme:'light'});await expect(root).toHaveAttribute('data-theme','light');await expect(root).toHaveAttribute('data-accent','lavender');
+ await page.reload();await expect(root).toHaveAttribute('data-accent','lavender');await expect(root).toHaveAttribute('data-theme-preference','system');
+ await register(page,`accent-${Date.now()}`);await expect(root).toHaveAttribute('data-accent','lavender');
+ await rpc(page,'projectCreate',{name:'主题色预览',description:'',config:config()});await page.getByRole('treeitem',{name:'主题色预览',exact:true}).click();
+ for(const width of [1440,640]){
+  await page.setViewportSize({width,height:900});await open();await select('mint');await expectFit(page);await expect(picker).toBeInViewport();await page.screenshot({path:test.info().outputPath(`accent-workbench-${width}.png`),animations:'disabled'});await close();
+ }
+ const save=page.getByRole('toolbar',{name:'项目操作',exact:true}).getByRole('button',{name:'保存',exact:true});await expect(save).toBeDisabled();
+ await accountAction(page,'退出登录');await expect(page.getByRole('button',{name:'登录工作台',exact:true})).toBeVisible();await expect(root).toHaveAttribute('data-accent','mint');
+ await open();await select('blue');expect((await colors()).inline).toBe('');await close();
+ // Preferences from an obsolete build are safe to open and fall back to blue.
+ await page.evaluate(()=>localStorage.setItem('jt808.themeAccent','removed-palette'));await page.reload();await expect(root).toHaveAttribute('data-accent','blue');expect(errors).toEqual([]);
 });
 
 test('dock tools toggle independently, resize and preserve the active editor and local layout',async({page})=>{
@@ -1975,6 +2063,123 @@ test('codec tabs retain inspection, selected field and byte view independently p
  await page.getByRole('tab',{name:'结果 A / 报文工作台',exact:true}).click();await expect(page.locator('.field-row.active .field-path')).toHaveText(path);
  await expect(page.getByRole('button',{name:/重组消息体 · Reassembled\s*字节视图$/})).toBeVisible();
  await page.getByRole('button',{name:'关闭标签：结果 A / 报文工作台',exact:true}).click();await page.getByRole('treeitem',{name:'结果 A',exact:true}).click();await page.keyboard.press('Alt+6');await expect(page.locator('.field-row')).toHaveCount(0);
+ for(const version of ['2011','2013','2019']){await choose(page,'编辑器协议版本',version);await page.getByRole('button',{name:'编码',exact:true}).click();await expect(page.locator('.codec-result-context .chip').nth(1)).toHaveText(version);}
+});
+
+test('codec workspace maps escaped bytes, keeps editors bounded and adapts its result tools',async({page})=>{
+ await register(page,`codec-layout-${Date.now()}`);await rpc(page,'projectCreate',{name:'编解码工作区',description:'',config:config()});await page.getByRole('treeitem',{name:'编解码工作区',exact:true}).click();await page.keyboard.press('Alt+6');
+ const workspace=page.getByRole('region',{name:'离线编解码工作区',exact:true}),input=workspace.getByRole('region',{name:'报文输入',exact:true}),result=workspace.getByRole('region',{name:'编解码结果',exact:true}),resultTabs=workspace.getByRole('tablist',{name:'编解码结果视图',exact:true});
+ await expect(result.getByRole('status')).toContainText('等待编解码');await expect(page.getByRole('button',{name:'解码 Hex',exact:true})).toBeDisabled();
+ const message={header:{version:'2019',messageId:2,phoneNumber:'00000000013800000001',serialNumber:32126,encryption:0,reserved:false},body:{type:'heartbeat'},maxBodyBytesPerFrame:1023};
+ await input.getByRole('textbox',{name:'结构化消息',exact:true}).fill(JSON.stringify(message,null,2));await page.getByRole('button',{name:'编码',exact:true}).click();
+ const serial=result.locator('.field-row').filter({hasText:'serialNumber'}).first();await serial.click();await expect.poll(()=>result.locator('.hex-byte.highlight').allTextContents()).toEqual(['7D','01','7D','02']);
+ await choose(page,'字节视图','unescaped');await expect.poll(()=>result.locator('.hex-byte.highlight').allTextContents()).toEqual(['7D','7E']);await result.locator('.hex-byte.highlight').first().click();await expect(result.locator('.field-row.active .field-path')).toHaveText(/serialNumber$/);
+ await resultTabs.getByRole('tab',{name:'原始帧',exact:true}).click();const raw=await result.getByRole('textbox',{name:'编解码原始帧',exact:true}).innerText();expect(raw).toMatch(/^7E.*7E$/);await page.getByRole('button',{name:'解码 Hex',exact:true}).click();await resultTabs.getByRole('tab',{name:'消息 JSON',exact:true}).click();await expect(result.getByRole('textbox',{name:'编解码消息',exact:true})).toContainText('00000000013800000001');
+ await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();await expect(input.getByRole('textbox',{name:'原始 Hex',exact:true})).toHaveText(raw);await page.getByRole('tab',{name:'结构化 JSON',exact:true}).click();
+ const separator=workspace.getByRole('separator',{name:'报文输入区宽度',exact:true}),before=await input.boundingBox();await separator.focus();await separator.press('ArrowRight');await expect.poll(async()=>(await input.boundingBox())!.width).toBe(before!.width+10);await separator.dblclick();
+ // A small frame body exercises real multipart controls and reassembled offsets.
+ await input.getByRole('textbox',{name:'结构化消息',exact:true}).fill(JSON.stringify({...message,body:{type:'position',data:{alarm:0,status:3,latitude:31230400,longitude:121473700,altitude:10,speed:123,direction:90,time:{year:2026,month:11,day:1,hour:12,minute:0,second:0},extras:[]}},header:{...message.header,messageId:512},maxBodyBytesPerFrame:5},null,2));await page.getByRole('button',{name:'编码',exact:true}).click();await resultTabs.getByRole('tab',{name:'字段与字节',exact:true}).click();await choose(page,'子包','1');await choose(page,'字节视图','reassembled');await expect(page.getByRole('button',{name:/帧 \/ 子包 2.*子包$/})).toBeDisabled();
+ const latitude=result.locator('.field-row').filter({hasText:'latitude'}).first();await latitude.click();await expect(result.locator('.hex-byte.highlight')).toHaveCount(4);await expect(page.getByRole('button',{name:/帧 \/ 子包/})).toBeDisabled();
+ await page.getByRole('button',{name:'消息支持',exact:true}).click();const support=page.getByRole('dialog',{name:'消息支持矩阵',exact:true});await expect(support.getByRole('grid',{name:'消息支持矩阵',exact:true})).toBeVisible();await expect(support.locator('tbody tr')).not.toHaveCount(0);await support.getByRole('button',{name:'关闭消息支持矩阵',exact:true}).click();await expect(support).toHaveCount(0);
+ const layouts=[];
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);
+  for(const width of [1440,800,640]){
+   await page.setViewportSize({width,height:1000});const projects=page.getByRole('button',{name:'项目窗口',exact:true});if(width<1000&&await projects.getAttribute('aria-pressed')==='true')await projects.click();
+   if(width<1000){const areas=workspace.getByRole('radiogroup',{name:'报文工作区',exact:true});await areas.getByRole('radio',{name:'输入',exact:true}).click();await expect(input).toBeVisible();await expect(result).toBeHidden();await page.screenshot({animations:'disabled',path:`artifacts/ui/codec-${theme}-${width}-input.png`});await areas.getByRole('radio',{name:'结果',exact:true}).click();await expect(result).toBeVisible();await expect(input).toBeHidden();}
+   const geometry=await workspace.evaluate(element=>{const main=element.closest('main')!,editor=element.querySelector('.codec-input-pane .code-editor')!;return {outer:main.scrollHeight-main.clientHeight,workspace:element.scrollHeight-element.clientHeight,editorHeight:editor.getBoundingClientRect().height};});expect(geometry.outer).toBeLessThanOrEqual(1);expect(geometry.workspace).toBeLessThanOrEqual(1);if(width===1440)expect(geometry.editorHeight).toBeGreaterThan(300);layouts.push({theme,width,...geometry});await expectFit(page);await page.screenshot({animations:'disabled',path:`artifacts/ui/codec-${theme}-${width}-result.png`});
+  }
+  await page.setViewportSize({width:1440,height:1000});if(await page.getByRole('button',{name:'项目窗口',exact:true}).getAttribute('aria-pressed')==='false')await page.getByRole('button',{name:'项目窗口',exact:true}).click();
+ }
+ await mkdir('artifacts/validation',{recursive:true});await writeFile('artifacts/validation/codec-workspace-layout.json',JSON.stringify(layouts,null,2));
+});
+
+test('codec templates cover the capability matrix and round-trip every supported edition',async({page})=>{
+ test.setTimeout(120000);
+ page.setDefaultTimeout(10000);
+ const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+ await register(page,`codec-templates-${Date.now()}`);
+ const capabilities=await rpc(page,'capabilities',{});
+ expect(codecTemplates.map(item=>item.messageId).sort((a,b)=>a-b)).toEqual(capabilities.messages.map((item:any)=>item.messageId).sort((a:number,b:number)=>a-b));
+ await rpc(page,'projectCreate',{name:'完整消息模板',description:'',config:config()});await page.getByRole('treeitem',{name:'完整消息模板',exact:true}).click();await page.keyboard.press('Alt+6');
+ const editor=page.getByRole('textbox',{name:'结构化消息',exact:true}),picker=page.locator('button[aria-label="消息模板"]');
+ await expect(editor).toBeVisible();
+ let combos=0;
+ for(const version of ['2019','2013','2011'] as const){
+  await choose(page,'编辑器协议版本',version);
+  await picker.click();const options=page.getByRole('listbox');
+  await expect(options.getByRole('group',{name:'终端上行 · 终端 → 平台',exact:true})).toBeVisible();await expect(options.getByRole('group',{name:'平台下行 · 平台 → 终端',exact:true})).toBeVisible();
+  await expect(options.getByRole('option')).toHaveCount(capabilities.messages.length);
+  for(const item of codecTemplates){
+   const capability=capabilities.messages.find((entry:any)=>entry.messageId===item.messageId);
+   expect([...item.versions]).toEqual(capability.versions);
+   const option=options.locator(`[data-value="${item.messageId}"]`);
+   if(item.versions.includes(version))await expect(option).toBeEnabled();else await expect(option).toBeDisabled();
+   if(!item.versions.includes(version))await expect(option).toContainText('2013 / 2019');
+  }
+  await page.keyboard.press('Escape');await expect(options).toHaveCount(0);
+  for(const item of codecTemplates.filter(entry=>entry.versions.includes(version))){
+   await choose(page,'消息模板',String(item.messageId));
+   const message=JSON.parse(await editor.innerText());expect(message.header.version).toBe(version);expect(message.header.messageId).toBe(item.messageId);
+   expect(message.header.phoneNumber).toBe(version==='2019'?'00000000013800000001':'013800000001');
+   expect(message.body.type).toBe(capabilities.messages.find((entry:any)=>entry.messageId===item.messageId).name);
+   const encoded=page.waitForResponse(response=>response.url().endsWith('/api/v1/rpc')&&response.request().postDataJSON().operation==='codecEncode');
+   await page.getByRole('button',{name:'编码',exact:true}).click();const response=await encoded;expect(response.ok()).toBeTruthy();const inspection=await response.json();
+   expect(inspection.error).toBeNull();expect(inspection.body).toEqual(message.body);expect(inspection.header.version).toBe(version);expect(inspection.header.phoneNumber).toBe(message.header.phoneNumber);
+   await expect(page.locator('.codec-result-context')).toContainText(`0x${item.messageId.toString(16).toUpperCase().padStart(4,'0')}`);await expect(page.locator('.codec-result-context')).toContainText(version);await expect(page.locator('.codec-input-footer')).toContainText('结果已更新');
+   const decoded=await rpc(page,'codecDecode',{hex:inspection.frames.join(''),version});expect(decoded.error).toBeNull();expect(decoded.body).toEqual(message.body);
+   const reencoded=await rpc(page,'codecEncode',{message:{header:decoded.header,body:decoded.body,maxBodyBytesPerFrame:1023}});expect(reencoded.frames).toEqual(inspection.frames);
+   if(item.messageId===0x0102)expect(message.body.data.imei).toBe(version==='2019'?'123456789012345':undefined);
+   if(item.messageId===0x8300)expect(message.body.data.textType).toBe(version==='2019'?1:undefined);
+   combos++;
+  }
+ }
+ expect(combos).toBe(50);
+ // All four modern-only templates fall back safely when changing to 2011, without replacing Hex.
+ await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();const raw=await page.getByRole('textbox',{name:'原始 Hex',exact:true}).innerText();await page.getByRole('tab',{name:'结构化 JSON',exact:true}).click();
+ for(const item of codecTemplates.filter(entry=>!entry.versions.includes('2011'))){await choose(page,'编辑器协议版本','2013');await choose(page,'消息模板',String(item.messageId));await choose(page,'编辑器协议版本','2011');expect(JSON.parse(await editor.innerText()).header.messageId).toBe(0x0200);}
+ await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();await expect(page.getByRole('textbox',{name:'原始 Hex',exact:true})).toHaveText(raw);
+ for(const theme of ['dark','light']){await choose(page,'主题',theme);await page.setViewportSize({width:800,height:1000});if(await page.getByRole('button',{name:'项目窗口',exact:true}).getAttribute('aria-pressed')==='true')await page.getByRole('button',{name:'项目窗口',exact:true}).click();await picker.click();await expectFit(page);await page.screenshot({path:`artifacts/ui/codec-templates-${theme}.png`,animations:'disabled'});await page.keyboard.press('Escape');}
+ expect(errors).toEqual([]);
+});
+
+test('codec template search filters IDs and names without changing drafts until a valid choice',async({page})=>{
+ const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+ await register(page,`codec-search-${Date.now()}`);await rpc(page,'projectCreate',{name:'搜索消息模板',description:'',config:config()});await page.getByRole('treeitem',{name:'搜索消息模板',exact:true}).click();await page.keyboard.press('Alt+6');
+ // ComboBox hides unrelated content from assistive technology while its popup is open.
+ const editor=page.getByRole('textbox',{name:'结构化消息',exact:true,includeHidden:true}),search=page.getByRole('combobox',{name:'消息模板',exact:true}),options=page.getByRole('listbox');
+ await expect(editor).toBeVisible();const draft='{ "unfinished": true }';await editor.fill(draft);
+ await search.fill('0X0100');await expect(options.getByRole('option')).toHaveCount(1);await expect(options.getByRole('option')).toContainText('0x0100 终端注册');await expect(editor).toHaveText(draft);
+ await search.press('Escape');await expect(options).toHaveCount(0);await expect(search).toHaveValue('0x0200 位置信息汇报');await expect(editor).toHaveText(draft);
+ await search.fill('0100');await expect(options.getByRole('option')).toHaveCount(1);await search.press('ArrowDown');await search.press('Enter');await expect(options).toHaveCount(0);
+ await expect.poll(async()=>JSON.parse(await editor.innerText()).header?.messageId).toBe(0x0100);const registration=await editor.innerText();
+ await search.fill('位置');await expect(options.getByRole('option')).toHaveCount(3);await expect(options.getByRole('group')).toHaveCount(2);await expect(editor).toHaveText(registration,{useInnerText:true});
+ await options.locator('[data-value="512"]').click();await expect.poll(async()=>JSON.parse(await editor.innerText()).header.messageId).toBe(0x0200);
+ await choose(page,'编辑器协议版本','2011');const legacy=await editor.innerText();
+ await search.fill('0704');const batch=options.getByRole('option');await expect(batch).toHaveCount(1);await expect(batch).toBeDisabled();await expect(batch).toContainText('2013 / 2019');await search.press('Enter');await expect(editor).toHaveText(legacy,{useInnerText:true});
+ await search.fill('没有这种消息');await expect(options.locator('[data-value]')).toHaveCount(0);await expect(options).toContainText('没有匹配的消息模板');await expect(editor).toHaveText(legacy,{useInnerText:true});
+ await editor.click();await expect(search).toHaveValue('0x0200 位置信息汇报');await expect(editor).toHaveText(legacy,{useInnerText:true});
+ // Editing a search query is temporary; changing edition resets it and preserves the selected template.
+ await search.fill('鉴权');await expect(options.getByRole('option')).toHaveCount(1);await page.locator('.codec-toolbar [data-slot="radio"]').filter({has:page.locator('input[value="2019"]')}).locator('[data-slot="radio-content"]').click();await expect(search).toHaveValue('0x0200 位置信息汇报');
+ for(const theme of ['dark','light']){
+  await choose(page,'主题',theme);
+  for(const width of [1440,640]){
+   await page.setViewportSize({width,height:900});const projects=page.getByRole('button',{name:'项目窗口',exact:true});if(width<1000&&await projects.getAttribute('aria-pressed')==='true')await projects.click();
+   await search.fill('');await expect(options.getByRole('option')).toHaveCount(18);
+   await expect(options).toBeVisible();await expect.poll(async()=>(await options.boundingBox())?.height??0).toBeGreaterThan(200);expect((await options.boundingBox())!.height).toBeLessThanOrEqual(421);await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);await expectFit(page);await options.getByRole('option').first().hover();await page.screenshot({path:`artifacts/ui/codec-template-search-${theme}-${width}.png`,animations:'disabled'});await search.press('Escape');
+  }
+ }
+ expect(errors).toEqual([]);
+});
+
+test('a delayed codec result cannot replace input edited while the request is running',async({page})=>{
+ await register(page,`codec-delay-${Date.now()}`);await rpc(page,'projectCreate',{name:'编解码延迟隔离',description:'',config:config()});await page.getByRole('treeitem',{name:'编解码延迟隔离',exact:true}).click();await page.keyboard.press('Alt+6');
+ let release:()=>void=()=>{},received=false;const held=new Promise<void>(resolve=>{release=resolve;});
+ await page.route('**/api/v1/rpc',async route=>{if(route.request().postDataJSON().operation!=='codecEncode'){await route.continue();return;}const response=await route.fetch();received=true;await held;await route.fulfill({response});});
+ try{
+  await page.getByRole('button',{name:'编码',exact:true}).click();await expect.poll(()=>received).toBe(true);await page.getByRole('textbox',{name:'结构化消息',exact:true}).fill('{ unfinished new draft');release();
+  await expect(page.locator('.field-row').first()).toBeVisible();await expect(page.getByRole('textbox',{name:'结构化消息',exact:true})).toHaveText('{ unfinished new draft');await expect(page.locator('.codec-result-context')).toContainText('上次输入的结果');await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();await expect(page.getByRole('textbox',{name:'原始 Hex',exact:true})).toBeEmpty();
+ }finally{release();}
 });
 
 test('dual-port project defaults resolve mixed groups, missing ports and portable CLI endpoints',async({page})=>{

@@ -372,7 +372,7 @@
 .project-settings-intro>.chip { margin-inline-start:auto; flex:none; }
 .project-advanced-settings>.project-tool-surface>.project-hero-tools>.project-tool-heading>.chip { flex:none; }
 .project-editor .project-tool-panel,.project-resources .project-tool-panel { min-height:360px; }
-.monitor-tools-panel,.history-tools-panel { min-height:260px; max-height:460px; overflow:auto; }
+.monitor-tools-panel { min-height:260px; max-height:460px; overflow:auto; }
 .project-tool-panel>.hint:first-child,.project-tool-panel>[data-view-scroll]>.hint:first-child { margin-top:0; margin-bottom:20px; }
 .project-tool-panel h3 { margin:0 0 16px; font-size:14px; font-weight:600; }
 .project-tool-panel .project-form-heading h3 { margin:0; }
@@ -384,17 +384,7 @@
 .project-tool-help { max-width:900px; }
 .project-tool-help .project-facts { margin:0; }
 .project-tool-help p { margin:8px 0 0; }
-.project-history { min-width:0; padding:12px 12px 20px; }
-.project-history>.project-section-toolbar,.project-history>.project-toolbar { padding:0 8px; }
-.project-history-table { max-height:360px; }
-.project-history-table table { min-width:1000px; }
-.project-history-table small { display:block; color:var(--wb-muted); font-size:12px; }
-.history-run-identity { display:block; }
 .history-run-link { display:inline-block; max-width:36ch; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; white-space:nowrap; }
-.history-request-id { max-width:36ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.history-tools-panel>.project-toolbar { margin-top:0; }
-.history-run-context { display:flex; min-width:0; align-items:center; gap:8px; }
-.history-run-context>code { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:200px; color:var(--wb-muted); font-size:12px; }
 .history-run-facts { margin:0; gap:12px 20px; }
 
 /* Protocol inspection shares the default controls. */
@@ -406,17 +396,6 @@
 .toolbar { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding:16px 18px; }
 .toolbar-actions { flex-wrap:wrap; }
 .count-chip { color:var(--wb-muted); font-size:12px; }
-.codec-input-tools { margin:0 18px; }
-.codec-input-tools .editor-status { margin-left:auto; color:var(--wb-muted); font-size:12px; }
-.trace-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
-.subheading { padding:12px 16px; color:var(--wb-muted); font-size:12px; }
-.field-list { max-height:420px; overflow:auto; padding:8px; }
-.field-row { display:flex; flex-direction:column; align-items:stretch; width:100%; height:auto; text-align:left; }
-.field-path { color:var(--wb-receive); overflow-wrap:anywhere; font-family:monospace; }
-.field-value { display:flex; justify-content:space-between; gap:12px; font-family:monospace; }
-.hex-grid { display:flex; flex-wrap:wrap; align-content:flex-start; gap:4px; padding:12px; max-height:360px; overflow:auto; }
-.hex-byte.boundary { color:var(--wb-warning); }
-.hex-caption { padding:12px 16px; color:var(--wb-muted); font-size:12px; overflow-wrap:anywhere; }
 
 /* Account content: Modal owns backdrop, radius and shadow. */
 .project-auth { height:100dvh; display:grid; grid-template-rows:var(--wb-titlebar-height) minmax(0,1fr); background:var(--wb-chrome); }
@@ -465,7 +444,6 @@
   .brand-context { display:none; }
   .project-context { gap:10px; padding:12px; }
   .project-facts { grid-template-columns:110px minmax(0,1fr); }
-  .trace-layout { grid-template-columns:1fr; }
 }
 @media(max-width:750px) {
   .ide-titlebar.has-project-actions .ide-brand>strong { display:none; }
