@@ -1,0 +1,25 @@
+JT808 Simulator
+Project initiated and maintained by hylexus
+
+本项目按 Apache License, Version 2.0 发布；许可授权限于维护者和
+贡献者有权授予的权利。完整条款见 LICENSE，开发方式见 CONTRIBUTING.md。
+
+第三方依赖、图标库、数据及其附带内容保留各自的版权和许可证。
+组件清单与分发注意事项见 THIRD_PARTY_NOTICES.md。
+
+Lucide 图标保留 ISC 许可及部分图标继承自 Feather 的 MIT 声明：
+Copyright (c) 2026 Lucide Icons and Contributors
+Copyright (c) 2013-present Cole Bemis
+完整许可见 LICENSES/Lucide-ISC-Feather-MIT.txt。
+
+HeroUI 组件及样式保留 Apache-2.0 许可：
+Copyright 2025 NextUI Inc.
+完整许可见 LICENSES/HeroUI-Apache-2.0.txt。
+
+React Aria 基础组件保留 Apache-2.0 许可：
+Copyright 2019 Adobe
+完整许可见 LICENSES/React-Aria-Apache-2.0.txt。
+
+OpenSpec 工作流模板保留 MIT 许可：
+Copyright (c) 2024 OpenSpec Contributors
+完整许可见 LICENSES/OpenSpec-MIT.txt。
