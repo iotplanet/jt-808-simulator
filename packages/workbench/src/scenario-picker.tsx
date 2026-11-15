@@ -1,5 +1,6 @@
+import {useWorkbenchTranslation} from './localization-react';
+import {translate as t} from './localization.ts';
 import {InlineAlert} from './inline-alert';
-import {useMemo} from 'react';
 import type {ComponentProps,ReactNode} from 'react';
 import {Select} from '@heroui/react/select';
 import {ListBox} from '@heroui/react/list-box';
@@ -28,16 +29,17 @@ interface Props {
  heading?:ReactNode;actions?:ReactNode;help?:ReactNode;variant?:ComponentProps<typeof Select>['variant'];
 }
 export function ScenarioPicker({label,ariaLabel=label,value,onChange,resources,versions,inherit,onManageResources,className='',library,origin,heading,actions,help,variant}:Props){
- const choices=useMemo(()=>scenarioChoices(resources),[resources]);
+ useWorkbenchTranslation();
+ const choices=scenarioChoices(resources);
  const inherited=Boolean(inherit&&value===undefined);
  const inheritanceIssue=inherit?scenarioIssue(resolveScenario(inherit.reference,choices),versions):undefined;
  const current=resolveScenario(inherited?inherit?.reference:value,choices);
  const issue=scenarioIssue(current,versions);
  const title=origin?`${origin.name} · v${origin.revision}`:current.title;
- const currentLabel=inherited?`继承 · ${title}`:title;
+ const currentLabel=inherited?t('scenarios:picker.inherited',{title:title}):title;
  const hasUnknown=value!==undefined&&!choices.some(choice=>choice.reference===value);
  const canRestore=Boolean(inherit&&!inherited);
- const manageButton=<Button size="sm" variant="secondary" tone="accent" isDisabled={library?.applying} onPress={()=>onManageResources(current.source==='project'?current.reference:undefined)}>{current.source==='project'?<FileCode2 size={14}/>:<Library size={14}/>} {current.source==='project'?(origin?'查看场景原文':'编辑此场景'):'管理场景资源'}</Button>;
+ const manageButton=<Button size="sm" variant="secondary" tone="accent" isDisabled={library?.applying} onPress={()=>onManageResources(current.source==='project'?current.reference:undefined)}>{current.source==='project'?<FileCode2 size={14}/>:<Library size={14}/>} {current.source==='project'?(origin?t('scenarios:picker.viewSource'):t('scenarios:picker.edit')):t('scenarios:picker.manage')}</Button>;
  const items=(source:'builtin'|'project')=>choices.filter(choice=>choice.source===source).map(choice=>{
   const unavailable=scenarioIssue(choice,versions);
   return <ListBox.Item key={choice.reference} id={`scenario:${choice.reference}`} data-value={choice.reference} textValue={`${choice.title} ${choice.reference}`} isDisabled={Boolean(unavailable)}>
@@ -49,24 +51,24 @@ export function ScenarioPicker({label,ariaLabel=label,value,onChange,resources,v
   <Select variant={variant} className="wb-select" aria-label={ariaLabel} value={value===undefined?(inherit?'inherit':null):`scenario:${value}`} onOpenChange={library?.onOpenChange} isDisabled={library?.applying} onChange={key=>{if(key===null)return;const id=String(key);if(id.startsWith('shared:')){const resource=library?.entries.find(item=>`shared:${item.id}`===id);if(resource)library?.onSelect(resource);return;}onChange(key==='inherit'?undefined:id.slice('scenario:'.length));}} isInvalid={Boolean(issue)}>
    {help?<FieldHelpLabel label={label}>{help}</FieldHelpLabel>:<Label>{label}</Label>}
    <Select.Trigger aria-label={ariaLabel}><Select.Value>{()=>currentLabel}</Select.Value><Select.Indicator/></Select.Trigger>
-   <Select.Popover className="scenario-picker-popover"><ListBox aria-label={`${ariaLabel}可选场景`}>
-    {inherit&&<ListBox.Section aria-label="继承设置"><ListBox.Item id="inherit" data-value="inherit" textValue={`继承项目默认场景 ${scenarioTitle(inherit.reference,choices)}`} isDisabled={Boolean(inheritanceIssue)}><div className="scenario-option"><Label>继承项目默认场景</Label><Description>{inheritanceIssue??`${scenarioTitle(inherit.reference,choices)} · 项目默认场景修改后本组随之更新。`}</Description></div><ListBox.ItemIndicator/></ListBox.Item></ListBox.Section>}
-    {hasUnknown&&<ListBox.Section aria-label="当前引用"><ListBox.Item id={`scenario:${value}`} textValue={currentLabel} isDisabled><div className="scenario-option"><Label>{currentLabel}</Label><Description>{current.issue}</Description></div></ListBox.Item></ListBox.Section>}
-    {library&&<ListBox.Section aria-label="公共资源场景"><Header>公共场景库 · 当前账号共享</Header>{library.entries.length?library.entries.map(resource=>{const unavailable=sharedScenarioIssue(resource,versions);return <ListBox.Item key={resource.id} id={`shared:${resource.id}`} data-value={`shared:${resource.id}`} textValue={`${resource.name} v${resource.revision}`} isDisabled={Boolean(unavailable)||library.loading}>
-     <div className="scenario-option"><Label>{resource.name}<span className="scenario-option-version">v{resource.revision}</span></Label><Description>{unavailable??(resource.description||'选用后保存固定版本，资源库修改不会自动更新项目。')}</Description><span className="scenario-option-meta">{resource.compatibleVersions?.join(' / ')} · 公共资源</span></div><ListBox.ItemIndicator/>
-    </ListBox.Item>;}):<ListBox.Item id="shared-status" textValue="公共场景状态" isDisabled><Description>{library.loading?'正在读取公共场景…':library.error?'公共场景读取失败，请在下方重试。':'尚无公共场景，可前往公共资源新建。'}</Description></ListBox.Item>}</ListBox.Section>}
-    <ListBox.Section aria-label="内置场景"><Header>内置场景 · 开箱即用</Header>{items('builtin')}</ListBox.Section>
-    {choices.some(choice=>choice.source==='project')&&<ListBox.Section aria-label="项目场景"><Header>项目场景 · 当前项目资源</Header>{items('project')}</ListBox.Section>}
-   </ListBox>{library&&<div className="scenario-library-footer">{library.error?<InlineAlert status="danger" role="status" title="公共场景读取失败">{library.error}</InlineAlert>:<PageNavigation compact label={`${ariaLabel}公共场景分页`} page={library.page} pageCount={Math.ceil(library.total/20)} summary={`公共场景共 ${library.total} 项`} onPageChange={library.onPageChange} isDisabled={library.loading}/>}<div className="scenario-library-actions"><Button size="sm" variant="ghost" isDisabled={library.loading} onPress={library.onRetry}><RefreshCw size={13}/>刷新场景</Button><Button size="sm" variant="ghost" onPress={library.onManage}><Library size={13}/>管理公共场景</Button></div></div>}</Select.Popover>
-   <Description>{library?.applying?'正在将公共场景写入项目草稿…':<>{inherited?'继承项目默认场景。':''}{origin?'公共资源固定版本；保存项目后生效。':current.description}{current.source==='builtin'&&` 支持 ${current.versions!.join(' / ')}。`}</>}</Description>
+   <Select.Popover className="scenario-picker-popover"><ListBox aria-label={t('scenarios:picker.choices',{label:ariaLabel})}>
+    {inherit&&<ListBox.Section aria-label={t('scenarios:picker.inheritSettings')}><ListBox.Item id="inherit" data-value="inherit" textValue={t('scenarios:picker.inheritNamed',{title:scenarioTitle(inherit.reference,choices)})} isDisabled={Boolean(inheritanceIssue)}><div className="scenario-option"><Label>{t('scenarios:picker.inheritDefault')}</Label><Description>{inheritanceIssue??t('scenarios:picker.inheritDescription',{title:scenarioTitle(inherit.reference,choices)})}</Description></div><ListBox.ItemIndicator/></ListBox.Item></ListBox.Section>}
+    {hasUnknown&&<ListBox.Section aria-label={t('scenarios:picker.currentReference')}><ListBox.Item id={`scenario:${value}`} textValue={currentLabel} isDisabled><div className="scenario-option"><Label>{currentLabel}</Label><Description>{current.issue}</Description></div></ListBox.Item></ListBox.Section>}
+    {library&&<ListBox.Section aria-label={t('scenarios:picker.sharedScenarios')}><Header>{t('scenarios:picker.sharedHeading')}</Header>{library.entries.length?library.entries.map(resource=>{const unavailable=sharedScenarioIssue(resource,versions);return <ListBox.Item key={resource.id} id={`shared:${resource.id}`} data-value={`shared:${resource.id}`} textValue={`${resource.name} v${resource.revision}`} isDisabled={Boolean(unavailable)||library.loading}>
+     <div className="scenario-option"><Label>{resource.name}<span className="scenario-option-version">v{resource.revision}</span></Label><Description>{unavailable??(resource.description||t('scenarios:picker.pinnedNote'))}</Description><span className="scenario-option-meta">{resource.compatibleVersions?.join(' / ')} · {t('scenarios:picker.sharedResource')}</span></div><ListBox.ItemIndicator/>
+    </ListBox.Item>;}):<ListBox.Item id="shared-status" textValue={t('scenarios:picker.sharedStatus')} isDisabled><Description>{library.loading?t('scenarios:picker.loading'):library.error?t('scenarios:picker.loadErrorNote'):t('scenarios:picker.noShared')}</Description></ListBox.Item>}</ListBox.Section>}
+    <ListBox.Section aria-label={t('scenarios:picker.builtin')}><Header>{t('scenarios:picker.builtinHeading')}</Header>{items('builtin')}</ListBox.Section>
+    {choices.some(choice=>choice.source==='project')&&<ListBox.Section aria-label={t('scenarios:picker.project')}><Header>{t('scenarios:picker.projectHeading')}</Header>{items('project')}</ListBox.Section>}
+   </ListBox>{library&&<div className="scenario-library-footer">{library.error?<InlineAlert status="danger" role="status" title={t('scenarios:picker.loadError')}>{library.error}</InlineAlert>:<PageNavigation compact label={t('scenarios:picker.pagination',{label:ariaLabel})} page={library.page} pageCount={Math.ceil(library.total/20)} summary={t('scenarios:picker.total',{count:library.total})} onPageChange={library.onPageChange} isDisabled={library.loading}/>}<div className="scenario-library-actions"><Button size="sm" variant="ghost" isDisabled={library.loading} onPress={library.onRetry}><RefreshCw size={13}/>{t('scenarios:picker.refresh')}</Button><Button size="sm" variant="ghost" onPress={library.onManage}><Library size={13}/>{t('scenarios:picker.manageShared')}</Button></div></div>}</Select.Popover>
+   <Description>{library?.applying?t('scenarios:picker.applying'):<>{inherited?t('scenarios:picker.inheritedNote'):''}{origin?t('scenarios:picker.pinnedVersion'):current.description}{current.source==='builtin'&&t('scenarios:picker.supports',{versions:current.versions!.join(' / ')})}</>}</Description>
   </Select>
   {current.reference&&!origin&&<code className="scenario-reference" title={current.reference}>{current.reference}</code>}
-  {issue&&<InlineAlert status="warning" role="status" title="场景选择需要调整">{issue}</InlineAlert>}
+  {issue&&<InlineAlert status="warning" role="status" title={t('scenarios:picker.adjust')}>{issue}</InlineAlert>}
   {(!heading||canRestore||actions)&&<div className="scenario-resource-link">
-   {canRestore&&<Button size="sm" variant="secondary" isDisabled={Boolean(library?.applying||inheritanceIssue)} title={inheritanceIssue??'取消本组场景覆盖，重新跟随项目默认场景'} onPress={()=>onChange(undefined)}><RotateCcw size={14}/>恢复继承</Button>}
+   {canRestore&&<Button size="sm" variant="secondary" isDisabled={Boolean(library?.applying||inheritanceIssue)} title={inheritanceIssue??t('scenarios:picker.restoreHint')} onPress={()=>onChange(undefined)}><RotateCcw size={14}/>{t('scenarios:picker.restore')}</Button>}
    {!heading&&manageButton}{actions}
-   {!heading&&!choices.some(choice=>choice.source==='project')&&<span>{library?'公共场景可直接从下拉框选择。':'自定义场景可在“场景资源”中导入或编写。'}</span>}
+   {!heading&&!choices.some(choice=>choice.source==='project')&&<span>{library?t('scenarios:picker.chooseSharedHint'):t('scenarios:picker.customHint')}</span>}
   </div>}
-  {canRestore&&inheritanceIssue&&<InlineAlert status="warning" role="status" title="无法继承项目默认场景">{inheritanceIssue}</InlineAlert>}
+  {canRestore&&inheritanceIssue&&<InlineAlert status="warning" role="status" title={t('scenarios:picker.cannotInherit')}>{inheritanceIssue}</InlineAlert>}
  </div>;
 }

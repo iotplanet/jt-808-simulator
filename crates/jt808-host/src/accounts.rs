@@ -465,6 +465,7 @@ fn authentication() -> SimulatorError {
         ErrorCategory::Authentication,
         "invalid credentials or expired session",
     )
+    .with_code("account.authentication")
 }
 
 #[cfg(test)]
@@ -532,7 +533,14 @@ mod tests {
                 .category,
             ErrorCategory::Authentication
         );
-        assert!(accounts.login("Alice", "wrong-password").await.is_err());
+        let unknown = accounts
+            .login("unknown", "wrong-password")
+            .await
+            .unwrap_err();
+        let incorrect = accounts.login("Alice", "wrong-password").await.unwrap_err();
+        assert_eq!(unknown, incorrect);
+        assert_eq!(unknown.code.as_deref(), Some("account.authentication"));
+        assert!(unknown.message_params.is_empty());
         let permits = accounts.0.hashing.acquire_many(2).await.unwrap();
         assert_eq!(
             accounts

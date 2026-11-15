@@ -8,7 +8,7 @@ export function requestId():string {
 export class SessionFence {
  private active='';
  replace(generation:string){this.active=generation;}
- assert(generation:string){if(!this.isCurrent(generation))throw new HostError({category:'interrupted',message:'此会话已切换，旧操作结果已丢弃。'});}
+ assert(generation:string){if(!this.isCurrent(generation))throw new HostError({category:'interrupted',code:'session.changed',message:'此会话已切换，旧操作结果已丢弃。'});}
  isCurrent(generation:string){return this.active===generation&&generation!=='';}
  clear(generation:string){if(this.active===generation)this.active='';}
 }
@@ -54,10 +54,11 @@ export function createProjectConnection(transport:ProjectTransport):AccountConne
 }
 async function jsonRequest(path:string,method='GET',input?:unknown,generation?:string){
  const headers:Record<string,string>={};if(input)headers['Content-Type']='application/json';if(generation)headers['X-JT808-Session']=generation;
- const response=await fetch(path,{method,credentials:'same-origin',headers,body:input?JSON.stringify(input):undefined});
- if(response.status===401)throw new HostError({category:'authentication',message:'会话已过期，请重新登录；项目继续运行。'});
- const raw=await response.text();let data:unknown;try{data=raw?JSON.parse(raw):null;}catch{throw new HostError({category:response.status===413?'capacity':'io',message:response.status===413?'文件超过上传上限。':`HTTP ${response.status}: ${raw.slice(0,300)}`});}
- if(!response.ok)throw hostError(data);return data;
+ let response:Response;
+ try{response=await fetch(path,{method,credentials:'same-origin',headers,body:input?JSON.stringify(input):undefined});}
+ catch(error){throw new HostError({category:'network',code:'transport.unavailable',message:error instanceof Error?error.message:String(error)});}
+ const raw=await response.text();let data:unknown;try{data=raw?JSON.parse(raw):null;}catch{throw new HostError({category:response.status===401?'authentication':response.status===413?'capacity':'io',...(response.status===401?{code:'account.authentication'}:response.status===413?{code:'file.uploadLimit'}:{}),message:`HTTP ${response.status}: ${raw.slice(0,300)}`});}
+ if(!response.ok){const error=hostError(data);if(response.status===401&&(!error.detail.code||error.detail.category!=='authentication'))throw new HostError({...error.detail,category:'authentication',code:'account.authentication'});throw error;}return data;
 }
 export function browserProjectTransport():ProjectTransport {
  return {kind:'web',endpoint:window.location.origin,
@@ -69,8 +70,8 @@ export function browserProjectTransport():ProjectTransport {
    return jsonRequest('/api/v1/session',op==='logout'?'DELETE':'POST',op==='logout'?undefined:input,op==='logout'?String(input.generation):undefined);
   },
   request:(generation,operation,input)=>jsonRequest('/api/v1/rpc','POST',{operation,input},generation),
-  events(generation,cursor,event,error){const stream=new EventSource(`/api/v1/events?cursor=${encodeURIComponent(cursor)}&generation=${encodeURIComponent(generation)}`);stream.onmessage=e=>{try{event(JSON.parse(e.data));}catch(e){error(e);}};stream.onerror=()=>{stream.close();error(new HostError({category:'network',message:'实时订阅已断开，正在重新附着。'}));};return()=>stream.close();},
-  async openFile(){return new Promise(resolve=>{const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.oncancel=()=>resolve(null);input.onchange=async()=>{const file=input.files?.[0];if(!file){resolve(null);return;}resolve({name:file.name,content:await file.text(),origin:'browser'});};input.click();});},
+  events(generation,cursor,event,error){const stream=new EventSource(`/api/v1/events?cursor=${encodeURIComponent(cursor)}&generation=${encodeURIComponent(generation)}`);stream.onmessage=e=>{try{event(JSON.parse(e.data));}catch(e){error(e);}};stream.onerror=()=>{stream.close();error(new HostError({category:'network',code:'subscription.disconnected',message:'实时订阅已断开，正在重新附着。'}));};return()=>stream.close();},
+  async openFile(){return new Promise((resolve,reject)=>{const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.oncancel=()=>resolve(null);input.onchange=async()=>{const file=input.files?.[0];if(!file){resolve(null);return;}try{resolve({name:file.name,content:await file.text(),origin:'browser'});}catch(error){reject(new HostError({category:'io',code:'file.operationFailed',message:error instanceof Error?error.message:String(error)}));}};input.click();});},
   async saveFile(_generation,name,content){const url=URL.createObjectURL(new Blob([content],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
  };
 }
@@ -84,7 +85,7 @@ export function nativeProjectTransport(bridge:NativeProjectBridge):ProjectTransp
   account:(operation,input)=>bridge.invoke('account_call',{request:{operation,input}}),
   request:(generation,operation,input)=>bridge.invoke('host_call',{generation,request:{operation,input}}),
   events(generation,cursor,event,error){let stopped=false;let unlisten:(()=>void)|undefined;let invalid:(()=>void)|undefined;const subscriptionId=requestId();
-   void Promise.all([bridge.listen<ProjectEvent&{generation:string;subscriptionId:string}>('project-event',e=>{if(!stopped&&e.generation===generation&&e.subscriptionId===subscriptionId)event(e);}),bridge.listen<string>('project-session-invalid',g=>{if(!stopped&&g===generation)error(new HostError({category:'authentication',message:'此窗口会话已失效，请重新登录。'}));})]).then(async stops=>{
+   void Promise.all([bridge.listen<ProjectEvent&{generation:string;subscriptionId:string}>('project-event',e=>{if(!stopped&&e.generation===generation&&e.subscriptionId===subscriptionId)event(e);}),bridge.listen<string>('project-session-invalid',g=>{if(!stopped&&g===generation)error(new HostError({category:'authentication',code:'session.expired',message:'此窗口会话已失效，请重新登录。'}));})]).then(async stops=>{
     [unlisten,invalid]=stops;if(stopped){stops.forEach(stop=>stop());return;}
     try{await bridge.invoke('host_subscribe',{generation,subscriptionId,cursor});if(stopped)await bridge.invoke('host_unsubscribe',{subscriptionId});}catch(e){if(!stopped)error(e);}
    }).catch(e=>{if(!stopped)error(e);});

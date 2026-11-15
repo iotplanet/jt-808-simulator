@@ -51,7 +51,7 @@ Web 在服务器工作区内保存配置和场景，按资源位置解析相同�
 
 [报告格式示例](../examples/reports/cancelled-format-example.json) 保存生效配置、组计划、环境、终端与步骤结果、累计计数、有界失败样本及观测丢弃。该文件标注仅为格式示例，没有实际联网结果。通过、失败、用户取消和进程中断分开表示；中断报告可包含最后保存时间和历史缺口。
 
-错误使用 `category`、`message`、可选 `path` 和 `rawHex`，方便 CLI、Desktop 和 Web 定位同一个配置、步骤或协议字段。公共文件不包含 Java 类名、参考服务凭据或模拟器访问密码。
+错误使用 `category`、`message`、可选 `path` 和 `rawHex`；可选 `code` 与 `messageParams` 为展示层提供稳定语义，参数为字符串映射，保留号码及大整数原值。旧对象缺省读取，新元数据未设置时不输出，原始 message、路径、字节及 CLI Display 保持不变。这些字段方便 CLI、Desktop 和 Web 定位同一个配置、步骤或协议字段。公共文件不包含 Java 类名、参考服务凭据或模拟器访问密码。
 
 ## 项目交换文档
 

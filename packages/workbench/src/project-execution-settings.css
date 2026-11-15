@@ -9,7 +9,7 @@
 .execution-card-heading>.chip { flex:none; }
 .execution-card-reconnect [data-slot=card-title]>svg { color:var(--warning-soft-foreground); }
 .execution-card-recovery [data-slot=card-title]>svg { color:var(--success-soft-foreground); }
-.execution-fields { --execution-label-width:114px; display:flex; flex-direction:column; gap:16px; min-width:0; }
+.execution-fields { --execution-label-width:154px; display:flex; flex-direction:column; gap:16px; min-width:0; }
 .execution-fields .execution-field,.execution-fields .execution-choice-field { display:grid; grid-template-columns:var(--execution-label-width) minmax(0,1fr); align-items:center; gap:12px; min-width:0; }
 .execution-choice-options { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; min-width:0; }
 .execution-choice-options [data-slot=radio-content] { min-height:36px; }

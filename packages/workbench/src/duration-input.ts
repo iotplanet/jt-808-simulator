@@ -1,4 +1,5 @@
-export const durationUnits=[{value:'ms',label:'毫秒'},{value:'s',label:'秒'},{value:'m',label:'分钟'},{value:'h',label:'小时'}] as const;
+import {translate as t} from './localization.ts';
+export const durationUnits=[{value:'ms',get label(){return t('common:date.fraction');}},{value:'s',get label(){return t('common:units.s');}},{value:'m',get label(){return t('common:units.m');}},{value:'h',get label(){return t('common:units.h');}}] as const;
 export type DurationUnit=typeof durationUnits[number]['value'];
 
 /** Keep duration digits as text, including leading zeroes and values beyond Number precision. */

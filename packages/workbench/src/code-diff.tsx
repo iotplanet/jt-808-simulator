@@ -1,6 +1,8 @@
-import {lazy,memo,Suspense,useCallback,useRef,useState} from 'react';
+import {lazy,memo,Suspense,useCallback,useId,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,GitCompareArrows,LockKeyhole,Minus,Plus,WrapText} from 'lucide-react';
+import {useViewState} from './view-state';
 import {Button} from './ui';
+import {useWorkbenchTranslation} from './localization-react';
 import './code-editor.css';
 import './code-diff.css';
 
@@ -9,13 +11,16 @@ export interface CodeDiffSummary {total:number;active:number|null;precise:boolea
 export interface CodeDiffControls {navigate:(direction:-1|1)=>void}
 export interface CodeDiffProps {
  before:string;after:string;beforeLabel:string;afterLabel:string;
- label?:string;rows?:number;
+ label?:string;rows?:number;stateId?:string;
 }
 
 /** Compare source verbatim: parsing JSON here would round large protocol numbers. */
-export const CodeDiff=memo(function CodeDiff({before,after,beforeLabel,afterLabel,label='配置差异',rows=14}:CodeDiffProps){
+export const CodeDiff=memo(function CodeDiff({before,after,beforeLabel,afterLabel,label:providedLabel,rows=14,stateId}:CodeDiffProps){
+ const {t}=useWorkbenchTranslation();
+ const generated=useId(),identity=stateId??generated;
+ const label=providedLabel??t('editors:diff.title');
  const controls=useRef<CodeDiffControls|null>(null);
- const [wrap,setWrap]=useState(false);
+ const [wrap,setWrap]=useViewState(`diff-wrap:${identity}`,false);
  const [summary,setSummary]=useState<CodeDiffSummary>();
  const ready=useCallback((value:CodeDiffControls|null)=>{controls.current=value;},[]);
  const changed=useCallback((value:CodeDiffSummary)=>setSummary(value),[]);
@@ -24,19 +29,19 @@ export const CodeDiff=memo(function CodeDiff({before,after,beforeLabel,afterLabe
   <header className="code-editor-heading code-diff-heading">
    <span className="code-editor-title"><GitCompareArrows size={14}/><span>{label}</span></span>
    <div className="code-editor-actions">
-    <span className="code-diff-count" role="status">{pending?'正在计算差异…':summary.total===0?'内容一致':`${summary.active===null?'':`${summary.active+1} / `}${summary.total} 处差异`}</span>
-    <Button variant="ghost" size="sm" isIconOnly aria-label={`${label}：上一处差异`} title="上一处差异" isDisabled={pending||summary.total===0} onPress={()=>controls.current?.navigate(-1)}><ArrowUp size={13}/></Button>
-    <Button variant="ghost" size="sm" isIconOnly aria-label={`${label}：下一处差异`} title="下一处差异" isDisabled={pending||summary.total===0} onPress={()=>controls.current?.navigate(1)}><ArrowDown size={13}/></Button>
-    <Button variant="ghost" size="sm" isIconOnly aria-label={`${label}：自动换行`} aria-pressed={wrap} title="自动换行" onPress={()=>setWrap(previous=>!previous)}><WrapText size={13}/></Button>
+    <span className="code-diff-count" role="status">{pending?t('editors:diff.calculating'):summary.total===0?t('editors:diff.equal'):t('editors:diff.count',{count:summary.total,position:summary.active===null?'':`${summary.active+1} / `})}</span>
+    <Button variant="ghost" size="sm" isIconOnly aria-label={t('editors:diff.namedPrevious',{label})} title={t('editors:diff.previous')} isDisabled={pending||summary.total===0} onPress={()=>controls.current?.navigate(-1)}><ArrowUp size={13}/></Button>
+    <Button variant="ghost" size="sm" isIconOnly aria-label={t('editors:diff.namedNext',{label})} title={t('editors:diff.next')} isDisabled={pending||summary.total===0} onPress={()=>controls.current?.navigate(1)}><ArrowDown size={13}/></Button>
+    <Button variant="ghost" size="sm" isIconOnly aria-label={t('editors:namedWrap',{label})} aria-pressed={wrap} title={t('editors:wrap')} onPress={()=>setWrap(previous=>!previous)}><WrapText size={13}/></Button>
    </div>
   </header>
   <div className="code-diff-pane-headings"><span title={beforeLabel}><Minus size={13}/>{beforeLabel}</span><span title={afterLabel}><Plus size={13}/>{afterLabel}</span></div>
   <div className="code-diff-body" style={{height:`${Math.max(6,Math.min(rows,28))*21+16}px`}}>
-   <Suspense fallback={<div className="code-diff-loading" aria-busy="true">正在载入差异视图…</div>}>
-    <DiffEngine {...{before,after,beforeLabel,afterLabel,wrap}} onReady={ready} onSummary={changed}/>
+   <Suspense fallback={<div className="code-diff-loading" aria-busy="true">{t('editors:diff.loading')}</div>}>
+    <DiffEngine stateId={identity} {...{before,after,beforeLabel,afterLabel,wrap}} onReady={ready} onSummary={changed}/>
    </Suspense>
   </div>
-  <footer className="code-editor-status code-diff-status"><span className="code-diff-removed"><Minus size={11}/>删除 / 更新前</span><span className="code-diff-added"><Plus size={11}/>新增 / 更新后</span><span className="code-diff-readonly"><LockKeyhole size={10}/>只读 · 同步滚动</span></footer>
-  {summary&&!summary.precise&&<p className="code-editor-message">内容差异较大，部分修改按整段标记；左右原文均完整保留。</p>}
+  <footer className="code-editor-status code-diff-status"><span className="code-diff-removed"><Minus size={11}/>{t('editors:diff.before')}</span><span className="code-diff-added"><Plus size={11}/>{t('editors:diff.after')}</span><span className="code-diff-readonly"><LockKeyhole size={10}/>{t('editors:diff.readonly')}</span></footer>
+  {summary&&!summary.precise&&<p className="code-editor-message">{t('editors:diff.approximate')}</p>}
  </section>;
 });

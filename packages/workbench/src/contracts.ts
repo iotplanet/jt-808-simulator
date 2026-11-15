@@ -1,8 +1,9 @@
+import {LocalizedError} from './localization.ts';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Edition = "2011" | "2013" | "2019";
 export type HostKind = "desktop" | "web";
 export type ThemePreference = "dark" | "light" | "system";
-export interface SimulatorError { category: string; message: string; path?: string | null; rawHex?: string | null }
+export interface SimulatorError { category: string; message: string; path?: string | null; rawHex?: string | null; code?:string|null; messageParams?:Record<string,string> }
 export class HostError extends Error {
   readonly detail: SimulatorError;
   constructor(detail: SimulatorError) { super(detail.message); this.name = "HostError"; this.detail = detail; }
@@ -116,6 +117,7 @@ export interface NativeBridge {
 export interface ProjectIntentState { desiredState: "running" | "stopped"; acceptedRunId: string | null; controlGeneration: string; recoveryResult: Json | null }
 export function hostError(error: unknown): HostError {
   if (error instanceof HostError) return error;
+  if (error instanceof LocalizedError) return new HostError({category:"configuration",message:error.message,code:`validation.${error.key}`,messageParams:Object.fromEntries(Object.entries(error.params??{}).map(([key,value])=>[key,String(value)]))});
   if (typeof error === "object" && error !== null && "category" in error && "message" in error) return new HostError(error as SimulatorError);
   return new HostError({ category: "io", message: error instanceof Error ? error.message : String(error) });
 }

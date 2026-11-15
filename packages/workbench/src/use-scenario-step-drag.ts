@@ -1,3 +1,4 @@
+import {translate as t} from './localization.ts';
 import {useEffect,useRef,useState} from 'react';
 import type {PointerEvent as ReactPointerEvent} from 'react';
 import type {JsonPath} from './scenario-visual-model';
@@ -92,7 +93,7 @@ export function useScenarioStepDrag(options:Options){
    event.preventDefault();event.stopPropagation();point={x:event.clientX,y:event.clientY};
    if(active)locate();const destination=current;cleanup();
    if(!active||!destination||latest.current.disabled)return;
-   if(latest.current.text!==drag.text){latest.current.onError('拖拽期间场景已更新，请重新拖拽。');return;}
+   if(latest.current.text!==drag.text){latest.current.onError(t('scenarios:drag.changed'));return;}
    latest.current.onMove(path,destination.parent,destination.index);
   };
   cancelRef.current=cancel;
@@ -101,6 +102,6 @@ export function useScenarioStepDrag(options:Options){
   doc.addEventListener('keydown',key,true);doc.addEventListener('visibilitychange',visibility);view.addEventListener('blur',cancel);
   try{handle.setPointerCapture(pointerId);}catch{/* Document listeners still handle environments without pointer capture. */}
  };
- const hint=target?target.row?`放到 ${target.label} ${target.edge==='before'?'之前':'之后'}`:`放入${target.label}`:'移到目标行的上半部或下半部；Esc 取消';
+ const hint=target?target.row?t(target.edge==='before'?'scenarios:drag.before':'scenarios:drag.after',{label:target.label}):t('scenarios:drag.inside',{label:target.label}):t('scenarios:drag.hint');
  return {rootRef,previewRef,source,target,hint,start,dropProps};
 }

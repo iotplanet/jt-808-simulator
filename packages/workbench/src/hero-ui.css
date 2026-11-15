@@ -12,9 +12,14 @@
   --wb-success:var(--success-soft-foreground); --wb-warning:var(--warning-soft-foreground); --wb-failure:var(--danger-soft-foreground);
   /* Traffic directions and source syntax have no corresponding HeroUI role. */
   --wb-send:#70c4d6; --wb-receive:#b19bef;
+  /* Auxiliary statistics distinguish categories without implying a status. */
+  --wb-stat-cyan:#74d6e7; --wb-stat-violet:#b3a1ef; --wb-stat-indigo:#9aaeff;
 }
 :root[data-theme="light"] {
+  /* Give the near-white workspace a clearer frame using HeroUI's own token. */
+  --wb-chrome:var(--background-tertiary);
   --wb-send:#006579; --wb-receive:#6944af;
+  --wb-stat-cyan:#087b8e; --wb-stat-violet:#6944af; --wb-stat-indigo:#4c5fc4;
 }
 
 /* Avoid HeroUI's permanent translateZ(0) layer for idle button text in WebKit.

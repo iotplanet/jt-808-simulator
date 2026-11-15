@@ -1,4 +1,5 @@
-.dashboard-activity-card { --activity-tone:var(--success); min-width:0; }
+.dashboard-activity-card { --activity-tone:var(--wb-stat-cyan); min-width:0; }
+.dashboard-activity-card[data-metric="starts"] { --activity-tone:var(--wb-stat-violet); }
 .dashboard-activity-card[data-metric="failed"] { --activity-tone:var(--danger); }
 .dashboard-activity-card[data-metric="timeouts"] { --activity-tone:var(--warning); }
 .dashboard-activity-header-actions { display:flex; align-items:center; gap:4px; flex-shrink:0; }

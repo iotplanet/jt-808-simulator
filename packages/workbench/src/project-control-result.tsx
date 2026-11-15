@@ -1,3 +1,6 @@
+import {diagnosticPresentation} from './diagnostic-presentation';
+import {useWorkbenchTranslation} from './localization-react';
+import {translate as t} from './localization.ts';
 import {formatDateTime} from './display-time';
 import {Chip} from '@heroui/react/chip';
 import {Disclosure} from '@heroui/react/disclosure';
@@ -10,29 +13,31 @@ import type {ProjectControlReceipt} from './project-state';
 
 /** Project actions share one strip; the terminal tool tabs keep their own scope. */
 export function ProjectControlBar({project,receipt,children,reportAction}:{project:Pick<ProjectSummary,'id'|'name'>;receipt?:ProjectControlReceipt;children?:ReactNode;reportAction?:ReactNode}){
+ useWorkbenchTranslation();
  const [expanded,setExpanded]=useState(false);
  return <Disclosure className="project-control" isExpanded={expanded} onExpandedChange={setExpanded}>
-  <div className="project-run-strip">{children??<span>当前项目 {project.name}</span>}<div className="project-run-actions">{reportAction}<Disclosure.Heading><Button slot="trigger" title="查看当前项目最近一次启动或停止的返回结果">控制结果<Disclosure.Indicator/></Button></Disclosure.Heading></div></div>
+  <div className="project-run-strip">{children??<span>{t('monitor:control.current',{name:project.name})}</span>}<div className="project-run-actions">{reportAction}<Disclosure.Heading><Button slot="trigger" title={t('monitor:control.hint')}>{t('monitor:control.title')}<Disclosure.Indicator/></Button></Disclosure.Heading></div></div>
   <Disclosure.Content className="project-control-panel"><Disclosure.Body>{expanded&&<ProjectControlResult project={project} receipt={receipt}/>}</Disclosure.Body></Disclosure.Content>
  </Disclosure>;
 }
 
 /** A command receipt explains acceptance; live connection state stays in the monitor. */
 export function ProjectControlResult({project,receipt}:{project:Pick<ProjectSummary,'id'|'name'>;receipt?:ProjectControlReceipt}){
+ useWorkbenchTranslation();
  const group=receipt?.group;const member=group?.members.find(item=>item.projectId===project.id);
- if(!receipt||!group||!member)return <InlineAlert status="accent" role="status" title="暂无控制结果">当前工作台还没有此项目的启动或停止返回结果。操作后可在这里查看请求、接受状态及关联运行。</InlineAlert>;
- const operation=receipt.operation==='start'?'启动':'停止';
- const explanation=member.error?`${operation}操作未接受：${member.error.message}`:receipt.operation==='start'?'启动请求已接受。终端连接、鉴权及场景执行结果请查看终端监控。':member.runId?'停止请求已接受，执行端正在回收端点。是否已完成请查看运行生命周期。':'停止请求已接受，本次请求没有需要停止的活动运行。';
- return <section className="project-control-result" aria-label="项目控制结果">
-  <p className="hint">当前项目最近一次启动或停止操作的返回结果。请求被接受后，实际执行状态由终端监控和运行历史展示。</p>
+ if(!receipt||!group||!member)return <InlineAlert status="accent" role="status" title={t('monitor:control.empty')}>{t('monitor:control.emptyHint')}</InlineAlert>;
+ const operation=receipt.operation==='start'?t('monitor:control.start'):t('monitor:control.stop');
+ const explanation=member.error?t('monitor:control.rejected',{operation:operation,error:diagnosticPresentation(member.error).message}):receipt.operation==='start'?t('monitor:control.startAccepted'):member.runId?t('monitor:control.stopAccepted'):t('monitor:control.noActive');
+ return <section className="project-control-result" aria-label={t('monitor:control.project')}>
+  <p className="hint">{t('monitor:control.description')}</p>
   <dl className="project-facts">
-   <dt>项目</dt><dd>{project.name}</dd>
-   <dt>操作 / 接受状态</dt><dd><Chip size="sm" variant="soft" color={member.error?'danger':'success'}>{operation} · {member.error?'未接受':'已接受'}</Chip><p>{explanation}</p></dd>
-   <dt>操作时间</dt><dd>{formatDateTime(group.createdAt)}</dd>
-   <dt>请求 ID</dt><dd><code>{group.requestId}</code></dd>
-   <dt>关联运行</dt><dd>{member.runId?<code>{member.runId}</code>:'本次未关联运行'}</dd>
-   <dt>操作组 ID</dt><dd><code>{group.id}</code><small>本次请求包含 {group.members.length} 个项目，当前仅展示本项目的结果。</small></dd>
+   <dt>{t('monitor:control.projectName')}</dt><dd>{project.name}</dd>
+   <dt>{t('monitor:control.acceptance')}</dt><dd><Chip size="sm" variant="soft" color={member.error?'danger':'success'}>{operation} · {member.error?t('monitor:control.notAccepted'):t('monitor:control.accepted')}</Chip><p>{explanation}</p></dd>
+   <dt>{t('monitor:control.time')}</dt><dd>{formatDateTime(group.createdAt)}</dd>
+   <dt>{t('monitor:control.request')}</dt><dd><code>{group.requestId}</code></dd>
+   <dt>{t('monitor:control.run')}</dt><dd>{member.runId?<code>{member.runId}</code>:t('monitor:control.noRun')}</dd>
+   <dt>{t('monitor:control.group')}</dt><dd><code>{group.id}</code><small>{t('monitor:control.groupHint',{count:group.members.length})}</small></dd>
   </dl>
-  <Details summary={<>查看本项目的返回数据</>}><JsonView value={{...group,members:[member]}}/></Details>
+  <Details stateId="project-control-result:details:1" summary={<>{t('monitor:control.raw')}</>}><JsonView stateId="project-control-result:jsonview:2" value={{...group,members:[member]}}/></Details>
  </section>;
 }

@@ -1,3 +1,5 @@
+import {useWorkbenchTranslation} from './localization-react';
+import {translate as t} from './localization.ts';
 import {useViewState,ViewStateScope} from './view-state';
 import {Chip} from '@heroui/react/chip';
 import {Download,Info,X} from 'lucide-react';
@@ -28,23 +30,25 @@ export function projectCodecAdapter(adapter:ProjectAdapter,runId?:string):HostAd
     case 'codecEncode':result=await adapter.call('codecEncode',input as Operations['codecEncode']['input']);break;
     case 'codecDecode':result=await adapter.call('codecDecode',input as Operations['codecDecode']['input']);break;
     case 'event':{
-     if(!runId)throw new Error('请先选择当前项目的运行。');
+     if(!runId)throw new HostError({category:'configuration',code:'project.runRequired',message:'Select a run for the current project first.'});
      const body=await adapter.call('runPacket',{runId,eventId:String(data.eventId)});
-     if(body.state==='gap')throw new Error(`报文已清理或不可用：${body.reason}`);result=body.entry;break;
+     if(body.state==='gap')throw new HostError({category:'configuration',code:'packet.unavailable',message:`Packet unavailable: ${body.reason}`});result=body.entry;break;
     }
-    default:throw new HostError({category:'configuration',message:'此操作需要明确的项目上下文。'});
+    default:throw new HostError({category:'configuration',code:'project.contextRequired',message:'This operation requires a project context.'});
    }
    return result as never;
   },subscribe:()=>()=>{},openFile:()=>adapter.openFile(),saveFile:(name,content)=>adapter.saveFile(name,content),preference:async()=>null,setPreference:async()=>{},
  };
 }
-const runTools=[['summary','运行摘要'],['anomalies','异常上下文'],['persistence','保留与落盘'],['frozen','冻结配置'],['control','控制结果']] as const;
+const runTools=[['summary','summary'],['anomalies','anomalies'],['persistence','persistence'],['frozen','frozen'],['control','control']] as const;
 type RunTool=(typeof runTools)[number][0];
 export function ProjectMonitor({adapter,runId,project,controlResult,perform,onError}:{adapter:ProjectAdapter;runId?:string;project:ProjectSummary;controlResult?:ProjectControlReceipt;perform:Perform;onError:(e:unknown)=>void}){
- if(!runId)return <div className="project-monitor"><ProjectControlBar project={project} receipt={controlResult}/><InlineAlert status="accent" role="status" className="monitor-empty-notice" title="当前没有活动运行">点击顶部“启动”开始模拟，终端状态与收发报文会显示在这里。已结束的运行可从“运行历史”查看。</InlineAlert></div>;
+ useWorkbenchTranslation();
+ if(!runId)return <div className="project-monitor"><ProjectControlBar project={project} receipt={controlResult}/><InlineAlert status="accent" role="status" className="monitor-empty-notice" title={t('monitor:run.noActive')}>{t('monitor:run.startHint')}</InlineAlert></div>;
  return <ViewStateScope name={`run:${runId}`}><RunningMonitor key={runId} {...{adapter,runId,project,controlResult,perform,onError}}/></ViewStateScope>;
 }
 function RunningMonitor({adapter,runId,project,controlResult,perform,onError}:{adapter:ProjectAdapter;runId:string;project:ProjectSummary;controlResult?:ProjectControlReceipt;perform:Perform;onError:(e:unknown)=>void}){
+ useWorkbenchTranslation();
  const monitor=usePoll(()=>adapter.call('runMonitor',{runId}),[adapter,runId],onError,1000,'monitor');
  const [open,setOpen]=useState(false),[tool,setTool]=useViewState<RunTool>('runTool','summary');
  const [focus,setFocus]=useViewState<MonitorFocus>('anomalyFocus');
@@ -52,17 +56,17 @@ function RunningMonitor({adapter,runId,project,controlResult,perform,onError}:{a
  const run=monitor?.run,state=object(monitor?.snapshot),all=Array.isArray(state.terminals)?state.terminals:[];
  const traffic=object(object(object(state.metrics).total).traffic);
  const codec=useMemo(()=>projectCodecAdapter(adapter,runId),[adapter,runId]);
- const metrics=[['在线终端',`${all.filter(t=>object(t).state==='online').length} / ${all.length}`,'实时','success'],['成功交互',traffic.successfulOperations,'累计','accent'],['确认位置点',traffic.confirmedPositionPoints,'累计','accent'],['失败操作',traffic.failedOperations,'累计',Number(traffic.failedOperations)>0?'danger':'default']] as const;
+ const metrics=[[t('monitor:run.online'),`${all.filter(t=>object(t).state==='online').length} / ${all.length}`,'live','success'],[t('monitor:run.successful'),traffic.successfulOperations,'cumulative','accent'],[t('monitor:metrics.confirmed'),traffic.confirmedPositionPoints,'cumulative','accent'],[t('monitor:run.failed'),traffic.failedOperations,'cumulative',Number(traffic.failedOperations)>0?'danger':'default']] as const;
  return <div className="project-monitor monitor-workspace">
-  <header className="monitor-run-toolbar" aria-label="本次运行摘要"><Chip size="sm" variant="soft" color={run?.lifecycle==='running'?'success':'default'}>{run?runLifecycleLabels[run.lifecycle]:'读取运行状态…'}</Chip><div className="monitor-summary-metrics" role="group" aria-label="本次运行指标">{metrics.map(([name,value,scope,tone])=><div key={name} className="monitor-summary-metric" role="group" aria-label={name} title={`${scope==='累计'?'本次运行累计，独立于详情保留':'当前连接状态'} · ${name}`}><span>{name}</span><strong data-tone={tone}>{value===undefined?'—':String(value)}</strong><small>{scope}</small></div>)}</div><div className="monitor-run-actions">{monitor&&<RunHealthSummary run={monitor.run} snapshot={monitor.snapshot} onShowAnomalies={()=>show('anomalies')} onShowRecording={()=>show('persistence')} compact trigger={<Info size={14}/>} triggerIconOnly/>}<Button variant="ghost" onPress={()=>show('summary')}><Info size={14}/>运行详情</Button><Button variant="ghost" title="下载当前运行报告" onPress={()=>void perform(async()=>adapter.saveFile(`report-${runId}.json`,JSON.stringify(await adapter.call('runReport',{runId}),null,2)))}><Download size={14}/>下载报告</Button></div></header>
+  <header className="monitor-run-toolbar" aria-label={t('monitor:run.currentSummary')}><Chip size="sm" variant="soft" color={run?.lifecycle==='running'?'success':'default'}>{run?runLifecycleLabels[run.lifecycle]:t('monitor:run.loading')}</Chip><div className="monitor-summary-metrics" role="group" aria-label={t('monitor:run.metrics')}>{metrics.map(([name,value,scope,tone])=><div key={name} className="monitor-summary-metric" role="group" aria-label={name} title={`${scope==='cumulative'?t('monitor:run.totalHint'):t('monitor:run.connectionHint')} · ${name}`}><span>{name}</span><strong data-tone={tone}>{value===undefined?'—':String(value)}</strong><small>{t(`monitor:run.${scope}`)}</small></div>)}</div><div className="monitor-run-actions">{monitor&&<RunHealthSummary run={monitor.run} snapshot={monitor.snapshot} onShowAnomalies={()=>show('anomalies')} onShowRecording={()=>show('persistence')} compact trigger={<Info size={14}/>} triggerIconOnly/>}<Button variant="ghost" onPress={()=>show('summary')}><Info size={14}/>{t('monitor:run.details')}</Button><Button variant="ghost" title={t('monitor:run.downloadHint')} onPress={()=>void perform(async()=>adapter.saveFile(`report-${runId}.json`,JSON.stringify(await adapter.call('runReport',{runId}),null,2)))}><Download size={14}/>{t('monitor:run.download')}</Button></div></header>
   <ProjectTerminalWorkspace {...{adapter,runId,monitor,focus,perform,onError}} codecAdapter={codec} onShowRecording={()=>show('persistence')}/>
-  <Drawer.Backdrop isOpen={open} onOpenChange={setOpen}><Drawer.Content placement="right"><Drawer.Dialog className="monitor-run-drawer" aria-label="运行详情"><Drawer.Header><div><Drawer.Heading>运行详情</Drawer.Heading><p className="hint">{project.name} · 本次运行 · 所有终端</p></div><Button variant="ghost" isIconOnly aria-label="关闭运行详情" onPress={()=>setOpen(false)}><X size={16}/></Button></Drawer.Header><Drawer.Body>{open&&<ProjectToolTabs label="运行详情工具" tabs={runTools} active={tool} onSelect={setTool} className="monitor-run-tools" regionLabel="运行工具区">
+  <Drawer.Backdrop isOpen={open} onOpenChange={setOpen}><Drawer.Content placement="right"><Drawer.Dialog className="monitor-run-drawer" aria-label={t('monitor:run.details')}><Drawer.Header><div><Drawer.Heading>{t('monitor:run.details')}</Drawer.Heading><p className="hint">{t('monitor:run.context',{name:project.name})}</p></div><Button variant="ghost" isIconOnly aria-label={t('monitor:run.close')} onPress={()=>setOpen(false)}><X size={16}/></Button></Drawer.Header><Drawer.Body>{open&&<ProjectToolTabs stateId="run-tools" label={t('monitor:run.tools')} tabs={runTools.map(([id,key])=>[id,t(`monitor:run.${key}`)] as const)} active={tool} onSelect={setTool} className="monitor-run-tools" regionLabel={t('monitor:run.region')}>
    {tool==='summary'&&<><HistoryRunSummary {...{adapter,runId,onError}} summary={run} healthDetails={false}/>{monitor&&<RunHealthSummary run={monitor.run} snapshot={monitor.snapshot} onShowAnomalies={()=>setTool('anomalies')} onShowRecording={()=>setTool('persistence')}/>}</>}
    {tool==='anomalies'&&<AnomalyTool {...{adapter,runId,onError}} onFocus={(id,from,until)=>{setFocus(previous=>({id,from,until,revision:(previous?.revision??0)+1}));setOpen(false);}}/>}
    {tool==='persistence'&&<RecordingStatus monitor={monitor}/>}
    {tool==='frozen'&&<FrozenTool {...{adapter,runId,onError}}/>}
    {tool==='control'&&<ProjectControlResult project={project} receipt={controlResult}/>}
-  </ProjectToolTabs>}</Drawer.Body><Drawer.Footer><span className="hint">运行级信息，独立于当前选中的终端。</span><Button onPress={()=>setOpen(false)}>返回监控</Button></Drawer.Footer></Drawer.Dialog></Drawer.Content></Drawer.Backdrop>
+  </ProjectToolTabs>}</Drawer.Body><Drawer.Footer><span className="hint">{t('monitor:run.independent')}</span><Button onPress={()=>setOpen(false)}>{t('monitor:run.back')}</Button></Drawer.Footer></Drawer.Dialog></Drawer.Content></Drawer.Backdrop>
  </div>;
 }
 export {ProjectHistory,type ProjectHistoryState} from './project-history';

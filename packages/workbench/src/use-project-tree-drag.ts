@@ -1,3 +1,4 @@
+import {translate as t} from './localization.ts';
 import {useEffect,useRef,useState} from 'react';
 import type {PointerEvent as ReactPointerEvent} from 'react';
 
@@ -99,5 +100,5 @@ export function useProjectTreeDrag(options:Options){
   doc.addEventListener('pointercancel',cancelPointer,true);doc.addEventListener('lostpointercapture',cancelPointer,true);
   doc.addEventListener('keydown',key,true);doc.addEventListener('visibilitychange',visibility);view.addEventListener('blur',cancel);
  };
- return {rootRef,previewRef,source,target,start,hint:target?`放到 ${target.name} ${target.edge==='before'?'之前':'之后'}`:'拖到其他项目之前或之后；Esc 取消'};
+ return {rootRef,previewRef,source,target,start,hint:target?t(target.edge==='before'?'shell:dropBefore':'shell:dropAfter',{name:target.name}):t('shell:dragHint')};
 }

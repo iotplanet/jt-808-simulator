@@ -195,7 +195,7 @@ impl ProjectService {
             let current = summary(tx,user.id(),&project_id)?;
             if current.revision != expected_revision { return Err(revision_conflict()); }
             if current.auto_run_on_host_start && !recovery_ready {
-                return Err(invalid("automatic running requires a valid, independently prepared recovery entry", "execution.recovery"));
+                return Err(invalid("automatic running requires a valid, independently prepared recovery entry", "execution.recovery").with_code("project.recoveryRequired"));
             }
             let revision = expected_revision.checked_add(1).ok_or_else(revision_conflict)?;
             let now = timestamp();
@@ -426,7 +426,8 @@ pub(crate) fn validate_recovery(config: &ProjectConfig) -> Result<()> {
         RecoveryEntry::Disabled {} => Err(invalid(
             "automatic running requires an explicit recovery entry",
             "execution.recovery",
-        )),
+        )
+        .with_code("project.recoveryRequired")),
         RecoveryEntry::Builtin {} => {
             if config.profile.groups.iter().any(|g| {
                 !g.scenario
@@ -437,17 +438,18 @@ pub(crate) fn validate_recovery(config: &ProjectConfig) -> Result<()> {
                 return Err(invalid(
                     "custom scenarios require an explicit recovery scenario",
                     "execution.recovery",
-                ));
+                )
+                .with_code("project.recoveryRequired"));
             }
             Ok(())
         }
         RecoveryEntry::Scenario { reference } => {
             validate_resource_name(reference)?;
             if !config.resources.contains_key(reference) {
-                return Err(invalid(
-                    "missing recovery scenario",
-                    "execution.recovery.reference",
-                ));
+                return Err(
+                    invalid("missing recovery scenario", "execution.recovery.reference")
+                        .with_code("project.recoveryRequired"),
+                );
             }
             Ok(())
         }
@@ -519,6 +521,7 @@ fn revision_conflict() -> SimulatorError {
         "project changed; reload the saved revision before saving again",
     )
     .at("expectedRevision")
+    .with_code("project.revisionConflict")
 }
 
 pub(crate) fn summary(c: &Connection, owner: &str, id: &str) -> Result<ProjectSummary> {
@@ -789,19 +792,19 @@ mod tests {
             .unwrap();
         assert_eq!(saved.summary.revision, 2);
         assert_eq!(saved.summary.name, "改名");
-        assert!(
-            projects
-                .save(
-                    &alice,
-                    original.summary.id.clone(),
-                    1,
-                    "stale".into(),
-                    "".into(),
-                    config()
-                )
-                .await
-                .is_err()
-        );
+        let conflict = projects
+            .save(
+                &alice,
+                original.summary.id.clone(),
+                1,
+                "stale".into(),
+                "".into(),
+                config(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(conflict.code.as_deref(), Some("project.revisionConflict"));
+        assert_eq!(conflict.path.as_deref(), Some("expectedRevision"));
         let historical = projects
             .get(&alice, original.summary.id.clone(), Some(1))
             .await

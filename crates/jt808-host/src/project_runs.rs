@@ -1702,7 +1702,7 @@ fn page_limit(limit: u32) -> Result<()> {
     Ok(())
 }
 fn conflict(message: &str) -> SimulatorError {
-    SimulatorError::new(ErrorCategory::Conflict, message)
+    SimulatorError::new(ErrorCategory::Conflict, message).with_code("control.conflict")
 }
 fn occupied(reservation: &(String, String)) -> SimulatorError {
     conflict(&format!(
@@ -1710,6 +1710,9 @@ fn occupied(reservation: &(String, String)) -> SimulatorError {
         reservation.1, reservation.0
     ))
     .at("projects")
+    .with_code("project.phoneOccupied")
+    .with_param("phone", &reservation.1)
+    .with_param("target", &reservation.0)
 }
 fn internal_overlap(
     reservation: &(String, String),
@@ -1721,6 +1724,11 @@ fn internal_overlap(
         reservation.1, reservation.0
     ))
     .at("projects")
+    .with_code("project.phoneOverlap")
+    .with_param("phone", &reservation.1)
+    .with_param("target", &reservation.0)
+    .with_param("previous", previous)
+    .with_param("current", current)
 }
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))

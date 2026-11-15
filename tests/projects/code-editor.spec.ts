@@ -5,7 +5,7 @@ import {initialProject} from '../../packages/workbench/src/project-state';
 const origin='http://127.0.0.1:1426';
 async function rpc(page:Page,operation:string,input:unknown){const response=await page.request.post('/api/v1/rpc',{headers:{Origin:origin},data:{operation,input}});expect(response.ok(),await response.text()).toBeTruthy();return response.json();}
 async function register(page:Page){await page.goto('/');await page.getByRole('button',{name:'注册账号',exact:true}).click();await page.getByLabel('用户名',{exact:true}).fill(`editor-${Date.now()}`);await page.getByLabel('密码',{exact:true}).fill('test-password');await page.getByRole('button',{name:'注册并登录',exact:true}).click();await expect(page.getByText('执行端已连接',{exact:true})).toBeVisible();}
-async function theme(page:Page,value:'dark'|'light'){await page.getByRole('button',{name:/主题$/}).click();await page.getByRole('menu',{name:'主题',exact:true}).getByRole('menuitemradio',{name:value==='dark'?'经典深色':'明亮浅色',exact:true}).click();await expect(page.locator('html')).toHaveAttribute('data-theme',value);}
+async function theme(page:Page,value:'dark'|'light'){await page.getByRole('button',{name:/主题$/}).click();await page.getByRole('menu',{name:'主题',exact:true}).getByRole('menuitemradio',{name:value==='dark'?'月之暗面':'月之亮面',exact:true}).click();await expect(page.locator('html')).toHaveAttribute('data-theme',value);}
 
 test('code editors load on demand, preserve exact drafts and formatting undo, and adapt to both themes',async({page})=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));

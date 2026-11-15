@@ -1,10 +1,10 @@
 export const projectSortOptions=[
- ['manual','手动排序 · 拖动调整'],
- ['createdAsc','创建时间 · 最早优先'],
- ['createdDesc','创建时间 · 最新优先'],
- ['updatedDesc','修改时间 · 最新优先'],
- ['nameAsc','名称 · 升序'],
- ['nameDesc','名称 · 降序'],
+ ['manual','shell:sort.manual'],
+ ['createdAsc','shell:sort.createdAsc'],
+ ['createdDesc','shell:sort.createdDesc'],
+ ['updatedDesc','shell:sort.updatedDesc'],
+ ['nameAsc','shell:sort.nameAsc'],
+ ['nameDesc','shell:sort.nameDesc'],
 ] as const;
 export type ProjectSort=(typeof projectSortOptions)[number][0];
 export interface ProjectTreePreferences {sort:ProjectSort;expanded:string[]}

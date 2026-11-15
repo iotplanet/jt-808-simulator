@@ -1,10 +1,11 @@
+import {translate as t} from './localization.ts';
 import type {Edition,ProjectConfig,SharedResourceSummary} from './contracts.ts';
 import type {ProjectAdapter} from './project-contracts.ts';
 import {formatDateTime} from './display-time.ts';
 
 export function sharedScenarioIssue(resource:Pick<SharedResourceSummary,'compatibleVersions'>,versions:readonly Edition[]):string|undefined {
  const supported=resource.compatibleVersions;
- if(supported&&versions.some(version=>!supported.includes(version)))return `适用 ${supported.join(' / ')}；当前终端包含不兼容版本，请选择其他场景。`;
+ if(supported&&versions.some(version=>!supported.includes(version)))return t('scenarios:selection.incompatible',{versions:supported.join(' / ')});
 }
 
 /** Reuse only the identical pinned origin; never overwrite a project-local scene. */
@@ -24,9 +25,9 @@ export function sharedScenarioPath(config:ProjectConfig,resource:Pick<SharedReso
 
 /** Selecting a public scene materializes exact source + pinned metadata before assigning it. */
 export async function selectSharedScenario(adapter:ProjectAdapter,config:ProjectConfig,resource:SharedResourceSummary,versions:readonly Edition[],groupIndex?:number):Promise<ProjectConfig> {
- if(groupIndex!==undefined&&!config.profile.groups[groupIndex])throw new Error('终端分组已变化，请重新选择场景。');
+ if(groupIndex!==undefined&&!config.profile.groups[groupIndex])throw new Error(t('scenarios:selection.groupChanged'));
  const source=await adapter.call('sharedResourceGet',{resourceId:resource.id,revision:resource.revision});
- if(source.deleted||source.data.kind!=='scenario')throw new Error('此公共场景已删除或不可用，请刷新场景列表。');
+ if(source.deleted||source.data.kind!=='scenario')throw new Error(t('scenarios:selection.deleted'));
  const issue=sharedScenarioIssue(source,versions);if(issue)throw new Error(issue);
  const path=sharedScenarioPath(config,source);
  const next=await adapter.call('sharedResourceApply',{resourceId:source.id,revision:source.revision,target:{type:'scenario',path},config});

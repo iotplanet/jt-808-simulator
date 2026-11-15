@@ -2,8 +2,8 @@ import {counter} from './dashboard-model.ts';
 
 export type ActivityRange='day'|'week'|'month';
 export type ActivityMetric='traffic'|'starts'|'failed'|'timeouts';
-export const activityRanges=[['day','当天'],['week','近一周'],['month','近一月']] as const;
-export const activityMetrics=[['traffic','收发帧数'],['starts','启动次数'],['failed','失败请求'],['timeouts','请求超时']] as const;
+export const activityRanges=[['day','dashboard:day'],['week','dashboard:week'],['month','dashboard:month']] as const;
+export const activityMetrics=[['traffic','dashboard:frameCount'],['starts','dashboard:starts'],['failed','dashboard:failed'],['timeouts','dashboard:requestTimeout']] as const;
 export interface ActivityCounts {sentFrames:string;receivedFrames:string;failedOperations:string;timedOutOperations:string;starts:string}
 export interface ActivityData {from:string;until:string;collectedAt:string;hours:{at:string;counts:ActivityCounts;hasMetrics:boolean}[]}
 export interface ActivityCell {date:string;hour:number;at:number;counts:ActivityCounts;hasMetrics:boolean;future:boolean}

@@ -206,14 +206,8 @@ fn read_sync(
     expected_size: u64,
     expected_checksum: &str,
 ) -> Result<Value> {
-    let target = path(root, run, relative)?;
-    let file = File::open(target)
-        .map_err(|_| io_error("report file is missing or unreadable; retained report has a gap"))?;
-    let size = file.metadata().map_err(io_error)?.len();
-    if size != expected_size || size > MAX_REPORT_BYTES {
-        return Err(io_error("report size mismatch; retained report has a gap"));
-    }
-    let mut bytes = Vec::with_capacity(size as usize);
+    let file = indexed_file(root, run, relative, expected_size)?;
+    let mut bytes = Vec::with_capacity(expected_size as usize);
     file.take(MAX_REPORT_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(io_error)?;
@@ -230,6 +224,51 @@ fn read_sync(
         ));
     }
     serde_json::from_slice(&bytes).map_err(io_error)
+}
+
+fn indexed_file(root: &Path, run: &str, relative: &str, expected_size: u64) -> Result<File> {
+    let target = path(root, run, relative)?;
+    let file = File::open(target)
+        .map_err(|_| io_error("report file is missing or unreadable; retained report has a gap"))?;
+    let size = file.metadata().map_err(io_error)?.len();
+    if size != expected_size || size > MAX_REPORT_BYTES {
+        return Err(io_error("report size mismatch; retained report has a gap"));
+    }
+    Ok(file)
+}
+
+/// Indexed reports were validated before atomic publication. Matching all bytes
+/// against that seal proves they are unchanged without decoding their JSON again.
+/// Keep startup memory independent of report size; reads still validate the body.
+fn verify_indexed_sync(
+    root: &Path,
+    run: &str,
+    relative: &str,
+    expected_size: u64,
+    expected_checksum: &str,
+) -> Result<()> {
+    let mut file = indexed_file(root, run, relative, expected_size)?.take(expected_size + 1);
+    let mut hash = Sha256::new();
+    let mut buffer = [0; 64 * 1024];
+    let mut size = 0;
+    loop {
+        let read = match file.read(&mut buffer) {
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(io_error(error)),
+        };
+        if read == 0 {
+            break;
+        }
+        size += read as u64;
+        hash.update(&buffer[..read]);
+    }
+    if size != expected_size || format!("{:x}", hash.finalize()) != expected_checksum {
+        return Err(io_error(
+            "report checksum mismatch; retained report has a gap",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) async fn reconcile(db: &WorkspaceDatabase) -> Result<()> {
@@ -282,7 +321,14 @@ pub(crate) async fn reconcile(db: &WorkspaceDatabase) -> Result<()> {
         }
         for (id, owner, run, relative, size, checksum) in rows {
             after = id.clone();
-            let result = read(db.root().to_owned(), run.clone(), relative, size, checksum).await;
+            let root = db.root().to_owned();
+            let selected_run = run.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                verify_indexed_sync(&root, &selected_run, &relative, size, &checksum)
+            })
+            .await
+            .map_err(io_error)
+            .and_then(|result| result);
             if result.is_err() {
                 db.transaction(move |tx| {
                     tx.execute("UPDATE artifact_indices SET gap_json='{\"reason\":\"reportMissingOrCorrupt\"}' WHERE id=?1 AND user_id=?2",params![id,owner]).map_err(io_error)?;
@@ -315,6 +361,60 @@ mod tests {
             "integrations":{"comparison":{"counts":{"completed":100,"different":7},"requiredFailures":7,
                 "finished":true,"records":[{"trace":"x".repeat(128*1024)}],"droppedRecords":4,"retainedBytes":131072}}
         })).unwrap()
+    }
+
+    #[tokio::test]
+    async fn startup_seals_detect_same_size_changes_beyond_the_stream_buffer() {
+        let root =
+            std::env::temp_dir().join(format!("jt808-report-seal-{}", crate::storage::identity()));
+        let original = report();
+        let run = original.run_id.clone();
+        let bytes = serde_json::to_vec(&original).unwrap();
+        let published = publish(root.clone(), run.clone(), bytes.clone(), 0)
+            .await
+            .unwrap();
+        let verify = || {
+            verify_indexed_sync(
+                &root,
+                &run,
+                &published.relative,
+                published.size,
+                &published.checksum,
+            )
+        };
+        verify().unwrap();
+        let file = root.join(&published.relative);
+        let mut changed = bytes.clone();
+        assert_eq!(changed[100_000], b'x');
+        changed[100_000] = b'y';
+        assert!(serde_json::from_slice::<RunReport>(&changed).is_ok());
+        std::fs::write(&file, &changed).unwrap();
+        assert!(verify().unwrap_err().message.contains("checksum mismatch"));
+        assert!(
+            read_sync(
+                &root,
+                &run,
+                &published.relative,
+                published.size,
+                &published.checksum
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), changed);
+        std::fs::write(&file, &bytes).unwrap();
+        verify().unwrap();
+        assert_eq!(
+            read_sync(
+                &root,
+                &run,
+                &published.relative,
+                published.size,
+                &published.checksum
+            )
+            .unwrap(),
+            serde_json::from_slice::<Value>(&bytes).unwrap()
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

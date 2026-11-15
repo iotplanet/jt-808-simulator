@@ -482,20 +482,24 @@ async fn final_report_is_immutable_on_retry_and_missing_or_corrupt_files_are_vis
             .get("stale")
             .is_none()
     );
-    std::fs::write(&file, b"partial document").unwrap();
-    f.restart().await;
-    assert!(
-        f.runs
-            .get(&f.alice, id.clone())
-            .await
-            .unwrap()
-            .health
-            .reasons
-            .iter()
-            .any(|s| s == "report missing or corrupt")
-    );
-    assert!(f.runs.report(&f.alice, id.clone()).await.is_err());
-    assert_eq!(std::fs::read(&file).unwrap(), b"partial document");
+    let mut changed = original.clone();
+    changed[0] = b'[';
+    for damaged in [changed, b"partial document".to_vec()] {
+        std::fs::write(&file, &damaged).unwrap();
+        f.restart().await;
+        assert!(
+            f.runs
+                .get(&f.alice, id.clone())
+                .await
+                .unwrap()
+                .health
+                .reasons
+                .iter()
+                .any(|s| s == "report missing or corrupt")
+        );
+        assert!(f.runs.report(&f.alice, id.clone()).await.is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), damaged);
+    }
     // A repair restores precisely the indexed bytes. Never fabricate a new
     // successful report from a checkpoint to cover a damaged final artifact.
     std::fs::write(&file, &original).unwrap();
@@ -997,6 +1001,12 @@ async fn group_preflight_is_all_or_nothing_and_reservations_are_global_and_priva
         .await
         .unwrap_err();
     assert_eq!(error.category, ErrorCategory::Conflict);
+    assert_eq!(error.code.as_deref(), Some("project.phoneOccupied"));
+    assert_eq!(error.message_params["phone"], "1");
+    let metadata = serde_json::to_string(&error).unwrap();
+    assert!(!metadata.contains(&a.project_id));
+    assert!(!metadata.contains(&accepted.id));
+    assert!(!metadata.contains(f.alice.id()));
     assert!(!error.message.contains(&a.project_id));
     assert!(!error.message.contains(&accepted.id));
     assert!(!error.message.contains(f.alice.id()));
@@ -1443,11 +1453,14 @@ async fn recovery_entry_is_explicit_and_does_not_replay_old_pending_business() {
     input.resources.insert("once.json".into(),json!({"formatVersion":1,"name":"once","steps":[{"id":"connect","type":"connect"},{"id":"once","type":"send","message":{"type":"heartbeat"}},{"id":"pending","type":"wait","request":"once","timeout":"1h"}]}).to_string());
     input.execution.recovery = crate::RecoveryEntry::Disabled {};
     let selected = f.project(&f.alice, "custom", input.clone()).await;
-    assert!(
-        f.projects
-            .set_auto_run(&f.alice, selected.project_id.clone(), true)
-            .await
-            .is_err()
+    let recovery_error = f
+        .projects
+        .set_auto_run(&f.alice, selected.project_id.clone(), true)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        recovery_error.code.as_deref(),
+        Some("project.recoveryRequired")
     );
     input.execution.recovery = crate::RecoveryEntry::Scenario {
         reference: "resume.json".into(),

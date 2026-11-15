@@ -35,7 +35,7 @@ test('manual results and outstanding requests are bounded; rejected calls releas
  assert.equal(store.read(store.key('run','39')).result.state,'sent');
  const pending=[];const busy=new ManualInteractions({call:()=>new Promise((resolve,reject)=>pending.push({resolve,reject}))});
  const tasks=Array.from({length:16},(_,i)=>busy.send({runId:'run',terminalId:String(i),rawHex:'7E'}));
- await assert.rejects(busy.send({runId:'run',terminalId:'17',rawHex:'7E'}),/等待/);
+ await assert.rejects(busy.send({runId:'run',terminalId:'17',rawHex:'7E'}),error=>error.detail.code==='interaction.busy');
  pending[0].reject(new Error('terminal offline'));for(const request of pending.slice(1))request.resolve({state:'sent'});
  await Promise.all(tasks);assert.equal(busy.read(busy.key('run','0')).pending,false);
  assert.equal(busy.read(busy.key('run','0')).error,'terminal offline');

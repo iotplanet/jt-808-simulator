@@ -449,7 +449,7 @@ impl ProjectService {
 }
 
 fn conflict(message: &str) -> SimulatorError {
-    SimulatorError::new(ErrorCategory::Conflict, message)
+    SimulatorError::new(ErrorCategory::Conflict, message).with_code("resource.conflict")
 }
 fn page_limit(limit: u32) -> Result<()> {
     if !(1..=100).contains(&limit) {

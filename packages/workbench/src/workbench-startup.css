@@ -1,0 +1,16 @@
+.workbench-startup {
+  width:min(500px,100%);
+  padding:clamp(20px,4vw,28px);
+  gap:0;
+}
+.workbench-startup-brand { flex-direction:row; align-items:center; gap:16px; }
+.workbench-startup-brand>div:last-child { min-width:0; }
+.workbench-startup-brand h1 { margin:0 0 4px; font-size:24px; font-weight:600; line-height:1.3; letter-spacing:-.025em; }
+.workbench-startup-mark { display:grid; place-items:center; flex:none; width:54px; height:54px; border-radius:16px; background:var(--accent-soft); color:var(--accent-soft-foreground); }
+.workbench-startup-loading { padding-block:30px 26px; gap:10px; }
+.workbench-startup-status { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px 16px; }
+.workbench-startup-status>[role="status"] { font-size:14px; font-weight:500; }
+.workbench-startup-loading>.progress-bar { margin-top:8px; }
+.workbench-startup-footer { justify-content:space-between; flex-wrap:wrap; gap:12px 24px; padding-top:18px; border-top:1px solid var(--separator); color:var(--muted); font-size:11px; }
+.workbench-startup-footer>span { display:inline-flex; align-items:center; gap:8px; }
+.workbench-startup-editions { font-variant-numeric:tabular-nums; }

@@ -64,6 +64,16 @@ impl ProjectConfig {
                         ),
                         format!("profile.groups[{index}].server.port"),
                     )
+                    .with_code("project.missingTransportPort")
+                    .with_param("index", (index + 1).to_string())
+                    .with_param(
+                        "transport",
+                        if transport == Transport::Tcp {
+                            "TCP"
+                        } else {
+                            "UDP"
+                        },
+                    )
                 })?;
             let endpoint = ServerAddress {
                 transport,

@@ -1,3 +1,4 @@
+import {translate as t} from './localization.ts';
 import {parseTree,type ParseError} from 'jsonc-parser';
 import {parseAbsolute} from '@internationalized/date';
 import {patchScenario} from './scenario-visual-model.ts';
@@ -14,50 +15,50 @@ const u64=18446744073709551615n;
 
 function durationMillis(value:unknown):bigint{
  const match=typeof value==='string'&&/^(\d+)(ms|s|m|h)$/.exec(value);
- if(!match||match[1].length>128)throw new Error('时长须为整数并带 ms / s / m / h 单位。');
+ if(!match||match[1].length>128)throw new Error(t('projects:advanced.invalidDuration'));
  const milliseconds=BigInt(match[1])*({ms:1n,s:1000n,m:60000n,h:3600000n}[match[2]]!);
- if(milliseconds===0n||milliseconds>u64)throw new Error('时长必须大于 0，且换算为毫秒后不超过 18446744073709551615。');
+ if(milliseconds===0n||milliseconds>u64)throw new Error(t('projects:advanced.durationRange'));
  return milliseconds;
 }
 
 /** Read only known scalar tokens; reject unsafe numbers before converting them for the RPC contract. */
 export function inspectAdvanced(section:AdvancedSection,text:string):{value:Record<string,Json>;error?:undefined}|{value?:undefined;error:string}{
  try{
-  if(text.length>65536)throw new Error('配置超过 64 KiB，请精简后继续编辑。');
+  if(text.length>65536)throw new Error(t('projects:advanced.tooLarge'));
   const errors:ParseError[]=[],root=parseTree(text,errors,{allowTrailingComma:false,disallowComments:true});
-  if(!root||errors.length)throw new Error('JSON 尚未完整或存在语法错误，请继续编辑。');
-  if(root.type!=='object')throw new Error('配置必须是 JSON 对象。');
+  if(!root||errors.length)throw new Error(t('projects:advanced.invalidJson'));
+  if(root.type!=='object')throw new Error(t('projects:advanced.objectRequired'));
   const value:Record<string,Json>={},seen=new Set<string>();
   for(const property of root.children??[]){
    const [keyNode,node]=property.children!,key=String(keyNode.value);
-   if(seen.has(key))throw new Error(`字段 ${key} 重复，请保留一份。`);seen.add(key);
-   if(!Object.hasOwn(section==='limits'?limitDefaults:generationDefaults,key))throw new Error(`不支持字段 ${key}；原文已保留，请在 JSON 中修正。`);
+   if(seen.has(key))throw new Error(t('projects:advanced.duplicateField',{field:key}));seen.add(key);
+   if(!Object.hasOwn(section==='limits'?limitDefaults:generationDefaults,key))throw new Error(t('projects:advanced.unknownField',{field:key}));
    const fail=(message:string):never=>{throw new Error(`${key}：${message}`);};
    if(section==='limits'){
     if((durationLimitKeys as readonly string[]).includes(key)){
      try{durationMillis(node.value);}catch(error){fail((error as Error).message);}value[key]=node.value;
     }else{
      const raw=text.slice(node.offset,node.offset+node.length);
-     if(node.type!=='number'||!/^\d+$/.test(raw))fail('须为整数。');
+     if(node.type!=='number'||!/^\d+$/.test(raw))fail(t('projects:advanced.integerRequired'));
      const number=BigInt(raw),minimum=['businessRetries','reconnectAttempts'].includes(key)?0n:key==='maxWireFrameBytes'?3n:1n,maximum=key==='maxBodyBytesPerFrame'?1023n:4294967295n;
-     if(number<minimum||number>maximum)fail(`范围为 ${minimum}～${maximum}。`);
+     if(number<minimum||number>maximum)fail(t('projects:advanced.numberRange',{minimum:minimum,maximum:maximum}));
      value[key]=Number(number);
     }
    }else if(key==='seed'){
     if(node.type==='null'){value[key]=null;continue;}
-    if(node.type!=='string'||!/^\d{1,128}$/.test(node.value)||BigInt(node.value)>u64)fail('须为 0～18446744073709551615 的十进制字符串，或 null。');
+    if(node.type!=='string'||!/^\d{1,128}$/.test(node.value)||BigInt(node.value)>u64)fail(t('projects:advanced.invalidSeed'));
     value[key]=node.value;
    }else if(key==='fixedTime'){
     if(node.type==='null'){value[key]=null;continue;}
-    if(node.type!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(node.value)||!Number.isFinite(Date.parse(node.value)))fail('须为带时区的 RFC 3339 时间，或 null。');
-    try{parseAbsolute(node.value,'UTC');}catch{fail('日期或时区无效，请检查年月日与时间。');}
+    if(node.type!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(node.value)||!Number.isFinite(Date.parse(node.value)))fail(t('projects:advanced.invalidTimestamp'));
+    try{parseAbsolute(node.value,'UTC');}catch{fail(t('projects:advanced.invalidDate'));}
     value[key]=node.value;
    }else{
-    if(node.type!=='string'||!/^([+-])(\d{2}):(\d{2})$/.test(node.value)||Number(node.value.slice(1,3))>23||Number(node.value.slice(4))>59)fail('须为 +08:00 这样的时区偏移，小时 00～23、分钟 00～59。');
+    if(node.type!=='string'||!/^([+-])(\d{2}):(\d{2})$/.test(node.value)||Number(node.value.slice(1,3))>23||Number(node.value.slice(4))>59)fail(t('projects:advanced.invalidOffset'));
     value[key]=node.value;
    }
   }
-  if(section==='limits'&&durationMillis(value.maxBackoff??limitDefaults.maxBackoff)<durationMillis(value.initialBackoff??limitDefaults.initialBackoff))throw new Error('最大退避不能小于初始退避。');
+  if(section==='limits'&&durationMillis(value.maxBackoff??limitDefaults.maxBackoff)<durationMillis(value.initialBackoff??limitDefaults.initialBackoff))throw new Error(t('projects:advanced.backoffOrder'));
   return {value};
  }catch(error){return {error:(error as Error).message};}
 }

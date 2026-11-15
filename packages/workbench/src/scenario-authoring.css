@@ -17,7 +17,7 @@
 .scenario-template-field>.label,.scenario-template-selector { text-align:end; }
 .scenario-template-field>.field-help-label { justify-content:flex-end; }
 .scenario-template-selector>.wb-select { min-width:0; text-align:start; }
-.scenario-template-field .label { white-space:nowrap; }
+.scenario-template-field .label { min-width:0; white-space:normal; overflow-wrap:anywhere; }
 .scenario-template-parameters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); gap:16px; }
 .scenario-template-inputs { display:grid; gap:14px; align-content:start; }
 .scenario-template-summary { margin:14px 0 0; padding-top:12px; border-top:1px solid var(--separator); color:var(--muted); font-size:12px; line-height:1.7; }

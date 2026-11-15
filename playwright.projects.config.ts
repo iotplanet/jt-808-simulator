@@ -7,7 +7,7 @@ export default defineConfig({
     outputDir: '.local/playwright-projects',
     timeout: 45000,
     workers: 1,
-    use: {baseURL: origin, viewport: {width: 1440, height: 1000}, ...(browserExecutable ? {launchOptions: {executablePath: browserExecutable}} : {})},
+    use: {baseURL: origin, locale:'zh-CN', viewport: {width: 1440, height: 1000}, ...(browserExecutable ? {launchOptions: {executablePath: browserExecutable}} : {})},
     webServer: [{command: 'node scripts/project-e2e-server.mjs', url: origin, reuseExistingServer: false}],
     reporter: 'list'
 });

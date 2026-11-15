@@ -1,14 +1,19 @@
 import {memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef} from 'react';
 import CodeMirror,{EditorState,type BasicSetupOptions} from '@uiw/react-codemirror';
 import {EditorView,keymap,type ViewUpdate} from '@codemirror/view';
-import {json,jsonParseLinter} from '@codemirror/lang-json';
+import {json} from '@codemirror/lang-json';
 import {StreamLanguage,foldState} from '@codemirror/language';
 import {historyField} from '@codemirror/commands';
 import {useViewContext} from './view-state';
 import {linter} from '@codemirror/lint';
+import {parseTree,printParseErrorCode,type ParseError} from 'jsonc-parser';
+import {translate} from './localization';
+import {search} from '@codemirror/search';
 import {useResolvedTheme} from './theme';
 import {codeEditorTheme,codeHighlight} from './code-editor-theme';
 import type {CodeLanguage} from './code-editor-utils';
+import {useWorkbenchTranslation} from './localization-react';
+import {editorPhrases,refreshSearchPanelLanguage} from './code-editor-phrases';
 
 const hexLanguage=StreamLanguage.define({
   token(stream){
@@ -20,15 +25,16 @@ const hexLanguage=StreamLanguage.define({
 });
 
 interface Props {
-  value:string;label:string;language:CodeLanguage;readOnly:boolean;wrap:boolean;
+  value:string;label:string;stateId:string;language:CodeLanguage;readOnly:boolean;wrap:boolean;
   onChange:(value:string)=>void;
   onReady:(view:EditorView|null)=>void;
   onPosition:(line:number,column:number)=>void;
   onFormat:()=>void;
 }
-export default memo(function CodeEditorEngine({value,label,language,readOnly,wrap,onChange,onReady,onPosition,onFormat}:Props){
+export default memo(function CodeEditorEngine({value,label,stateId,language,readOnly,wrap,onChange,onReady,onPosition,onFormat}:Props){
   const context=useViewContext(),viewRef=useRef<EditorView|null>(null),restoreFrame=useRef(0);
-  const stateKey=`editor:${language}:${label}`;
+  const stateKey=`editor:${language}:${stateId}`;
+  const {language:locale}=useWorkbenchTranslation();
   const saved=useMemo(()=>context?.store.read<{json:Record<string,unknown>;top:number;left:number}>(context.scope,stateKey)?.value,[context,stateKey]);
   const fields=useMemo(()=>({history:historyField,fold:foldState}),[]);
   const initialState=useMemo(()=>saved?.json.doc===value?{json:saved.json,fields}:undefined,[]);
@@ -39,11 +45,14 @@ export default memo(function CodeEditorEngine({value,label,language,readOnly,wra
     codeEditorTheme(theme==='dark'),
     codeHighlight,
     EditorState.tabSize.of(2),
+    search(),
+    EditorState.phrases.of(editorPhrases[locale]),
+    EditorView.updateListener.of(refreshSearchPanelLanguage),
     EditorView.contentAttributes.of({'aria-label':label,'aria-readonly':String(readOnly),spellcheck:'false',autocapitalize:'off',autocorrect:'off'}),
     ...(wrap?[EditorView.lineWrapping]:[]),
-    ...(language==='json'?[json(),...(!readOnly?[linter(jsonParseLinter(),{delay:500})]:[])]:language==='hex'?[hexLanguage]:[]),
+    ...(language==='json'?[json(),...(!readOnly?[linter(view=>{const errors:ParseError[]=[];parseTree(view.state.doc.toString(),errors,{allowTrailingComma:false,disallowComments:true});return errors.map(error=>({from:error.offset,to:Math.min(view.state.doc.length,error.offset+error.length),severity:'error' as const,message:translate('editors:jsonSyntax',{code:printParseErrorCode(error.error)})}));},{delay:500})]:[])]:language==='hex'?[hexLanguage]:[]),
     ...(!readOnly&&language==='json'?[keymap.of([{key:'Mod-Shift-f',run:()=>{onFormat();return true;}}])]:[]),
-  ],[theme,label,language,readOnly,wrap,onFormat]);
+  ],[theme,label,language,locale,readOnly,wrap,onFormat]);
   const basicSetup=useMemo<BasicSetupOptions>(()=>({
     lineNumbers:true,foldGutter:language==='json',highlightActiveLine:!readOnly,highlightActiveLineGutter:!readOnly,
     bracketMatching:language==='json',closeBrackets:!readOnly&&language==='json',autocompletion:false,

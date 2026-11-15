@@ -15,7 +15,7 @@ async function choose(page:Page,label:string,value:string){
   const radio=radioGroup.getByRole('radio').and(radioGroup.locator(`[value=${JSON.stringify(value)}]`));
   await radio.locator('xpath=ancestor::*[@data-slot="radio"]').locator('[data-slot="radio-content"]').click();await expect(radio).toBeChecked();return;
  }
- await page.locator(`button[aria-label=${JSON.stringify(label)}]`).click();const list=label==='主题'?page.getByRole('menu',{name:'主题',exact:true}):page.getByRole('listbox');if(label==='主题')await list.getByRole('menuitemradio',{name:({dark:'经典深色',light:'明亮浅色',system:'跟随系统'} as Record<string,string>)[value],exact:true}).click();else await list.locator(`[data-value=${JSON.stringify(value)}]`).click();await expect(list).toHaveCount(0);}
+ await page.locator(`button[aria-label=${JSON.stringify(label)}]`).click();const list=label==='主题'?page.getByRole('menu',{name:'主题',exact:true}):page.getByRole('listbox');if(label==='主题')await list.getByRole('menuitemradio',{name:({dark:'月之暗面',light:'月之亮面',system:'随光而行'} as Record<string,string>)[value],exact:true}).click();else await list.locator(`[data-value=${JSON.stringify(value)}]`).click();await expect(list).toHaveCount(0);}
 async function projectAction(page:Page,name:string){await page.getByRole('button',{name:'更多项目操作',exact:true}).click();await page.getByRole('menuitem',{name,exact:true}).click();await expect(page.getByRole('menu',{name:'更多项目操作',exact:true})).toHaveCount(0);}
 async function chooseDurationUnit(page:Page,label:string,unit:string){await page.getByRole('button',{name:`${label}单位`,exact:true}).click();const menu=page.getByRole('menu',{name:`${label}单位`,exact:true});await menu.locator(`[data-value=${JSON.stringify(unit)}]`).click();await expect(menu).toHaveCount(0);}
 async function revisionAction(page:Page,name:string){await page.getByRole('button',{name:'修订与兼容导出',exact:true}).click();await page.getByRole('menuitem',{name,exact:true}).click();await expect(page.getByRole('menu',{name:'修订与兼容导出',exact:true})).toHaveCount(0);}
@@ -88,7 +88,7 @@ test('shared account UI changes password, expires other sessions and keeps runni
  const c=config();c.profile.groups=c.profile.groups.map(g=>({...g,count:1,range:{start:g.range.start,end:g.range.start}}));
  const project=await rpc(page,'projectCreate',{name:'会话退出不停止',description:'',config:c});
  const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'keep-running',projects:[{projectId:project.summary.id,revision:1}]});
- const second=await browser.newContext();const peer=await second.newPage();await peer.goto(origin);await peer.getByLabel('用户名',{exact:true}).fill(username);await peer.getByLabel('密码',{exact:true}).fill('test-password');await peer.getByRole('button',{name:'登录工作台',exact:true}).click();await expect(peer.getByRole('treeitem',{name:'会话退出不停止'})).toBeVisible();
+ const second=await browser.newContext({locale:'zh-CN'});const peer=await second.newPage();await peer.goto(origin);await peer.getByLabel('用户名',{exact:true}).fill(username);await peer.getByLabel('密码',{exact:true}).fill('test-password');await peer.getByRole('button',{name:'登录工作台',exact:true}).click();await expect(peer.getByRole('treeitem',{name:'会话退出不停止'})).toBeVisible();
  await accountAction(page,'修改密码');await page.getByLabel('当前密码',{exact:true}).fill('test-password');await page.getByLabel('新密码',{exact:true}).fill('next-password');await page.getByRole('button',{name:'修改并重新登录',exact:true}).click();await expect(page.getByRole('button',{name:'登录工作台',exact:true})).toBeVisible();await expect(peer.getByRole('button',{name:'登录工作台',exact:true})).toBeVisible();
  await page.getByLabel('用户名',{exact:true}).fill(username);await page.getByLabel('密码',{exact:true}).fill('next-password');await page.getByRole('button',{name:'登录工作台',exact:true}).click();await expect(page.getByRole('treeitem',{name:'会话退出不停止'})).toBeVisible();expect((await rpc(page,'runGet',{runId:started.members[0].runId})).lifecycle).toBe('running');
  await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-after-password',projectIds:[project.summary.id]});await second.close();
@@ -105,7 +105,7 @@ test('UI creates, copies and controls projects as a group; active delete is reje
  await projectAction(page,'预检选中项目');await expect(page.locator('.project-bottom').filter({hasText:'运行预检'})).toBeVisible();
  await expect(page.getByRole('toolbar',{name:'项目操作',exact:true})).toContainText('启动 2 个项目');await page.getByRole('button',{name:'启动已保存修订',exact:true}).click();await expect(page.getByRole('heading',{name:'终端监控',exact:true})).toBeVisible();await expect(page.getByRole('toolbar',{name:'项目操作',exact:true})).toContainText('停止 2 个项目');
  const active=(await rpc(page,'projectList',{offset:0,limit:50}));expect(active.every((p:any)=>p.activeRun)).toBe(true);
- await page.locator('.current-project').getByRole('button',{name:'项目概览',exact:true}).click();await projectAction(page,'删除项目…');await expect(page.getByRole('dialog',{name:'项目操作',exact:true})).toBeVisible();await page.getByRole('button',{name:'删除项目',exact:true}).click();await expect(page.getByRole('alert')).toContainText('conflict');await page.getByRole('button',{name:'取消',exact:true}).click();
+ await page.locator('.current-project').getByRole('button',{name:'项目概览',exact:true}).click();await projectAction(page,'删除项目…');await expect(page.getByRole('dialog',{name:'项目操作',exact:true})).toBeVisible();await page.getByRole('button',{name:'删除项目',exact:true}).click();await expect(page.getByRole('alert')).toContainText('配置或操作冲突');await page.getByRole('dialog',{name:'项目操作',exact:true}).getByRole('button',{name:'取消',exact:true}).filter({hasText:'取消'}).click();
  await stopProject(page);await expect.poll(async()=>(await rpc(page,'projectList',{offset:0,limit:50})).filter((p:any)=>p.activeRun).length).toBe(0);expect(errors).toEqual([]);
  await projectAction(page,'删除项目…');await expect(page.getByRole('dialog',{name:'项目操作',exact:true})).toBeVisible();await page.getByRole('button',{name:'删除项目',exact:true}).click();await expect(page.getByRole('treeitem')).toHaveCount(1);
 });
@@ -256,7 +256,7 @@ test('run details load recording, frozen and anomaly tools on demand and stop hi
   await page.getByRole('treeitem',{name:'终端工具页签',exact:true}).click();await page.keyboard.press('Alt+4');
   await expect(page.getByRole('link',{name:'查看终端 00000000015800000002',exact:true})).toBeVisible();expect(Object.keys(reads)).toHaveLength(0);
   const tools=await runDetails(page,'保留与落盘'),tabs=tools.getByRole('tablist',{name:'运行详情工具',exact:true});await expect(tabs.getByRole('tab')).toHaveCount(5);
-  await expect(tools.locator('.monitor-tools-terminal')).toHaveText('本次运行 · 所有终端');
+  await expect(tools.locator('.drawer__header .hint')).toHaveText('终端工具页签 · 本次运行 · 所有终端');
   const recording=tools.getByRole('region',{name:'本次运行记录保存状态',exact:true}),recordingTabs=recording.getByRole('tablist',{name:'记录保存显示方式',exact:true});
   await expect(recordingTabs.getByRole('tab')).toHaveCount(2);await expect(recordingTabs.getByRole('tab',{name:'可视化',exact:true})).toHaveAttribute('aria-selected','true');
   for(const title of ['记录完整性','近期显示缓存','后台保存'])await expect(recording).toContainText(title);
@@ -1278,8 +1278,8 @@ test('project menus preserve drafts, expose low frequency actions on demand and 
  await expect(page.getByRole('menuitem',{name:'预检',exact:true})).toBeVisible();await expect(page.getByRole('menuitem',{name:'删除项目…',exact:true})).toBeVisible();expect(calls).toEqual([]);
  await page.keyboard.press('Alt+3');await expect(page.getByLabel('编辑项目名称',{exact:true})).toHaveValue('未保存名称');
  await page.keyboard.press('Escape');await expect(more).toBeFocused();await expect(page.getByRole('menu')).toHaveCount(0);
- await page.keyboard.press('Alt+2');await projectAction(page,'复制项目');await expect(page.getByRole('dialog',{name:'项目操作',exact:true})).toBeVisible();expect(calls).toEqual([]);await page.getByRole('button',{name:'取消',exact:true}).click();
- await projectAction(page,'删除项目…');await expect(page.getByRole('dialog',{name:'项目操作',exact:true})).toBeVisible();expect(calls).toEqual([]);await page.getByRole('button',{name:'取消',exact:true}).click();
+ await page.keyboard.press('Alt+2');await projectAction(page,'复制项目');await expect(page.getByRole('dialog',{name:'项目操作',exact:true})).toBeVisible();expect(calls).toEqual([]);await page.getByRole('dialog',{name:'项目操作',exact:true}).getByRole('button',{name:'取消',exact:true}).filter({hasText:'取消'}).click();
+ await projectAction(page,'删除项目…');await expect(page.getByRole('dialog',{name:'项目操作',exact:true})).toBeVisible();expect(calls).toEqual([]);await page.getByRole('dialog',{name:'项目操作',exact:true}).getByRole('button',{name:'取消',exact:true}).filter({hasText:'取消'}).click();
  await page.getByRole('tab',{name:'首页仪表盘',exact:true}).click();await expect(toolbar).toHaveCount(0);
  await page.getByRole('tab',{name:'未保存名称 / 项目概览',exact:true}).click();await expect(page.getByLabel('编辑项目名称',{exact:true})).toHaveValue('未保存名称');
  await page.getByRole('button',{name:'修订与兼容导出',exact:true}).click();await expect(page.getByRole('menuitem',{name:'对比最新修订与草稿',exact:true})).toBeVisible();expect(calls).toEqual([]);await page.keyboard.press('Escape');
@@ -1442,7 +1442,7 @@ test('semantic HeroUI toasts stay below the editor, preserve drafts and keep acc
  await expect.poll(()=>danger.evaluate(node=>node.getBoundingClientRect().bottom)).toBeLessThan(975);
  const box=await danger.boundingBox();expect(box!.x+box!.width/2).toBeCloseTo(720,0);expect(box!.y).toBeGreaterThan(700);
  await page.clock.fastForward(10000);await expect(danger).toBeVisible();
- await projectAction(page,'导出项目');const otherError=region.locator('.toast--danger').filter({hasText:'本次导出未完成'});await expect(otherError).toBeVisible();
+ await projectAction(page,'导出项目');const otherError=region.locator('.toast--danger').filter({hasText:'读取或写入失败'});await expect(otherError).toBeVisible();
  await expect(page.locator('.dropdown__popover')).toHaveCount(0);
  await name.focus();await page.keyboard.press('ControlOrMeta+s');await expect.poll(()=>saveAttempts).toBe(2);await expect(active.filter({hasText:'请配置自动恢复场景'})).toHaveCount(1);
  await otherError.hover();await otherError.getByRole('button',{name:'关闭通知',exact:true}).click();await expect(otherError).toHaveCount(0);
@@ -2018,7 +2018,7 @@ test('scenario and code editor tabs retain step, unfinished input, selection, un
  await register(page,`view-editor-${Date.now()}`);const c=config();
  c.resources['scenarios/retained.json']=JSON.stringify({formatVersion:1,name:'保留编辑上下文',variables:{seed:'18446744073709551615'},steps:Array.from({length:90},(_,i)=>({id:`sleep-${i}`,type:'delay',duration:'1s'}))});
  const project=await rpc(page,'projectCreate',{name:'编辑上下文',description:'',config:c});await page.getByRole('treeitem',{name:project.summary.name,exact:true}).click();await page.keyboard.press('Alt+3');
- await page.getByRole('button',{name:'编辑步骤 sleep-20',exact:true}).click();await page.getByLabel('步骤 ID',{exact:true}).fill('');
+ await page.getByRole('button',{name:'编辑步骤 sleep-20',exact:true}).click();await page.getByRole('button',{name:'高级配置',exact:true}).click();await page.getByLabel('步骤 ID',{exact:true}).fill('');
  await page.getByRole('tab',{name:'首页仪表盘',exact:true}).click();await page.getByRole('tab',{name:'编辑上下文 / 场景资源',exact:true}).click();
  await expect(page.getByLabel('步骤 ID',{exact:true})).toHaveValue('');await expect(page.getByRole('button',{name:'还原未完成输入',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'还原未完成输入',exact:true}).click();

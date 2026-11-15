@@ -119,3 +119,16 @@ test('dashboard reads share the authenticated Web/native RPC and fence late acco
   await assert.rejects(pending,/会话已切换/);assert.deepEqual(requests,[{operation:'dashboard',input:{}}]);
  }
 });
+
+test('Web and Desktop error bridges preserve optional diagnostic metadata and unknown future fields',async()=>{
+ const errors=[
+  {category:'io',message:'legacy diagnostic',path:'old.path',rawHex:'7E00'},
+  {category:'conflict',message:'host original',path:'projects',rawHex:'7E00',code:'project.phoneOccupied',messageParams:{phone:'00000000015800000001',target:'tcp://127.0.0.1:3927'},future:{value:'preserved'}},
+ ];
+ for(const native of [false,true])for(const original of errors){
+  const fail=async()=>{throw structuredClone(original);};
+  const transport=native?nativeProjectTransport({invoke:async command=>command==='account_call'?{generation:'native',session:user('alice')}:fail(),listen:async()=>()=>{},openFile:async()=>null,saveFile:async()=>{}}):{kind:'web',endpoint:'web',account:async()=>({generation:'web',session:user('alice')}),request:fail,events:()=>()=>{},openFile:async()=>null,saveFile:async()=>{}};
+  const connection=createProjectConnection(transport),adapter=connection.bind(await connection.login('alice','test-password'));
+  await assert.rejects(adapter.call('projectGet',{projectId:'example'}),error=>{assert.deepEqual(error.detail,original);assert.equal(error.message,original.message);return true;});
+ }
+});

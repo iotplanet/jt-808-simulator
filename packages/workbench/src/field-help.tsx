@@ -5,12 +5,14 @@ import {LabelContext} from 'react-aria-components';
 import {Info} from 'lucide-react';
 import {Button,Label} from './ui';
 import './field-help.css';
+import {useWorkbenchTranslation} from './localization-react';
 
 /** Keep the help trigger beside the label so activating it never focuses or edits the input. */
 export function FieldHelp({label,children}:{label:string;children:ReactNode}){
+ const {t}=useWorkbenchTranslation();
  const [open,setOpen]=useState(false);
  return <Tooltip delay={250} closeDelay={150} isOpen={open} onOpenChange={setOpen}>
-  <Button slot={null} variant="ghost" isIconOnly className="field-help-trigger" aria-label={`${label}说明`} onPress={()=>setOpen(true)}><Info size={14}/></Button>
+  <Button slot={null} variant="ghost" isIconOnly className="field-help-trigger" aria-label={t('common:fieldHelp',{label})} onPress={()=>setOpen(true)}><Info size={14}/></Button>
   <Tooltip.Content placement="top" showArrow className="field-help-content"><Tooltip.Arrow/><strong>{label}</strong>{children}</Tooltip.Content>
  </Tooltip>;
 }

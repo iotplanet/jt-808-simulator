@@ -238,6 +238,7 @@ impl Storage {
                 ErrorCategory::Capacity,
                 "resource exceeds upload limit",
             )
+            .with_code("file.uploadLimit")
             .at(name));
         }
         Ok(ResourceDocument {
@@ -252,6 +253,7 @@ impl Storage {
                 ErrorCategory::Capacity,
                 "resource exceeds upload limit",
             )
+            .with_code("file.uploadLimit")
             .at(name));
         }
         let value: serde_json::Value =

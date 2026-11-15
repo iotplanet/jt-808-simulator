@@ -1,7 +1,8 @@
-import type {Json} from './contracts.ts';
+import {HostError,hostError} from './contracts.ts';
+import type {Json,SimulatorError} from './contracts.ts';
 import type {ProjectAdapter,ProjectOperations} from './project-contracts.ts';
 
-export interface InteractionState {pending:boolean;result?:Json;error?:string}
+export interface InteractionState {pending:boolean;result?:Json;error?:string;diagnostic?:SimulatorError}
 const empty:InteractionState={pending:false};
 /** Account adapter owns a bounded cache; mounted views subscribe without owning execution. */
 export class ManualInteractions {
@@ -17,11 +18,11 @@ export class ManualInteractions {
   const key=this.key(input.runId,input.terminalId);
   if(this.read(key).pending)return;
   // Never evict in-flight requests. A caller cannot accumulate an unbounded queue.
-  if([...this.entries.values()].filter(entry=>entry.pending).length>=16)throw new Error('手动交互较多，请等待部分请求结束后重试。');
+  if([...this.entries.values()].filter(entry=>entry.pending).length>=16)throw new HostError({category:'conflict',code:'interaction.busy',message:'Too many manual interactions are pending; wait and retry.'});
   if(!this.entries.has(key)&&this.entries.size>=32){const oldest=[...this.entries].find(([,entry])=>!entry.pending);if(oldest)this.entries.delete(oldest[0]);}
   this.publish(key,{pending:true});
   try{const result=await this.adapter.call('runInteract',input);this.publish(key,{pending:false,result});}
-  catch(error){this.publish(key,{pending:false,error:error instanceof Error?error.message:String(error)});}
+  catch(error){const diagnostic=hostError(error).detail;this.publish(key,{pending:false,error:diagnostic.message,diagnostic});}
  }
 }
 const caches=new WeakMap<ProjectAdapter,ManualInteractions>();

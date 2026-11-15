@@ -1,5 +1,5 @@
 import {useViewState,ViewStateScope} from './view-state';
-import {Children,isValidElement} from 'react';
+import {Children,isValidElement,useId} from 'react';
 import type {ComponentProps,HTMLAttributes,ReactNode} from 'react';
 import {Button as HeroButton} from '@heroui/react/button';
 import {Select as HeroSelect} from '@heroui/react/select';
@@ -34,7 +34,8 @@ export function Select({children,value,onValueChange,disabled,className='',...pr
 export function Checkbox({children,label,checked,onChange,disabled,className='',variant}:{children?:ReactNode;label:string;checked:boolean;onChange:(selected:boolean)=>void;disabled?:boolean;className?:string;variant?:ComponentProps<typeof HeroCheckbox>['variant']}){
  return <HeroCheckbox variant={variant} className={`wb-checkbox ${className}`} aria-label={label} isSelected={checked} onChange={onChange} isDisabled={disabled}><HeroCheckbox.Content aria-label={label}><HeroCheckbox.Control><HeroCheckbox.Indicator/></HeroCheckbox.Control>{children&&<Label>{children}</Label>}</HeroCheckbox.Content></HeroCheckbox>;
 }
-export function Details({summary,actions,children,defaultOpen=false,className='',keepMounted=false}:{summary:ReactNode;actions?:ReactNode;children:ReactNode;defaultOpen?:boolean;className?:string;keepMounted?:boolean}){
- const [expanded,setExpanded]=useViewState(`details:${textOf(summary)}`,defaultOpen);
- return <Disclosure className={`wb-details ${className}`} isExpanded={expanded} onExpandedChange={setExpanded}><Disclosure.Heading><Disclosure.Trigger><Disclosure.Indicator/>{summary}</Disclosure.Trigger>{actions}</Disclosure.Heading><Disclosure.Content><Disclosure.Body>{(expanded||keepMounted)&&<ViewStateScope name={`details:${textOf(summary)}`}>{children}</ViewStateScope>}</Disclosure.Body></Disclosure.Content></Disclosure>;
+export function Details({stateId,summary,actions,children,defaultOpen=false,className='',keepMounted=false}:{stateId?:string;summary:ReactNode;actions?:ReactNode;children:ReactNode;defaultOpen?:boolean;className?:string;keepMounted?:boolean}){
+ const generated=useId(),identity=stateId??generated;
+ const [expanded,setExpanded]=useViewState(`details:${identity}`,defaultOpen);
+ return <Disclosure className={`wb-details ${className}`} isExpanded={expanded} onExpandedChange={setExpanded}><Disclosure.Heading><Disclosure.Trigger><Disclosure.Indicator/>{summary}</Disclosure.Trigger>{actions}</Disclosure.Heading><Disclosure.Content><Disclosure.Body>{(expanded||keepMounted)&&<ViewStateScope name={`details:${identity}`}>{children}</ViewStateScope>}</Disclosure.Body></Disclosure.Content></Disclosure>;
 }

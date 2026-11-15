@@ -3,6 +3,9 @@
 .scenario-editor-actions,.scenario-value-heading,.scenario-form-heading,.scenario-step-list-heading,.scenario-step-actions { display:flex; align-items:center; gap:8px; }
 .scenario-editor-actions { flex-wrap:wrap; justify-content:flex-end; }
 .scenario-builder-layout { display:grid; grid-template-columns:minmax(250px,310px) minmax(0,1fr); align-items:start; border:1px solid var(--wb-border); border-radius:var(--radius-lg,12px); overflow:hidden; background:var(--surface); }
+/* In light mode, group fields with spacing and borders rather than alternating
+   white/gray canvases. Inputs and cards keep HeroUI's own surface variants. */
+:root[data-theme="light"] .scenario-builder-layout { background:var(--background); }
 .scenario-step-sidebar { min-width:0; background:var(--background); border-right:1px solid var(--wb-border); padding:12px; }
 .scenario-step-list-heading { justify-content:space-between; margin-bottom:12px; }
 .scenario-step-list-heading>strong { display:flex; align-items:center; gap:8px; font-weight:500; }

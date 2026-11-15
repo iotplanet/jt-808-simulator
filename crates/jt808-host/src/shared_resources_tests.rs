@@ -110,6 +110,18 @@ async fn library_ownership_pagination_fixed_revisions_and_deletion() {
         .category,
         ErrorCategory::Conflict
     );
+    let conflict = p
+        .shared_resource_save(
+            &alice,
+            a.summary.id.clone(),
+            1,
+            "stale".into(),
+            "".into(),
+            server(6000),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(conflict.code.as_deref(), Some("resource.conflict"));
     let page = p.shared_resource_list(&alice, None, 999, 20).await.unwrap();
     assert_eq!((page.total, page.offset), (1, 0));
     let page_json = serde_json::to_value(&page).unwrap();
@@ -779,6 +791,21 @@ async fn pinned_scenes_keep_exact_text_and_incompatible_updates_commit_nothing()
 #[tokio::test]
 async fn missing_transport_ports_and_forged_inheritance_are_rejected() {
     let (root, accounts, p, alice, _) = setup().await;
+    let mut missing = config();
+    missing.server_defaults = Some(ProjectServerDefaults {
+        host: "localhost".into(),
+        tcp_port: Some(3927),
+        udp_port: None,
+    });
+    missing.profile.groups[0].server = Some(ServerOverrides {
+        transport: Some(Transport::Udp),
+        ..Default::default()
+    });
+    let error = missing.resolved_profile().unwrap_err();
+    assert_eq!(error.code.as_deref(), Some("project.missingTransportPort"));
+    assert_eq!(error.message_params["index"], "1");
+    assert_eq!(error.message_params["transport"], "UDP");
+    assert_eq!(error.path.as_deref(), Some("profile.groups[0].server.port"));
     let tcp_only = p
         .shared_resource_create(
             &alice,

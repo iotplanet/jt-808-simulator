@@ -567,9 +567,25 @@ impl ProjectHost {
             ProjectCall::ProjectRetention { project_id } => {
                 value(self.runs.retention(user, project_id).await?)
             }
-            ProjectCall::ProjectImport(request) => {
-                value(self.projects.import_document(user, request).await?)
-            }
+            ProjectCall::ProjectImport(request) => value(
+                self.projects
+                    .import_document(user, request)
+                    .await
+                    .map_err(|error| {
+                        if error.code.is_none()
+                            && matches!(
+                                error.category,
+                                jt808_protocol::ErrorCategory::Configuration
+                                    | jt808_protocol::ErrorCategory::InvalidField
+                                    | jt808_protocol::ErrorCategory::UnsupportedFormat
+                            )
+                        {
+                            error.with_code("import.invalid")
+                        } else {
+                            error
+                        }
+                    })?,
+            ),
             ProjectCall::ProjectExport { project_id } => {
                 value(self.projects.export_project(user, project_id).await?)
             }

@@ -173,7 +173,7 @@ async fn host_unsubscribe(
     Ok(())
 }
 fn file_error(message: &str) -> SimulatorError {
-    SimulatorError::new(ErrorCategory::Io, message)
+    SimulatorError::new(ErrorCategory::Io, message).with_code("file.operationFailed")
 }
 #[tauri::command]
 async fn local_file_read(

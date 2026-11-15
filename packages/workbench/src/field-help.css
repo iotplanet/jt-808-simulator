@@ -1,5 +1,5 @@
 .field-help-label { display:flex; justify-content:flex-end; align-items:center; gap:4px; min-width:0; }
-.field-help-label>.label { white-space:nowrap; }
+.field-help-label>.label { min-width:0; white-space:normal; overflow-wrap:anywhere; }
 .field-help-trigger { flex:none; width:22px; min-width:22px; height:22px; padding:0; color:var(--muted); }
 .field-help-trigger:hover,.field-help-trigger[data-focus-visible=true] { color:var(--accent); }
 .field-help-content { max-width:min(340px,calc(100vw - 32px)); padding:12px 14px; font-size:12px; line-height:1.7; word-break:normal; overflow-wrap:anywhere; }
