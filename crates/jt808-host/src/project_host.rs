@@ -207,6 +207,13 @@ pub enum ProjectCall {
     },
     RunMonitor {
         run_id: String,
+        #[serde(default)]
+        summary_only: bool,
+    },
+    RunTerminals {
+        run_id: String,
+        #[serde(default)]
+        query: crate::TerminalQuery,
     },
     RunEvents {
         run_id: String,
@@ -622,7 +629,17 @@ impl ProjectHost {
             ProjectCall::RequestResult { request_id } => {
                 value(self.runs.request_result(user, request_id).await?)
             }
-            ProjectCall::RunMonitor { run_id } => value(self.runs.monitor(user, run_id).await?),
+            ProjectCall::RunMonitor {
+                run_id,
+                summary_only,
+            } => value(if summary_only {
+                self.runs.monitor_summary(user, run_id).await?
+            } else {
+                self.runs.monitor(user, run_id).await?
+            }),
+            ProjectCall::RunTerminals { run_id, query } => {
+                value(self.runs.terminals(user, run_id, query).await?)
+            }
             ProjectCall::RunEvents {
                 run_id,
                 terminal_id,

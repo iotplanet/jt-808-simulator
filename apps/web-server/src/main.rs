@@ -29,7 +29,7 @@ struct Args {
     session_seconds: u64,
     #[arg(long, default_value_t = 8)]
     max_active_tasks: usize,
-    #[arg(long, default_value_t = 1000)]
+    #[arg(long, default_value_t = HostLimits::default().terminals)]
     max_terminals: u64,
     #[arg(long, default_value_t = 10485760)]
     max_upload_bytes: usize,

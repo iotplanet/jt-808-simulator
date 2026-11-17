@@ -227,6 +227,118 @@ async fn online(f: &Fixture, id: &str) {
 }
 
 #[tokio::test]
+async fn monitor_summary_and_terminal_pages_remain_owned_and_work_after_stop() {
+    let (port, _, server) = serving().await;
+    let f = Fixture::new(HostLimits::default()).await;
+    let mut raw = serde_json::to_value(config(port, "13900000000")).unwrap();
+    raw["profile"]["groups"][0]["count"] = json!(45);
+    raw["profile"]["groups"][0]["range"]["end"] = json!("13900000044");
+    let project = f
+        .project(
+            &f.alice,
+            "paged-monitor",
+            serde_json::from_value(raw).unwrap(),
+        )
+        .await;
+    let started = f
+        .runs
+        .start(&f.alice, start("paged-start", vec![project.clone()]))
+        .await
+        .unwrap();
+    let run = started.members[0].run_id.as_ref().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let page = f
+                .runs
+                .terminals(&f.alice, run.clone(), crate::TerminalQuery::default())
+                .await
+                .unwrap();
+            if page.summary.online == 45 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let query = crate::TerminalQuery {
+        offset: 40,
+        ..Default::default()
+    };
+    let page = f
+        .runs
+        .terminals(&f.alice, run.clone(), query.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        (page.total, page.created, page.prepared, page.entries.len()),
+        (45, 45, 45, 5)
+    );
+    assert_eq!(page.entries[0].phone_number.as_str(), "13900000040");
+    assert_eq!(
+        page.selected.as_ref().unwrap().phone_number.as_str(),
+        "13900000000"
+    );
+    assert!(
+        f.runs
+            .terminals(&f.bob, run.clone(), query.clone())
+            .await
+            .is_err()
+    );
+    assert!(f.runs.monitor_summary(&f.bob, run.clone()).await.is_err());
+    let summary = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let summary = f.runs.monitor_summary(&f.alice, run.clone()).await.unwrap();
+            if summary.snapshot.pointer("/terminalSummary/total") == Some(&json!(45)) {
+                break summary;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(summary.snapshot.get("terminals").is_none());
+    assert!(summary.snapshot.get("scenarios").is_none());
+    assert_eq!(
+        f.runs
+            .monitor(&f.alice, run.clone())
+            .await
+            .unwrap()
+            .snapshot["terminals"]
+            .as_array()
+            .unwrap()
+            .len(),
+        45
+    );
+    f.runs
+        .stop(&f.alice, stop("paged-stop", &[project]))
+        .await
+        .unwrap();
+    f.finished(&f.alice, run).await;
+    let finished = f
+        .runs
+        .terminals(&f.alice, run.clone(), query)
+        .await
+        .unwrap();
+    assert_eq!(
+        finished
+            .entries
+            .iter()
+            .map(|entry| &entry.id)
+            .collect::<Vec<_>>(),
+        page.entries
+            .iter()
+            .map(|entry| &entry.id)
+            .collect::<Vec<_>>()
+    );
+    let summary = f.runs.monitor_summary(&f.alice, run.clone()).await.unwrap();
+    assert_eq!(summary.snapshot["terminalSummary"]["total"], 45);
+    assert!(summary.snapshot.get("terminals").is_none());
+    f.close().await;
+    server.abort();
+}
+
+#[tokio::test]
 async fn full_observation_queue_never_blocks_protocol_or_stop() {
     let (port, _, server) = serving().await;
     let f = Fixture::new(HostLimits {

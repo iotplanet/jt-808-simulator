@@ -43,8 +43,17 @@ pub(crate) fn sample(
     let bucket = chrono::DateTime::from_timestamp(bucket, 0)
         .ok_or_else(|| io_error("metric bucket overflow"))?
         .to_rfc3339();
+    let mut previous_statement = tx.prepare_cached("SELECT sample_version,sample_at,counts_json FROM metric_checkpoints WHERE user_id=?1 AND run_id=?2 AND terminal_id=?3").map_err(io_error)?;
+    let mut current_statement = tx.prepare_cached("SELECT counts_json FROM metric_buckets WHERE user_id=?1 AND run_id=?2 AND terminal_id=?3 AND bucket_at=?4 AND bucket_seconds=?5").map_err(io_error)?;
+    let mut bucket_statement = tx.prepare_cached("INSERT INTO metric_buckets(user_id,project_id,run_id,terminal_id,bucket_at,bucket_seconds,counts_json) VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(user_id,run_id,terminal_id,bucket_at,bucket_seconds) DO UPDATE SET counts_json=excluded.counts_json").map_err(io_error)?;
+    let mut checkpoint_statement = tx.prepare_cached("INSERT INTO metric_checkpoints(user_id,project_id,run_id,terminal_id,sample_at,sample_version,counts_json) VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(user_id,run_id,terminal_id) DO UPDATE SET sample_at=excluded.sample_at,sample_version=excluded.sample_version,counts_json=excluded.counts_json").map_err(io_error)?;
     for (terminal, counts) in counts {
-        let previous:Option<(u64,String,String)>=tx.query_row("SELECT sample_version,sample_at,counts_json FROM metric_checkpoints WHERE user_id=?1 AND run_id=?2 AND terminal_id=?3",params![owner,run,terminal],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(io_error)?;
+        let previous: Option<(u64, String, String)> = previous_statement
+            .query_row(params![owner, run, terminal], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .optional()
+            .map_err(io_error)?;
         if previous.as_ref().is_some_and(|p| p.0 >= version) {
             continue;
         }
@@ -54,14 +63,37 @@ pub(crate) fn sample(
             .transpose()?
             .unwrap_or_else(|| json!({}));
         let delta = combine(&counts, &baseline, true);
-        let current:Option<String>=tx.query_row("SELECT counts_json FROM metric_buckets WHERE user_id=?1 AND run_id=?2 AND terminal_id=?3 AND bucket_at=?4 AND bucket_seconds=?5",params![owner,run,terminal,bucket,seconds],|r|r.get(0)).optional().map_err(io_error)?;
+        let current: Option<String> = current_statement
+            .query_row(params![owner, run, terminal, bucket, seconds], |r| r.get(0))
+            .optional()
+            .map_err(io_error)?;
         let current = current
             .map(|t| serde_json::from_str(&t).map_err(io_error))
             .transpose()?
             .unwrap_or_else(|| json!({}));
         let merged = combine(&current, &delta, false);
-        tx.execute("INSERT INTO metric_buckets(user_id,project_id,run_id,terminal_id,bucket_at,bucket_seconds,counts_json) VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(user_id,run_id,terminal_id,bucket_at,bucket_seconds) DO UPDATE SET counts_json=excluded.counts_json",params![owner,project,run,terminal,bucket,seconds,merged.to_string()]).map_err(io_error)?;
-        tx.execute("INSERT INTO metric_checkpoints(user_id,project_id,run_id,terminal_id,sample_at,sample_version,counts_json) VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(user_id,run_id,terminal_id) DO UPDATE SET sample_at=excluded.sample_at,sample_version=excluded.sample_version,counts_json=excluded.counts_json",params![owner,project,run,terminal,at.to_rfc3339(),version,counts.to_string()]).map_err(io_error)?;
+        bucket_statement
+            .execute(params![
+                owner,
+                project,
+                run,
+                terminal,
+                bucket,
+                seconds,
+                merged.to_string()
+            ])
+            .map_err(io_error)?;
+        checkpoint_statement
+            .execute(params![
+                owner,
+                project,
+                run,
+                terminal,
+                at.to_rfc3339(),
+                version,
+                counts.to_string()
+            ])
+            .map_err(io_error)?;
         if let Some((_, last, _)) = previous {
             let last_at = chrono::DateTime::parse_from_rfc3339(&last).map_err(io_error)?;
             if at.signed_duration_since(last_at).num_seconds() > i64::from(seconds) * 2 {
@@ -78,6 +110,12 @@ pub(crate) fn sample(
             }
         }
     }
+    drop((
+        previous_statement,
+        current_statement,
+        bucket_statement,
+        checkpoint_statement,
+    ));
     tx.commit().map_err(io_error)
 }
 fn combine(a: &Value, b: &Value, subtract: bool) -> Value {

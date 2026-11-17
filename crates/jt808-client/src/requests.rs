@@ -58,6 +58,9 @@ impl<T> Requests<T> {
     pub fn len(&self) -> usize {
         self.pending.len()
     }
+    pub fn next_deadline(&self) -> Option<Instant> {
+        self.pending.values().map(|pending| pending.deadline).min()
+    }
     pub fn mark_sent(&mut self, serial: u16, started: Instant, timeout: std::time::Duration) {
         if let Some(pending) = self.pending.get_mut(&serial) {
             pending.started = started;
@@ -216,6 +219,29 @@ mod tests {
             reply_message_id: id,
             result: 0,
         })
+    }
+
+    #[test]
+    fn next_deadline_tracks_sent_requests_completion_and_cancellation() {
+        let mut table = Requests::new(4, 4).unwrap();
+        let now = Instant::now();
+        assert_eq!(table.next_deadline(), None);
+        for (serial, seconds) in [(1, 3), (2, 1)] {
+            let mut request = pending(serial, 0x0002, 1);
+            request.deadline = now + Duration::from_secs(seconds);
+            table.insert(request).unwrap();
+        }
+        assert_eq!(table.next_deadline(), Some(now + Duration::from_secs(1)));
+        table.mark_sent(2, now, Duration::from_secs(4));
+        assert_eq!(table.next_deadline(), Some(now + Duration::from_secs(3)));
+        table.take(1, Completion::Completed);
+        assert_eq!(table.next_deadline(), Some(now + Duration::from_secs(4)));
+        assert!(table.expire(now + Duration::from_secs(3)).is_empty());
+        assert_eq!(table.expire(now + Duration::from_secs(4)).len(), 1);
+        assert_eq!(table.next_deadline(), None);
+        table.insert(pending(3, 0x0002, 1)).unwrap();
+        table.cancel();
+        assert_eq!(table.next_deadline(), None);
     }
 
     #[test]

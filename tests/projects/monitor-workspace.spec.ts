@@ -237,3 +237,37 @@ test('known terminal totals use ellipses and boundary links while packet cursor 
   const resize=page.getByRole('separator',{name:'终端列表宽度',exact:true});await resize.focus();for(let i=0;i<5;i++)await resize.press('ArrowLeft');await expect(resize).toHaveAttribute('aria-valuenow','230');await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
  }finally{await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'pagination-stop',projectIds:[project.summary.id]});}
 });
+
+test('terminal pages preserve selection, ignore late pages and stop polling when hidden',async({page})=>{
+ await page.goto('/');await page.getByRole('button',{name:'注册账号',exact:true}).click();await page.getByLabel('用户名',{exact:true}).fill(`terminal-pages-${Date.now()}`);await page.getByLabel('密码',{exact:true}).fill('test-password');await page.getByRole('button',{name:'注册并登录',exact:true}).click();await expect(page.getByText('执行端已连接',{exact:true})).toBeVisible();
+ const config=structuredClone(initialProject);config.serverDefaults={host:'127.0.0.1',tcpPort:7626,udpPort:7627};config.profile.server.port=7626;config.profile.groups=[{...config.profile.groups[2],count:60,range:{...config.profile.groups[2].range,end:'00000000015800000060'}}];config.profile.rampUp='0s';config.execution.duration={mode:'continuous'};
+ const project=await rpc(page,'projectCreate',{name:'终端分页连续性',description:'',config});
+ const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'terminal-pages-start',projects:[{projectId:project.summary.id,revision:1}]});const runId=started.members[0].runId;
+ let release=()=>{};const gate=new Promise<void>(resolve=>{release=resolve;});let delay=true,delayed=false;
+ const reads:Record<string,number>={};const summaries:boolean[]=[];const lengths:number[]=[];
+ await page.route('**/api/v1/rpc',async route=>{
+  const call=route.request().postDataJSON();reads[call.operation]=(reads[call.operation]??0)+1;
+  if(call.operation==='runMonitor')summaries.push(call.input.summaryOnly===true);
+  if(call.operation!=='runTerminals'||call.input.runId!==runId){await route.continue();return;}
+  const response=await route.fetch();const body=await response.json();lengths.push(body.entries.length);
+  if(delay&&call.input.query.offset===20){delay=false;delayed=true;await gate;}
+  await route.fulfill({response,json:body});
+ });
+ try{
+  await page.getByRole('treeitem',{name:project.summary.name,exact:true}).click();await page.keyboard.press('Alt+4');
+  const table=page.locator('.terminal-state-table'),pagination=page.getByRole('navigation',{name:'模拟终端分页',exact:true});
+  const first='00000000015800000001';await expect(page.getByRole('heading',{name:first,exact:true})).toBeVisible();await expect(table.locator('tbody tr')).toHaveCount(20);
+  await page.evaluate(()=>{(window as any).__pagedSession=document.querySelector('.monitor-terminal-session');});
+  await pagination.getByRole('button',{name:'第 2 页',exact:true}).click();await expect.poll(()=>delayed).toBe(true);
+  await pagination.getByRole('button',{name:'第 3 页',exact:true}).click();await expect(page.getByRole('link',{name:'查看终端 00000000015800000041',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:first,exact:true})).toBeVisible();
+  const returned=page.waitForResponse(response=>response.url().endsWith('/api/v1/rpc')&&response.request().postDataJSON()?.operation==='runTerminals'&&response.request().postDataJSON()?.input.query.offset===20);release();await returned;
+  await expect(table).toHaveAttribute('aria-busy','false');await expect(pagination.getByRole('button',{name:'第 3 页',exact:true})).toHaveAttribute('aria-current','page');await expect(page.getByRole('link',{name:'查看终端 00000000015800000021',exact:true})).toHaveCount(0);
+  const search=page.getByRole('searchbox',{name:'筛选实际终端',exact:true});await search.fill('00000000015800000045');await expect(table.locator('tbody tr')).toHaveCount(1);await expect(page.getByRole('heading',{name:'00000000015800000045',exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>(window as any).__pagedSession===document.querySelector('.monitor-terminal-session'))).toBe(true);
+  await page.getByRole('link',{name:'查看终端 00000000015800000045',exact:true}).click();
+  await page.getByRole('button',{name:'清空终端筛选',exact:true}).click();await expect(table.locator('tbody tr')).toHaveCount(20);await expect(page.getByRole('heading',{name:'00000000015800000045',exact:true})).toBeVisible();
+  expect(lengths.length).toBeGreaterThan(3);expect(lengths.every(count=>count<=20)).toBe(true);expect(summaries.length).toBeGreaterThan(0);expect(summaries.every(Boolean)).toBe(true);
+  await page.keyboard.press('Alt+1');await expect(page.locator('.monitor-terminal-session')).toHaveCount(0);await page.waitForTimeout(200);const hiddenPages=reads.runTerminals,hiddenSummaries=reads.runMonitor;await page.waitForTimeout(1200);expect(reads.runTerminals).toBe(hiddenPages);expect(reads.runMonitor).toBe(hiddenSummaries);
+ }finally{release();await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'terminal-pages-stop',projectIds:[project.summary.id]});}
+});

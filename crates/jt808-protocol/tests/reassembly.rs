@@ -37,6 +37,54 @@ fn position() -> Position {
 }
 
 #[test]
+fn next_deadline_covers_incomplete_groups_and_completed_duplicate_cache() {
+    let now = Instant::now();
+    let timeout = Duration::from_secs(2);
+    let mut reassembler = Reassembler::new(ReassemblyLimits {
+        timeout,
+        ..Default::default()
+    })
+    .unwrap();
+    let first = parts(1, &[1, 2], 1);
+    let second = parts(2, &[3, 4], 1);
+    assert_eq!(reassembler.next_deadline(), None);
+    reassembler.push("a", 1, first[0].clone(), now).unwrap();
+    reassembler
+        .push("a", 1, second[0].clone(), now + Duration::from_millis(100))
+        .unwrap();
+    assert_eq!(reassembler.next_deadline(), Some(now + timeout));
+    reassembler
+        .push("a", 1, first[1].clone(), now + Duration::from_millis(200))
+        .unwrap();
+    assert_eq!(
+        reassembler.next_deadline(),
+        Some(now + timeout + Duration::from_millis(100))
+    );
+    assert_eq!(
+        reassembler
+            .expire(now + timeout + Duration::from_millis(100))
+            .len(),
+        1
+    );
+    assert_eq!(reassembler.active_groups(), 0);
+    assert_eq!(reassembler.completed_groups(), 1);
+    assert_eq!(
+        reassembler.next_deadline(),
+        Some(now + timeout + Duration::from_millis(200))
+    );
+    assert!(
+        reassembler
+            .expire(now + timeout + Duration::from_millis(200))
+            .is_empty()
+    );
+    assert_eq!(reassembler.completed_groups(), 0);
+    assert_eq!(reassembler.next_deadline(), None);
+    reassembler.push("a", 1, first[0].clone(), now).unwrap();
+    reassembler.clear();
+    assert_eq!(reassembler.next_deadline(), None);
+}
+
+#[test]
 fn independently_checked_packet_frames_have_the_same_group_serial() {
     // Independent XOR: 09^20^01^01^38^01^01^02^01^7D = 6F.
     // Second packet changes index 01->02 and byte 7D->7E, leaving XOR unchanged.

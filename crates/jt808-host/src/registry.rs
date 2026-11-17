@@ -37,7 +37,7 @@ impl Default for HostLimits {
     fn default() -> Self {
         Self {
             active_tasks: 8,
-            terminals: 1000,
+            terminals: 10_000,
             upload_bytes: 10 * 1024 * 1024,
             event_retention: 2000,
             event_queue: 1024,
@@ -430,7 +430,7 @@ impl TaskObservation {
         let mut traffic = terminals.retired_metrics.total.traffic.clone();
         let (mut online, mut reconnecting, mut failed) = (0, 0, 0);
         for control in terminals.controls.values() {
-            traffic.merge(&control.metrics().total.traffic);
+            traffic.merge(&control.traffic());
             match control.snapshot().state {
                 TerminalState::Online => online += 1,
                 TerminalState::WaitingReconnect => reconnecting += 1,
@@ -447,16 +447,13 @@ impl TaskObservation {
             .iter()
             .map(|(phone, control)| {
                 let id = control.snapshot().id;
-                let mut metrics = terminals
+                let mut traffic = terminals
                     .retired_by_phone
                     .get(phone)
-                    .cloned()
+                    .map(|metrics| metrics.total.traffic.clone())
                     .unwrap_or_default();
-                metrics.merge(&control.metrics());
-                (
-                    project_terminal_id(&id).to_owned(),
-                    json!(metrics.total.traffic),
-                )
+                traffic.merge(&control.traffic());
+                (project_terminal_id(&id).to_owned(), json!(traffic))
             })
             .collect()
     }
@@ -503,11 +500,16 @@ impl TaskObservation {
         }
     }
     pub(crate) fn snapshot(&self, batch: BatchSnapshot, full: bool) -> Value {
-        let terminals = self.terminals.lock().expect("terminal observations");
-        let mut metrics = terminals.retired_metrics.clone();
-        let states: Vec<_> = terminals
-            .controls
-            .values()
+        // 只在复制句柄时持锁，汇总和序列化不阻塞新终端挂接。
+        let (controls, mut metrics) = {
+            let terminals = self.terminals.lock().expect("terminal observations");
+            (
+                terminals.controls.values().cloned().collect::<Vec<_>>(),
+                terminals.retired_metrics.clone(),
+            )
+        };
+        let states: Vec<_> = controls
+            .iter()
             .map(|control| {
                 metrics.merge(&control.metrics());
                 let mut snapshot = control.snapshot();
@@ -517,10 +519,14 @@ impl TaskObservation {
                 snapshot
             })
             .collect();
-        let scenarios: BTreeMap<_, _> = self
+        let scenarios = self
             .scenarios
             .lock()
             .expect("scenario observations")
+            .iter()
+            .map(|(id, control)| (id.clone(), control.clone()))
+            .collect::<Vec<_>>();
+        let scenarios: BTreeMap<_, _> = scenarios
             .iter()
             .map(|(id, c)| {
                 (
@@ -534,6 +540,31 @@ impl TaskObservation {
             })
             .collect();
         json!({"batch":batch,"terminals":states,"scenarios":scenarios,"metrics":metrics})
+    }
+    pub(crate) fn terminal_page(
+        &self,
+        prepared: u64,
+        query: &crate::TerminalQuery,
+    ) -> crate::TerminalPage {
+        let controls: Vec<_> = self
+            .terminals
+            .lock()
+            .expect("terminal observations")
+            .controls
+            .values()
+            .cloned()
+            .collect();
+        crate::terminal_page::terminal_page(
+            controls.iter().map(|control| {
+                let mut state = control.snapshot();
+                if self.journal.is_some() {
+                    state.id = project_terminal_id(&state.id).into();
+                }
+                state
+            }),
+            prepared,
+            query,
+        )
     }
 }
 fn project_terminal_id(id: &str) -> &str {

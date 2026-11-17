@@ -5,6 +5,7 @@
 - [项目工作台](project-workbench.md)：账号、项目控制、报文隔离、历史分页和进程恢复。
 - [维护与迁移](project-maintenance.md)：迁移、在线备份、恢复及回退。
 - [终端切换性能](terminal-switch-performance.md)：清理索引、查询和重复汇总的定位与回归。
+- [万终端监控性能](large-terminal-monitor.md)：空闲唤醒、宿主分页及指标分批写入的定位与短测边界。
 
 逐次 UI 调整的构建、签名和阶段性验收记录放入被 Git 忽略的 `.local/notes/`，本目录仅保留可长期复用的验证方法和重要结论。
 

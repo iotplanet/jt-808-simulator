@@ -148,8 +148,8 @@ class Soak:
                 time.sleep(.1)
         raise RuntimeError('Web readiness deadline exceeded')
 
-    def wait_online(self, timeout=35):
-        deadline = time.monotonic() + timeout
+    def wait_online(self):
+        deadline = time.monotonic() + self.args.online_timeout
         while time.monotonic() < deadline and not self.stop_requested:
             project = self.rpc('projectGet', projectId=self.project)
             active = project['summary']['activeRun']
@@ -178,9 +178,11 @@ class Soak:
                 group['server']['port'] = self.udp_port
             elif 'port' in group.get('server', {}):
                 group['server']['port'] = self.tcp_port
-        config['profile']['rampUp'] = '5s'
-        config['profile']['limits'] = {'connectTimeout': '2s', 'responseTimeout': '2s', 'reconnectAttempts': 0,
-                                       'initialBackoff': '200ms', 'maxBackoff': '2s', 'shutdownGrace': '1s'}
+        config['profile']['rampUp'] = self.args.ramp_up
+        config['profile']['limits'] = {'connectTimeout': self.args.connect_timeout,
+                                       'responseTimeout': self.args.response_timeout, 'reconnectAttempts': 0,
+                                       'initialBackoff': self.args.initial_backoff,
+                                       'maxBackoff': self.args.max_backoff, 'shutdownGrace': '1s'}
         config['retention'] = {'recentSeconds': 600, 'recentBytes': 16 * 1024 * 1024,
                               'anomalyBeforeSeconds': 5, 'anomalyAfterSeconds': 5, 'anomalyBytes': 8 * 1024 * 1024,
                               'metricBucketSeconds': 60 if self.args.target_host else 10,
@@ -216,7 +218,9 @@ class Soak:
                     origin=self.origin, tcpPort=self.tcp_port, udpPort=self.udp_port, terminalCount=100,
                     targetHost=self.args.target_host or '127.0.0.1', externalPlatform=bool(self.args.target_host),
                     versions=['2011','2013','2019'], transports=['tcp','udp'], locationIntervalSeconds=1,
-                    heartbeatIntervalSeconds=30, rampUpSeconds=5, retention=config['retention'],
+                    heartbeatIntervalSeconds=30, rampUp=config['profile']['rampUp'],
+                    limits=config['profile']['limits'], onlineTimeoutSeconds=self.args.online_timeout,
+                    retention=config['retention'],
                     plan=[dict(afterSeconds=t, action=a) for t, a in self.plan]))
         self.wait_online()
         self.event('all-online', runId=self.run, terminals=100)
@@ -268,7 +272,8 @@ class Soak:
         self.previous_counts[self.run] = counts
         record = dict(at=utc(), elapsedSeconds=round(time.monotonic() - self.start, 3), run=monitor['run'],
                       terminalStates=dict(Counter(t['state'] for t in snapshot['terminals'])),
-                      traffic=counts, lifecycle=snapshot.get('lifecycle'),
+                      traffic=counts, lifecycle=snapshot['metrics']['lifecycle'],
+                      responseLatency=snapshot['metrics']['total']['responseLatency'],
                       observation=monitor['observation'], processes=self.process_samples(), disk=self.disk_samples(),
                       retention=self.rpc('projectRetention', projectId=self.project))
         self.samples.write(json.dumps(record, ensure_ascii=False) + '\n')
@@ -327,7 +332,16 @@ class Soak:
             if time.monotonic() > deadline:
                 raise RuntimeError('Final stop did not release endpoints')
             time.sleep(.2)
-        history = self.rpc('runHistory', projectId=self.project, offset=0, limit=100)
+        history = []
+        offset = 0
+        while True:
+            page = self.rpc('runHistory', projectId=self.project, offset=offset, limit=100)
+            history.extend(page['entries'])
+            offset = page['offset'] + len(page['entries'])
+            if offset >= page['total']:
+                break
+            if not page['entries']:
+                raise RuntimeError('Run history pagination made no progress')
         for run in history:
             atomic_json(self.root / f'report-{run["id"]}.json', self.rpc('runReport', runId=run['id']))
         atomic_json(self.root / 'final-history.json', dict(at=utc(), history=history, stop=stopped,
@@ -401,11 +415,17 @@ def main():
     parser.add_argument('--tcp-port', type=int, default=3927)
     parser.add_argument('--udp-port', type=int, default=3721)
     parser.add_argument('--web-port', type=int, default=0, help='Loopback simulator HTTP port; 0 allocates an available port')
+    parser.add_argument('--ramp-up', default='5s', help='Terminal launch ramp duration')
+    parser.add_argument('--connect-timeout', default='2s')
+    parser.add_argument('--response-timeout', default='2s', help='Client request timeout; built-in scenario waits remain 5s')
+    parser.add_argument('--initial-backoff', default='200ms')
+    parser.add_argument('--max-backoff', default='2s')
+    parser.add_argument('--online-timeout', type=float, default=35, help='All-online checkpoint deadline in seconds')
     parser.add_argument('--static-dir', type=Path, default=REPO / 'apps/web/dist')
     parser.add_argument('--project', type=Path, default=REPO / 'examples/projects/mixed-terminal-project.json')
     args = parser.parse_args()
-    if (args.seconds is not None and args.seconds < 85) or args.sample_seconds < 1:
-        parser.error('duration must be >=85s and sample interval >=1s')
+    if (args.seconds is not None and args.seconds < 85) or args.sample_seconds < 1 or args.online_timeout < 1:
+        parser.error('duration must be >=85s and sample/online intervals >=1s')
     args.binary = args.binary.resolve(strict=True)
     if not args.target_host:
         args.mock = args.mock.resolve(strict=True)

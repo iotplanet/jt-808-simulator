@@ -379,6 +379,26 @@ pub struct TerminalControl {
     io: Arc<Mutex<IoLedger>>,
 }
 impl TerminalControl {
+    /// 仪表盘及历史采样只读取计数，避免复制消息指标和延迟直方图。
+    pub fn traffic(&self) -> crate::TrafficCounts {
+        let mut traffic = self
+            .metrics
+            .lock()
+            .expect("terminal metrics")
+            .total
+            .traffic
+            .clone();
+        let io = self.io.lock().expect("I/O metrics");
+        traffic.sent_bytes = io.sent + io.active.as_ref().map_or(0, |io| io.sent_bytes());
+        traffic.received_bytes =
+            io.received + io.active.as_ref().map_or(0, |io| io.received_bytes());
+        traffic.sent_frames = io.sent_frames + io.active.as_ref().map_or(0, |io| io.sent_frames());
+        traffic.received_frames =
+            io.received_frames + io.active.as_ref().map_or(0, |io| io.received_frames());
+        traffic.decode_errors +=
+            io.decode_errors + io.active.as_ref().map_or(0, |io| io.decode_errors());
+        traffic
+    }
     pub fn metrics(&self) -> ClientMetrics {
         let mut metrics = self.metrics.lock().expect("terminal metrics").clone();
         let io = self.io.lock().expect("I/O metrics");
@@ -893,12 +913,6 @@ impl Runner {
         let mut recoverable = fatal
             .as_ref()
             .is_some_and(|error| error.category == ErrorCategory::Network);
-        let mut timer = tokio::time::interval(
-            self.config
-                .limits
-                .response_timeout
-                .min(Duration::from_millis(50)),
-        );
         enum Action {
             Stop,
             Event(Option<TransportEvent>),
@@ -907,12 +921,24 @@ impl Runner {
             Tick,
         }
         while fatal.is_none() {
+            // 空闲连接不轮询；请求和分包状态改变后重新计算最近期限。
+            let deadline = self
+                .pending
+                .next_deadline()
+                .into_iter()
+                .chain(self.reassembly.next_deadline())
+                .min();
             let action = tokio::select! {
                 _ = self.cancel.wait_for(|value| *value) => Action::Stop,
                 event = network.recv() => Action::Event(event),
                 _ = status.changed() => Action::Status,
                 command = self.commands.recv() => Action::Command(command),
-                _ = timer.tick() => Action::Tick,
+                _ = async {
+                    match deadline {
+                        Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
+                        None => std::future::pending::<()>().await,
+                    }
+                } => Action::Tick,
             };
             match action {
                 Action::Stop | Action::Command(None) => break,
@@ -920,6 +946,7 @@ impl Runner {
                     self.emit(TerminalEvent::Diagnostic(error))
                 }
                 Action::Event(Some(TransportEvent::Frame(frame))) => {
+                    let reassembly_groups = self.reassembly.active_groups();
                     self.metrics.lock().expect("terminal metrics").update(
                         Some(frame.header.header.message_id),
                         |m| {
@@ -949,6 +976,9 @@ impl Runner {
                                 .decode_errors += 1;
                             self.emit(TerminalEvent::Diagnostic(error));
                         }
+                    }
+                    if self.reassembly.active_groups() != reassembly_groups {
+                        self.publish();
                     }
                 }
                 Action::Event(None) | Action::Status => {

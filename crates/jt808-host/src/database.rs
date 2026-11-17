@@ -43,6 +43,7 @@ pub struct DatabaseHealth {
 struct Work {
     run: Box<dyn FnOnce(&mut Connection) -> Result<()> + Send>,
     persists: bool,
+    next: Option<Box<Work>>,
 }
 enum Control {
     Work(Work),
@@ -119,26 +120,43 @@ impl WorkspaceDatabase {
             let shutdown = runtime.block_on(async {
                 let mut checkpoint = tokio::time::interval(options.checkpoint_interval);
                 checkpoint.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                let mut continuation = None;
                 loop {
                     tokio::select! {
                         biased;
                         command = controls.recv() => match command {
                             Some(Control::Work(work)) => record_work((work.run)(&mut connection), work.persists, &worker_health),
-                            Some(Control::Shutdown(reply)) => break Some(reply),
-                            None => break None,
+                            Some(Control::Shutdown(reply)) => {
+                                while let Some(work) = continuation.take() {
+                                    continuation = run_observation(work, &mut connection, &worker_health);
+                                }
+                                break Some(reply);
+                            },
+                            None => {
+                                while let Some(work) = continuation.take() {
+                                    continuation = run_observation(work, &mut connection, &worker_health);
+                                }
+                                break None;
+                            },
                         },
                         _ = checkpoint.tick() => {
                             if let Err(error) = connection.execute_batch("PRAGMA wal_checkpoint(PASSIVE)") {
                                 record_work(Err(io_error(error)), false, &worker_health);
                             }
                         },
-                        Some(work) = observations.recv() => record_work((work.run)(&mut connection), work.persists, &worker_health),
+                        _ = std::future::ready(()), if continuation.is_some() => {
+                            continuation = run_observation(continuation.take().expect("pending observation"), &mut connection, &worker_health);
+                        },
+                        Some(work) = observations.recv() => continuation = run_observation(work, &mut connection, &worker_health),
                     }
                 }
             });
             // Flush only already accepted telemetry; producers are closed first.
             observations.close();
-            while let Ok(work) = observations.try_recv() { record_work((work.run)(&mut connection), work.persists, &worker_health); }
+            while let Ok(work) = observations.try_recv() {
+                let mut pending = Some(work);
+                while let Some(work) = pending { pending = run_observation(work, &mut connection, &worker_health); }
+            }
             drop(connection);
             drop(storage);
             if let Some(reply) = shutdown { let _ = reply.send(()); }
@@ -232,6 +250,7 @@ impl WorkspaceDatabase {
             .control
             .send(Control::Work(Work {
                 persists,
+                next: None,
                 run: Box::new(move |connection| {
                     let result = work(connection);
                     let status = result.as_ref().map(|_| ()).map_err(Clone::clone);
@@ -248,16 +267,26 @@ impl WorkspaceDatabase {
         &self,
         work: impl FnOnce(&mut Connection) -> Result<()> + Send + 'static,
     ) -> bool {
-        if self.0.closed.load(Ordering::Acquire)
-            || self
-                .0
-                .observation
-                .try_send(Work {
-                    run: Box::new(work),
-                    persists: true,
-                })
-                .is_err()
-        {
+        self.observe_batches(std::iter::once(work))
+    }
+    /// 一项观测占用一个队列槽；各批完成后优先处理控制和查询。
+    pub(crate) fn observe_batches<W>(&self, works: impl IntoIterator<Item = W>) -> bool
+    where
+        W: FnOnce(&mut Connection) -> Result<()> + Send + 'static,
+    {
+        let works: Vec<_> = works.into_iter().collect();
+        let mut pending = None;
+        for work in works.into_iter().rev() {
+            pending = Some(Box::new(Work {
+                run: Box::new(work),
+                persists: true,
+                next: pending,
+            }));
+        }
+        let Some(work) = pending else {
+            return true;
+        };
+        if self.0.closed.load(Ordering::Acquire) || self.0.observation.try_send(*work).is_err() {
             self.0.dropped.fetch_add(1, Ordering::Relaxed);
             false
         } else {
@@ -309,6 +338,20 @@ impl Drop for ProjectRuntimeLease {
     }
 }
 
+fn run_observation(
+    work: Work,
+    connection: &mut Connection,
+    health: &Mutex<DatabaseHealth>,
+) -> Option<Work> {
+    let result = (work.run)(connection);
+    let success = result.is_ok();
+    record_work(result, work.persists, health);
+    if success {
+        work.next.map(|next| *next)
+    } else {
+        None
+    }
+}
 fn record_work(result: Result<()>, persists: bool, health: &Mutex<DatabaseHealth>) {
     let mut health = health.lock().expect("database health");
     match result {
@@ -518,6 +561,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn batched_observations_yield_to_queries_and_shutdown_drains_the_remainder() {
+        let root = directory();
+        let db = WorkspaceDatabase::open(&root, Default::default())
+            .await
+            .unwrap();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let (entered, waiting) = oneshot::channel();
+        let (release, blocked) = std::sync::mpsc::channel();
+        let first = order.clone();
+        let second = order.clone();
+        let third = order.clone();
+        let batches: Vec<Box<dyn FnOnce(&mut Connection) -> Result<()> + Send>> = vec![
+            Box::new(move |_| {
+                let _ = entered.send(());
+                blocked.recv().unwrap();
+                first.lock().unwrap().push("first");
+                Ok(())
+            }),
+            Box::new(move |_| {
+                second.lock().unwrap().push("second");
+                Ok(())
+            }),
+            Box::new(move |_| {
+                third.lock().unwrap().push("third");
+                Ok(())
+            }),
+        ];
+        assert!(db.observe_batches(batches));
+        waiting.await.unwrap();
+        let query_order = order.clone();
+        let (reply, query) = oneshot::channel();
+        db.0.control
+            .send(Control::Work(Work {
+                persists: false,
+                next: None,
+                run: Box::new(move |_| {
+                    query_order.lock().unwrap().push("query");
+                    let _ = reply.send(());
+                    Ok(())
+                }),
+            }))
+            .await
+            .unwrap();
+        release.send(()).unwrap();
+        query.await.unwrap();
+        db.shutdown().await.unwrap();
+        assert_eq!(
+            *order.lock().unwrap(),
+            ["first", "query", "second", "third"]
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn injected_commit_rolls_back_and_checkpoint_cannot_overwrite_final_result() {
         let root = directory();
         let db = WorkspaceDatabase::open(&root, Default::default())
@@ -619,6 +716,7 @@ mod tests {
         db.0.control
             .send(Control::Work(Work {
                 persists: false,
+                next: None,
                 run: Box::new(move |_| {
                     controlled.lock().unwrap().push("control");
                     let _ = reply.send(());

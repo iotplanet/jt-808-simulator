@@ -3,6 +3,7 @@ import type {ActivityData} from './dashboard-activity-model.ts';
 import type {AnomalyBody,AnomalyPage,Capabilities,CodecInspection,CodecMessage,Edition,HostKind,Json,MetricHistory,PacketBody,PacketPage,PacketQuery,Profile,ProjectConfig,ProjectDetails,ProjectDocument,ProjectIntentState,ProjectRunMonitor,ProjectRunSummary,ProjectSummary,ResourceDocument,RetentionStatus,RunGroupSummary,ScenarioPage,SessionSummary,TimelineEntry,UserSummary,SharedResourceData,SharedResourceKind,SharedResourceDetails,SharedResourcePage,SharedResourceUsagePage,SharedResourceUpdatePreview,ResourceTarget} from './contracts.ts';
 import type {ProjectSort} from './project-tree-preferences.ts';
 import type {ServerProbeResult} from './contracts.ts';
+import type {TerminalPage,TerminalQuery} from './contracts.ts';
 export interface ProjectSelection {projectId:string;revision:number}
 export interface StartProjects {controlEpoch:string;requestId:string;projects:ProjectSelection[]}
 export interface StopProjects {controlEpoch:string;requestId:string;projectIds:string[]}
@@ -38,7 +39,8 @@ export interface ProjectOperations {
   projectResource:{input:{projectId:string;revision?:number;name:string};output:ResourceDocument};
   projectsPreview:{input:{projects:ProjectSelection[]};output:Json};projectsStart:{input:StartProjects;output:RunGroupSummary};projectsStop:{input:StopProjects;output:RunGroupSummary};
   runGet:{input:{runId:string};output:ProjectRunSummary};runFrozen:{input:{runId:string};output:Json};runHistory:{input:{projectId:string;offset:number;limit:number};output:ProjectRunHistoryPage};
-  runGroup:{input:{groupId:string};output:RunGroupSummary};requestResult:{input:{requestId:string};output:RunGroupSummary};runMonitor:{input:{runId:string};output:ProjectRunMonitor};
+  runGroup:{input:{groupId:string};output:RunGroupSummary};requestResult:{input:{requestId:string};output:RunGroupSummary};runMonitor:{input:{runId:string;summaryOnly?:boolean};output:ProjectRunMonitor};
+  runTerminals:{input:{runId:string;query:TerminalQuery};output:TerminalPage};
   runEvents:{input:{runId:string;terminalId?:string|null;offset:number;limit:number};output:TimelineEntry[]};runEvent:{input:{runId:string;eventId:string};output:TimelineEntry};runReport:{input:{runId:string};output:Json};
   runPackets:{input:{runId:string;query:PacketQuery};output:PacketPage};runPacket:{input:{runId:string;eventId:string};output:PacketBody};
   runAnomalies:{input:{runId:string;query:PacketQuery};output:AnomalyPage};runAnomaly:{input:{runId:string;anomalyId:string};output:AnomalyBody};runMetrics:{input:{runId:string;query:PacketQuery};output:MetricHistory};

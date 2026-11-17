@@ -274,6 +274,18 @@ impl Reassembler {
     pub fn buffered_bytes(&self) -> usize {
         self.buffered
     }
+    /// 最早的分包或重复包缓存过期时间；无待回收状态时不需要定时唤醒。
+    pub fn next_deadline(&self) -> Option<Instant> {
+        self.groups
+            .values()
+            .filter_map(|group| group.started.checked_add(self.limits.timeout))
+            .chain(
+                self.completed
+                    .iter()
+                    .filter_map(|group| group.completed.checked_add(self.limits.timeout)),
+            )
+            .min()
+    }
     /// Call from the endpoint's monotonic timer even when no new packets arrive.
     pub fn expire(&mut self, now: Instant) -> Vec<SimulatorError> {
         self.trim_completed(now);

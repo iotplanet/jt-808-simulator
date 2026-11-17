@@ -9,7 +9,7 @@ import {ToggleButton} from '@heroui/react/toggle-button';
 import {ToggleButtonGroup} from '@heroui/react/toggle-button-group';
 import {Drawer} from '@heroui/react/drawer';
 import {ArrowDownLeft,ArrowUpRight,CalendarDays,ChevronsDown,FileCode2,Maximize2,Minimize2,PanelLeft,Pause,Play,Send,X} from 'lucide-react';
-import type {Edition,HostAdapter,PacketCursor,ProjectRunMonitor,TimelineEntry} from './contracts';
+import type {Edition,HostAdapter,PacketCursor,ProjectRunMonitor,TimelineEntry,TerminalPage} from './contracts';
 import type {ProjectAdapter} from './project-contracts';
 import {Button,Link} from './ui';
 import {Empty,type Perform} from './components';
@@ -43,15 +43,21 @@ export function ProjectTerminalWorkspace({adapter,codecAdapter,runId,monitor,foc
  const [narrow,setNarrow]=useState(false),[drawer,setDrawer]=useState(false);
  const [navigation,setNavigation]=useViewState('navigation',true),[width,setWidth]=useViewState('navigationWidth',280);
  const [query,setQuery]=useViewState('terminalQuery',''),[page,setPage]=useViewState('terminalPage',0),[terminalId,setTerminalId]=useViewState('terminalId','');
+ const [reveal,setReveal]=useViewState('revealTerminal',false);
  const focusSeen=useViewRef('focusSeen',0);
- const state=object(monitor?.snapshot),all:Terminal[]=Array.isArray(state.terminals)?state.terminals:[];
- const terminals=useMemo(()=>all.filter(terminal=>`${terminal.id} ${terminal.phoneNumber} ${terminal.version} ${terminal.state} ${terminalStates[terminal.state]??''}`.toLowerCase().includes(query.toLowerCase())),[all,query,language]);
- const terminal=terminals.find(item=>item.id===terminalId)??terminals[0];
- const currentPage=Math.min(page,Math.max(0,Math.ceil(terminals.length/20)-1));
+ const state=object(monitor?.snapshot);
+ const stateMatches=useMemo(()=>query?Object.keys(terminalStates).filter(key=>terminalStates[key].toLowerCase().includes(query.toLowerCase())):[],[query,language]);
+ const terminalPage=useProjectPoll(()=>adapter.call('runTerminals',{runId,query:{offset:page*20,limit:20,search:query,stateMatches,selectedId:terminalId||null,revealSelected:reveal}}),[adapter,runId,page,query,terminalId,reveal,language],onError,1000,'terminalPageData');
+ const previous=useViewRef<TerminalPage|undefined>('previousTerminalPage',undefined);
+ if(terminalPage)previous.current=terminalPage;
+ const data=terminalPage??previous.current,terminals=data?.entries??[];
+ // 行选择立即生效；新页或筛选读取期间保留已挂载的终端工作区。
+ const terminal:Terminal|undefined=terminals.find(item=>item.id===terminalId)??data?.selected??undefined;
+ const currentPage=terminalPage?Math.floor(terminalPage.offset/20):page;
  useEffect(()=>{const element=root.current;if(!element)return;const observer=new ResizeObserver(()=>setNarrow(element.clientWidth<720));setNarrow(element.clientWidth<720);observer.observe(element);return()=>observer.disconnect();},[]);
- useEffect(()=>{if(!focus||focusSeen.current===focus.revision)return;focusSeen.current=focus.revision;setQuery('');setTerminalId(focus.id);const index=all.findIndex(item=>item.id===focus.id);setPage(Math.max(0,Math.floor(index/20)));},[focus?.revision]);
+ useEffect(()=>{if(!focus||focusSeen.current===focus.revision)return;focusSeen.current=focus.revision;setQuery('');setTerminalId(focus.id);setPage(0);setReveal(true);},[focus?.revision]);
  const choose=(id:string)=>{setTerminalId(id);if(narrow)setDrawer(false);};
- const nav=<TerminalStatePane compact allCount={all.length} terminalCount={all.length} taskState={monitor?.run.lifecycle==='finished'?'cancelled':'running'} {...{terminals,query,currentPage}} selectedId={terminal?.id} onQuery={text=>{setQuery(text);setPage(0);}} onSelect={choose} onPage={setPage}/>;
+ const nav=<TerminalStatePane compact allCount={data?.created??0} terminalCount={data?.prepared??Number(object(object(state.batch).terminalCounts).prepared??0)} filteredCount={data?.total??0} isLoading={!terminalPage} taskState={monitor?.run.lifecycle==='finished'?'cancelled':'running'} {...{terminals,query,currentPage}} selectedId={terminal?.id} onQuery={text=>{setQuery(text);setPage(0);setReveal(false);}} onSelect={choose} onPage={next=>{setPage(next);setReveal(false);}}/>;
  const visible=navigation&&!narrow;
  return <div ref={root} className={`monitor-terminal-workspace${visible?' has-terminal-navigation':''}`} style={{'--terminal-navigation-width':`${width}px`} as CSSProperties}>
   {visible&&<><aside className="monitor-terminal-navigation" aria-label={t('monitor:terminals.navigation')}><Button variant="ghost" isIconOnly className="monitor-hide-navigation" aria-label={t('monitor:terminals.hide')} onPress={()=>{setNavigation(false);toggle.current?.focus();}}><PanelLeft size={14}/></Button>{nav}</aside><EditorPaneResize label={t('monitor:terminals.width')} value={width} onChange={setWidth} min={230} max={420} initial={280}/></>}

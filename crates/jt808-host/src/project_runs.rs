@@ -102,6 +102,7 @@ struct ActiveRun {
     failure_policy: ProjectFailurePolicy,
     policy_stopped: Arc<AtomicBool>,
     persistence_error: Arc<Mutex<Option<String>>>,
+    monitor_cache: Arc<Mutex<Value>>,
 }
 #[cfg(test)]
 struct TestGate {
@@ -312,7 +313,8 @@ impl ProjectRunService {
             .get(&summary.id)
             .cloned();
         if let Some(active) = active {
-            summary.health = active.health(&active.snapshot(), &self.projects.database.health());
+            summary.health =
+                active.health(&active.monitor_snapshot(), &self.projects.database.health());
         }
         Ok(summary)
     }
@@ -456,6 +458,21 @@ impl ProjectRunService {
         user: &AuthenticatedUser,
         run_id: String,
     ) -> Result<ProjectRunMonitor> {
+        self.monitor_view(user, run_id, false).await
+    }
+    pub async fn monitor_summary(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+    ) -> Result<ProjectRunMonitor> {
+        self.monitor_view(user, run_id, true).await
+    }
+    async fn monitor_view(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        summary_only: bool,
+    ) -> Result<ProjectRunMonitor> {
         let mut run = self.stored_summary(user, run_id.clone()).await?;
         let active = self
             .active
@@ -465,12 +482,19 @@ impl ProjectRunService {
             .cloned();
         let is_active = active.is_some();
         let mut snapshot = if let Some(active) = active {
-            let snapshot = active.snapshot();
+            let snapshot = if summary_only {
+                active.monitor_snapshot()
+            } else {
+                let sampler = active.clone();
+                tokio::task::spawn_blocking(move || sampler.snapshot())
+                    .await
+                    .map_err(io_error)?
+            };
             run.health = active.health(&snapshot, &self.projects.database.health());
             snapshot
         } else {
             let owner = user.id().to_owned();
-            let snapshot = self
+            let text = self
                 .projects
                 .database
                 .call(move |c| {
@@ -479,13 +503,23 @@ impl ProjectRunService {
                         params![owner, run_id],
                         |r| r.get::<_, Option<String>>(0),
                     )
-                    .map_err(io_error)?
-                    .map(|t| serde_json::from_str(&t).map_err(io_error))
-                    .transpose()
+                    .map_err(io_error)
                 })
-                .await?
-                .unwrap_or(Value::Null);
-            snapshot
+                .await?;
+            tokio::task::spawn_blocking(move || {
+                let snapshot = text
+                    .map(|text| serde_json::from_str(&text))
+                    .transpose()
+                    .map_err(io_error)?
+                    .unwrap_or(Value::Null);
+                Ok(if summary_only {
+                    compact_monitor_snapshot(&snapshot)
+                } else {
+                    snapshot
+                })
+            })
+            .await
+            .map_err(io_error)??
         };
         let mut observation: crate::ProjectObservationStatus = snapshot
             .get("observation")
@@ -507,6 +541,68 @@ impl ProjectRunService {
             retained_events: observation.retained_events,
             observation,
         })
+    }
+    pub async fn terminals(
+        &self,
+        user: &AuthenticatedUser,
+        run_id: String,
+        query: crate::TerminalQuery,
+    ) -> Result<crate::TerminalPage> {
+        query.validate()?;
+        // 先经过归属和会话校验，再访问进程内运行句柄。
+        self.stored_summary(user, run_id.clone()).await?;
+        let active = self
+            .active
+            .lock()
+            .expect("active runs")
+            .get(&run_id)
+            .cloned();
+        if let Some(active) = active {
+            return tokio::task::spawn_blocking(move || {
+                active.observation.terminal_page(active.terminals, &query)
+            })
+            .await
+            .map_err(io_error);
+        }
+        let owner = user.id().to_owned();
+        let text = self
+            .projects
+            .database
+            .call(move |c| {
+                c.query_row(
+                    "SELECT checkpoint_json FROM runs WHERE user_id=?1 AND id=?2",
+                    params![owner, run_id],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .map_err(io_error)
+            })
+            .await?;
+        tokio::task::spawn_blocking(move || {
+            let snapshot: Value = text
+                .map(|text| serde_json::from_str(&text))
+                .transpose()
+                .map_err(io_error)?
+                .unwrap_or(Value::Null);
+            let prepared = snapshot
+                .pointer("/batch/terminalCounts/prepared")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let terminals = snapshot
+                .get("terminals")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .cloned()
+                .map(serde_json::from_value::<jt808_client::TerminalSnapshot>)
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(io_error)?;
+            Ok(crate::terminal_page::terminal_page(
+                terminals, prepared, &query,
+            ))
+        })
+        .await
+        .map_err(io_error)?
     }
     /// Recent metadata is bounded and full payload is only returned by event().
     pub async fn events(
@@ -843,7 +939,7 @@ impl ProjectRunService {
 
 impl Coordinator {
     async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
-        let mut tick = tokio::time::interval(Duration::from_millis(250));
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
@@ -1158,8 +1254,16 @@ impl Coordinator {
                         failure_policy: project.config.execution.failure,
                         policy_stopped: Arc::new(AtomicBool::new(false)),
                         persistence_error: Default::default(),
+                        monitor_cache: Default::default(),
                     },
                 );
+                // 启动状态不等待下一轮统计采样；队列拥塞时 refresh 仍会补齐。
+                let run_id = project.run_id.clone();
+                let user = owner.to_owned();
+                self.service.projects.database.observe(move |c| {
+                    c.execute("UPDATE runs SET lifecycle='running',updated_at=?1 WHERE user_id=?2 AND id=?3 AND lifecycle='accepted'", params![timestamp(), user, run_id]).map_err(io_error)?;
+                    Ok(())
+                });
                 let sender = self.service.commands.clone();
                 let id = project.run_id;
                 tokio::spawn(async move {
@@ -1309,7 +1413,18 @@ impl Coordinator {
         for (id, run) in active {
             // One consistent aggregation per tick. Health, failure policy,
             // metrics and the checkpoint used to each rebuild this snapshot.
-            let snapshot = run.snapshot();
+            let sampler = run.clone();
+            let Ok((snapshot, counts)) = tokio::task::spawn_blocking(move || {
+                let snapshot = sampler.snapshot();
+                let counts = sampler.traffic(&snapshot);
+                (snapshot, counts)
+            })
+            .await
+            else {
+                continue;
+            };
+            *run.monitor_cache.lock().expect("monitor summary") =
+                compact_monitor_snapshot(&snapshot);
             let health = run.health(&snapshot, &self.service.projects.database.health());
             if run.failure_policy == ProjectFailurePolicy::StopProject
                 && ActiveRun::has_failure(&snapshot)
@@ -1332,25 +1447,33 @@ impl Coordinator {
                 c.execute("UPDATE runs SET lifecycle=CASE WHEN lifecycle='accepted' THEN 'running' ELSE lifecycle END,health_json=?1,updated_at=?2 WHERE user_id=?3 AND id=?4 AND lifecycle!='finished'",params![json!(health).to_string(),now,owner,run_id]).map_err(io_error)?;
                 Ok(())
             });
-            if self.checkpoint_version % 4 == 0 {
-                let counts = run.traffic(&snapshot);
+            {
                 let owner = run.owner.clone();
                 let project = run.project.clone();
                 let selected = id.clone();
                 let retention = run.retention.clone();
                 let version = self.checkpoint_version;
-                self.service.projects.database.observe(move |c| {
-                    crate::metric_history::sample(
-                        c,
-                        &owner,
-                        &project,
-                        &selected,
-                        chrono::Utc::now(),
-                        version,
-                        &retention,
-                        counts,
-                    )
-                });
+                let at = chrono::Utc::now();
+                let mut entries = counts.into_iter();
+                let mut batches = Vec::new();
+                loop {
+                    let counts: BTreeMap<_, _> = entries.by_ref().take(128).collect();
+                    if counts.is_empty() {
+                        break;
+                    }
+                    let (owner, project, selected, retention) = (
+                        owner.clone(),
+                        project.clone(),
+                        selected.clone(),
+                        retention.clone(),
+                    );
+                    batches.push(move |c: &mut Connection| {
+                        crate::metric_history::sample(
+                            c, &owner, &project, &selected, at, version, &retention, counts,
+                        )
+                    });
+                }
+                self.service.projects.database.observe_batches(batches);
                 self.service.projects.database.checkpoint(
                     run.owner.clone(),
                     id,
@@ -1595,7 +1718,28 @@ impl ActiveRun {
         snapshot["packetPersistence"] = json!(self.journal.health());
         snapshot
     }
+    fn monitor_snapshot(&self) -> Value {
+        let mut snapshot = self.monitor_cache.lock().expect("monitor summary").clone();
+        if !snapshot.is_object() {
+            snapshot = json!({});
+        }
+        snapshot["batch"] = json!(self.execution.control().snapshot());
+        snapshot["observation"] = json!(
+            self.recent
+                .lock()
+                .expect("recent events")
+                .status(self.drops.load(Ordering::Relaxed))
+        );
+        snapshot["packetPersistence"] = json!(self.journal.health());
+        snapshot
+    }
     fn has_failure(snapshot: &Value) -> bool {
+        if ["/terminalSummary/failed", "/scenarioSummary/failedSteps"]
+            .iter()
+            .any(|path| snapshot.pointer(path).and_then(Value::as_u64).unwrap_or(0) > 0)
+        {
+            return true;
+        }
         snapshot
             .pointer("/batch/terminalCounts/failed")
             .and_then(Value::as_u64)
@@ -1620,6 +1764,17 @@ impl ActiveRun {
     }
     fn health(&self, snapshot: &Value, database: &crate::DatabaseHealth) -> RunHealth {
         let mut reasons = BTreeSet::new();
+        for (field, reason) in [("failed", "failed"), ("reconnecting", "waitingReconnect")] {
+            if snapshot
+                .get("terminalSummary")
+                .and_then(|summary| summary.get(field))
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                > 0
+            {
+                reasons.insert(reason.to_owned());
+            }
+        }
         if let Some(terminals) = snapshot.get("terminals").and_then(Value::as_array) {
             for terminal in terminals {
                 if let Some(state) = terminal.get("state").and_then(Value::as_str)
@@ -1676,6 +1831,33 @@ impl ActiveRun {
             dropped_observations: dropped,
         }
     }
+}
+fn compact_monitor_snapshot(snapshot: &Value) -> Value {
+    let mut summary = crate::TerminalSummary::default();
+    if let Some(terminals) = snapshot.get("terminals").and_then(Value::as_array) {
+        for terminal in terminals {
+            summary.total += 1;
+            match terminal.get("state").and_then(Value::as_str) {
+                Some("online") => summary.online += 1,
+                Some("waitingReconnect" | "reconnecting") => summary.reconnecting += 1,
+                Some("failed") => summary.failed += 1,
+                _ => summary.other += 1,
+            }
+        }
+    }
+    let failed_steps: u64 = snapshot
+        .get("scenarios")
+        .and_then(Value::as_object)
+        .map(|scenarios| {
+            scenarios
+                .values()
+                .filter_map(|scene| scene.get("failedSteps").and_then(Value::as_u64))
+                .sum()
+        })
+        .unwrap_or(0);
+    json!({"batch":snapshot.get("batch"),"metrics":snapshot.get("metrics"),
+        "terminalSummary":summary,"scenarioSummary":{"failedSteps":failed_steps},
+        "observation":snapshot.get("observation"),"packetPersistence":snapshot.get("packetPersistence")})
 }
 fn validate_ids<'a>(request_id: &str, ids: impl Iterator<Item = &'a str>) -> Result<()> {
     if request_id.is_empty() || request_id.len() > 128 {

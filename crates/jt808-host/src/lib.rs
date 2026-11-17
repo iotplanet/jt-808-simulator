@@ -30,6 +30,7 @@ mod run;
 mod server_probe;
 mod shared_resources;
 mod storage;
+mod terminal_page;
 pub use accounts::{
     AccountOptions, AccountService, AuthenticatedUser, LoginSession, REMEMBERED_SESSION_TTL,
 };
@@ -62,3 +63,4 @@ pub use run::*;
 pub use server_probe::{ServerProbeResult, ServerProbeStatus};
 pub use shared_resources::*;
 pub use storage::ResourceDocument;
+pub use terminal_page::{TerminalPage, TerminalQuery, TerminalSummary};

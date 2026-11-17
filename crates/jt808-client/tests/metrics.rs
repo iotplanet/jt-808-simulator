@@ -189,6 +189,7 @@ async fn wire_bytes_include_invalid_input_without_inventing_a_message_or_latency
     .unwrap();
     terminal.stop().await.unwrap();
     let metrics = control.metrics();
+    assert_eq!(control.traffic(), metrics.total.traffic);
     assert_eq!(
         metrics.total.traffic.received_bytes,
         invalid_len + valid_len

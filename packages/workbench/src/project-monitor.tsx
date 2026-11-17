@@ -15,7 +15,7 @@ import {InlineAlert} from './inline-alert';
 import {object} from './terminal-traffic';
 import {ProjectToolTabs} from './project-tool-tabs';
 import {ProjectControlBar,ProjectControlResult} from './project-control-result';
-import {runLifecycleLabels} from './project-health';
+import {runLifecycleLabels,terminalConnectionSummary} from './project-health';
 import {RunHealthSummary} from './project-run-health';
 import type {ProjectControlReceipt} from './project-state';
 import {RecordingStatus} from './project-recording';
@@ -49,14 +49,14 @@ export function ProjectMonitor({adapter,runId,project,controlResult,perform,onEr
 }
 function RunningMonitor({adapter,runId,project,controlResult,perform,onError}:{adapter:ProjectAdapter;runId:string;project:ProjectSummary;controlResult?:ProjectControlReceipt;perform:Perform;onError:(e:unknown)=>void}){
  useWorkbenchTranslation();
- const monitor=usePoll(()=>adapter.call('runMonitor',{runId}),[adapter,runId],onError,1000,'monitor');
+ const monitor=usePoll(()=>adapter.call('runMonitor',{runId,summaryOnly:true}),[adapter,runId],onError,1000,'monitor');
  const [open,setOpen]=useState(false),[tool,setTool]=useViewState<RunTool>('runTool','summary');
  const [focus,setFocus]=useViewState<MonitorFocus>('anomalyFocus');
  const show=(value:RunTool)=>{setTool(value);setOpen(true);};
- const run=monitor?.run,state=object(monitor?.snapshot),all=Array.isArray(state.terminals)?state.terminals:[];
+ const run=monitor?.run,state=object(monitor?.snapshot),connections=terminalConnectionSummary(state);
  const traffic=object(object(object(state.metrics).total).traffic);
  const codec=useMemo(()=>projectCodecAdapter(adapter,runId),[adapter,runId]);
- const metrics=[[t('monitor:run.online'),`${all.filter(t=>object(t).state==='online').length} / ${all.length}`,'live','success'],[t('monitor:run.successful'),traffic.successfulOperations,'cumulative','accent'],[t('monitor:metrics.confirmed'),traffic.confirmedPositionPoints,'cumulative','accent'],[t('monitor:run.failed'),traffic.failedOperations,'cumulative',Number(traffic.failedOperations)>0?'danger':'default']] as const;
+ const metrics=[[t('monitor:run.online'),`${connections?.online??0} / ${connections?.total??0}`,'live','success'],[t('monitor:run.successful'),traffic.successfulOperations,'cumulative','accent'],[t('monitor:metrics.confirmed'),traffic.confirmedPositionPoints,'cumulative','accent'],[t('monitor:run.failed'),traffic.failedOperations,'cumulative',Number(traffic.failedOperations)>0?'danger':'default']] as const;
  return <div className="project-monitor monitor-workspace">
   <header className="monitor-run-toolbar" aria-label={t('monitor:run.currentSummary')}><Chip size="sm" variant="soft" color={run?.lifecycle==='running'?'success':'default'}>{run?runLifecycleLabels[run.lifecycle]:t('monitor:run.loading')}</Chip><div className="monitor-summary-metrics" role="group" aria-label={t('monitor:run.metrics')}>{metrics.map(([name,value,scope,tone])=><div key={name} className="monitor-summary-metric" role="group" aria-label={name} title={`${scope==='cumulative'?t('monitor:run.totalHint'):t('monitor:run.connectionHint')} · ${name}`}><span>{name}</span><strong data-tone={tone}>{value===undefined?'—':String(value)}</strong><small>{t(`monitor:run.${scope}`)}</small></div>)}</div><div className="monitor-run-actions">{monitor&&<RunHealthSummary run={monitor.run} snapshot={monitor.snapshot} onShowAnomalies={()=>show('anomalies')} onShowRecording={()=>show('persistence')} compact trigger={<Info size={14}/>} triggerIconOnly/>}<Button variant="ghost" onPress={()=>show('summary')}><Info size={14}/>{t('monitor:run.details')}</Button><Button variant="ghost" title={t('monitor:run.downloadHint')} onPress={()=>void perform(async()=>adapter.saveFile(`report-${runId}.json`,JSON.stringify(await adapter.call('runReport',{runId}),null,2)))}><Download size={14}/>{t('monitor:run.download')}</Button></div></header>
   <ProjectTerminalWorkspace {...{adapter,runId,monitor,focus,perform,onError}} codecAdapter={codec} onShowRecording={()=>show('persistence')}/>

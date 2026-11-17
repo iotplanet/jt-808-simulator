@@ -34,6 +34,14 @@ test('connection summary separates online, waiting, failed and remaining states'
  assert.deepEqual(terminalConnectionSummary({terminals:['online','waitingReconnect','reconnecting','failed','authenticating','stopped'].map(state=>({state}))}),{total:6,online:1,reconnecting:2,failed:1,other:2});
 });
 
+test('paged monitor uses full-run summaries instead of inferring totals from the current page',()=>{
+ const snapshot={terminalSummary:{total:10000,online:9997,reconnecting:2,failed:1,other:0},scenarioSummary:{failedSteps:7},metrics:{total:{traffic:{timedOutOperations:4}}}};
+ assert.deepEqual(terminalConnectionSummary(snapshot),snapshot.terminalSummary);
+ assert.equal(runHealthNotices(health,snapshot)[2].title,'场景失败步骤 7 个');
+ assert.deepEqual(terminalConnectionSummary({terminalSummary:{total:0,online:0,reconnecting:0,failed:0,other:0}}),{total:0,online:0,reconnecting:0,failed:0,other:0});
+ assert.equal(terminalConnectionSummary({terminalSummary:{total:10000,online:9997}}),null);
+});
+
 test('unknown host failures remain available and ordinary evidence eviction is not queue loss',()=>{
  const custom={...health,reasons:['packet persistence failure','persistence: disk full','future reason','future reason']};
  const notices=runHealthNotices(custom,{observation:{evictedEvents:999}});

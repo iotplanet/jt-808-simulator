@@ -55,6 +55,15 @@ async fn automatic_tcp_handshake_uses_registration_code_and_emits_lifecycle_for_
             .unwrap();
         assert!(snapshot.authentication_cached);
         assert_eq!(snapshot.pending_requests, 0);
+        // 已完成请求的空闲连接不再周期性发布没有变化的快照。
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let mut snapshots = control.snapshots();
+        snapshots.borrow_and_update();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(160), snapshots.changed())
+                .await
+                .is_err()
+        );
         let mut states = Vec::new();
         while let Ok(event) = events.try_recv() {
             if let TerminalEvent::StateChanged(snapshot) = event {

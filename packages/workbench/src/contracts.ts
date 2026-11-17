@@ -55,6 +55,9 @@ export interface ProjectRevision { projectId: string; revision: number; config: 
 export interface ProjectDetails { summary: ProjectSummary; revision: ProjectRevision }
 export interface ProjectObservationStatus { retainedEvents: number; retainedBytes: number; capacityEvents: number; capacityBytes: number; maxAgeSeconds: number; evictedEvents: number; expiredEvents: number; oversizedEvents: number; queueDroppedEvents: number; oldestAt: string | null; newestAt: string | null }
 export interface ProjectRunMonitor { run: ProjectRunSummary; snapshot: Json; retainedEvents: number; observation: ProjectObservationStatus }
+export interface ProjectTerminal { id:string;phoneNumber:string;version:Edition;state:string;pendingRequests:number;reconnectAttempts:number;generation:string;error:SimulatorError|null }
+export interface TerminalQuery {offset:number;limit:number;search?:string;stateMatches?:string[];selectedId?:string|null;revealSelected?:boolean}
+export interface TerminalPage {entries:ProjectTerminal[];selected:ProjectTerminal|null;total:number;created:number;prepared:number;offset:number;limit:number;summary:{total:number;online:number;reconnecting:number;failed:number;other:number}}
 export interface PacketPersistenceHealth { droppedEvents: number; pendingEvents: number; lastPersistedAt: string | null; lastError: string | null; firstLostAt: string | null; lastLostAt: string | null }
 export interface PacketCursor { timestamp: string; eventId: string }
 export interface PacketQuery { terminalId: string | null; from: string | null; until: string | null; before: PacketCursor | null; limit: number }

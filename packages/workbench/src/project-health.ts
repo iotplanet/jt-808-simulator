@@ -14,7 +14,7 @@ function count(value:unknown):number|undefined{return typeof value==='number'&&N
 export function runHealthNotices(health:RunHealth,snapshot?:unknown):RunHealthNotice[]{
  const state=record(snapshot),traffic=record(record(record(state.metrics).total).traffic);
  const scenes=Object.values(record(state.scenarios)).map(record);
- const failedSteps=scenes.length&&scenes.every(scene=>count(scene.failedSteps)!==undefined)?scenes.reduce((total,scene)=>total+(count(scene.failedSteps)??0),0):undefined;
+ const failedSteps=count(record(state.scenarioSummary).failedSteps)??(scenes.length&&scenes.every(scene=>count(scene.failedSteps)!==undefined)?scenes.reduce((total,scene)=>total+(count(scene.failedSteps)??0),0):undefined);
  return [...new Set(health.reasons)].map(key=>{
   switch(key){
    case 'request timeout':return {key,title:count(traffic.timedOutOperations)===undefined?t('monitor:health.timeouts',{amount:''}):t('monitor:health.timeoutCount',{value:formatNumber(count(traffic.timedOutOperations)!)}),description:t('monitor:health.timeoutHint')};
@@ -33,6 +33,8 @@ export function runHealthNotices(health:RunHealth,snapshot?:unknown):RunHealthNo
 
 /** Current connection state must never be inferred from cumulative failures. */
 export function terminalConnectionSummary(snapshot:unknown){
+ const summary=record(record(snapshot).terminalSummary);
+ if(['total','online','reconnecting','failed','other'].every(key=>count(summary[key])!==undefined))return {total:Number(summary.total),online:Number(summary.online),reconnecting:Number(summary.reconnecting),failed:Number(summary.failed),other:Number(summary.other)};
  const terminals=record(snapshot).terminals;
  if(!Array.isArray(terminals)||!terminals.length)return null;
  const states=terminals.map(terminal=>record(terminal).state);
