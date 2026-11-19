@@ -1,6 +1,6 @@
 import {afterEach,test} from 'node:test';
 import assert from 'node:assert/strict';
-import {LANGUAGE_KEY,currentLanguage,formatNumber,initializeWorkbenchLanguage,languageResources,languages,matchLanguage,preferredLanguage,selectWorkbenchLanguage,translate,workbenchI18n} from '../src/localization.ts';
+import {LANGUAGE_KEY,currentLanguage,formatCount,formatNumber,initializeWorkbenchLanguage,languageResources,languages,matchLanguage,preferredLanguage,selectWorkbenchLanguage,translate,workbenchI18n} from '../src/localization.ts';
 
 afterEach(()=>selectWorkbenchLanguage('zh-CN',{setItem(){},getItem(){return null;}}));
 
@@ -72,11 +72,14 @@ test('English quantity labels use singular grammar across project and resource v
  assert.equal(translate('terminals:groupSummary',{groups:1,terminals:1}),'Groups: 1 · Terminals: 1');
 });
 
-test('number formatting preserves protocol-sized integer precision and display options',()=>{
+test('Chinese groups digits by four and English by three while preserving precision',()=>{
  const value=18446744073709551615n;
  for(const {id} of languages){
-  const text=formatNumber(value,{},id);
-  assert.equal(text.replaceAll(',',''),'18446744073709551615');
+  assert.equal(formatNumber(value,{},id),id==='en'?'18,446,744,073,709,551,615':'1844,6744,0737,0955,1615');
+  assert.equal(formatNumber(9999,{},id),id==='en'?'9,999':'9999');
+  assert.equal(formatNumber(10000,{},id),id==='en'?'10,000':'1,0000');
+  assert.equal(formatNumber(-12345.678,{maximumFractionDigits:1},id),id==='en'?'-12,345.7':'-1,2345.7');
+  assert.equal(formatNumber(value,{useGrouping:false},id),String(value));
   assert.equal(formatNumber(12.345,{maximumFractionDigits:1},id),'12.3');
  }
 });
@@ -89,6 +92,16 @@ test('exact integer counts choose English plurals without rounding or altering i
  assert.equal(translate('auth:namedAccountMenu',{username:'00000000015800000001'}),'Account menu: 00000000015800000001');
 });
 
+test('display counts preserve numeric strings beyond the safe integer range',()=>{
+ selectWorkbenchLanguage('zh-CN');
+ assert.equal(formatCount('18446744073709551615'),'1844,6744,0737,0955,1615');
+ assert.equal(formatCount(10000),'1,0000');
+ assert.equal(formatCount(0n),'0');
+ for(const invalid of [undefined,null,-1,Infinity,NaN,'-1','not a count'])assert.equal(formatCount(invalid),undefined);
+ selectWorkbenchLanguage('en');
+ assert.equal(formatCount('18446744073709551615'),'18,446,744,073,709,551,615');
+});
+
 test('local validation can change language without parsing the source again',async()=>{
  const {readVisualScenario}=await import('../src/scenario-visual-model.ts');
  selectWorkbenchLanguage('zh-CN');const scene=readVisualScenario('{');const chinese=scene.issue;
@@ -97,12 +110,19 @@ test('local validation can change language without parsing the source again',asy
 });
 
 test('an exact count also works when a message has no plural branches',()=>{
- for(const {id} of languages){selectWorkbenchLanguage(id);assert.ok(translate('terminals:capacityCount',{count:18446744073709551615n}).includes('18,446,744,073,709,551,615'));}
+ for(const {id} of languages){
+  selectWorkbenchLanguage(id);
+  const expected=id==='en'?'18,446,744,073,709,551,615':'1844,6744,0737,0955,1615';
+  assert.ok(translate('terminals:capacityCount',{count:18446744073709551615n}).includes(expected));
+ }
 });
 
 test('count interpolation accepts only bounded integers or valid grouped decimal strings',()=>{
  selectWorkbenchLanguage('en');
  assert.equal(translate('monitor:history.count',{count:1000}),'1,000 runs');
+ assert.equal(translate('monitor:history.count',{count:'97,0712'}),'970,712 runs');
+ selectWorkbenchLanguage('zh-CN');
+ assert.equal(translate('monitor:history.count',{count:'970,712'}),'97,0712 个运行段');
  for(const count of ['1,,2','1,00','1,000,','1234,567','1'.repeat(300)]){
   assert.doesNotThrow(()=>translate('monitor:history.count',{count}));
   assert.ok(translate('monitor:history.count',{count}).includes(count));

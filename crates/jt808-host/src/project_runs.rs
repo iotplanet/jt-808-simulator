@@ -4,9 +4,11 @@ use crate::{
     AuthenticatedUser, HealthState, HostLimits, HostedBatchExecution, ProjectConfig,
     ProjectFailurePolicy, ProjectRunSummary, ProjectService, ReconnectPolicy, RunDurationPolicy,
     RunGroupMember, RunGroupSummary, RunHealth, TimelineEntry,
+    packet_journal::PacketJournal,
     project_observation::Recent,
     projects::{details, not_found, run_summary, summary},
     registry::TaskObservation,
+    run_timing::RunTiming,
     storage::{identity, invalid, io_error, run_identity, timestamp},
 };
 use jt808_client::ReconnectLimit;
@@ -26,7 +28,13 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::{mpsc, oneshot};
+use tokio::{
+    sync::{mpsc, oneshot, watch},
+    time::Instant,
+};
+
+const COORDINATOR_TICK: Duration = Duration::from_secs(1);
+const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -74,8 +82,10 @@ pub struct ProjectRunService {
     projects: ProjectService,
     commands: mpsc::Sender<Command>,
     active: Arc<Mutex<BTreeMap<String, ActiveRun>>>,
+    running_executions: watch::Sender<usize>,
     limits: HostLimits,
     execution_location: String,
+    timing_diagnostics_enabled: bool,
     maintenance_health: crate::retention::MaintenanceHealth,
     interaction_slots: Arc<tokio::sync::Semaphore>,
     #[cfg(test)]
@@ -95,14 +105,44 @@ struct ActiveRun {
     observation: Arc<TaskObservation>,
     recent: Arc<Mutex<Recent>>,
     drops: Arc<AtomicU64>,
-    journal: crate::packet_journal::PacketJournal,
+    journal: PacketJournal,
     retention: crate::RetentionPolicy,
     reservations: BTreeSet<(String, String)>,
     terminals: u64,
     failure_policy: ProjectFailurePolicy,
     policy_stopped: Arc<AtomicBool>,
     persistence_error: Arc<Mutex<Option<String>>>,
-    monitor_cache: Arc<Mutex<Value>>,
+    monitor_cache: Arc<Mutex<RunMonitorCache>>,
+}
+
+struct ExecutionActivity(watch::Sender<usize>);
+
+impl ExecutionActivity {
+    fn begin(running: &watch::Sender<usize>) -> Self {
+        running.send_modify(|count| *count += 1);
+        Self(running.clone())
+    }
+}
+
+impl Drop for ExecutionActivity {
+    fn drop(&mut self) {
+        self.0.send_modify(|count| *count -= 1);
+    }
+}
+
+#[derive(Default)]
+struct RunMonitorCache {
+    summary: Value,
+    next_checkpoint: Option<Instant>,
+    next_metrics_sample: Option<Instant>,
+}
+
+fn sample_due(next: &mut Option<Instant>, at: Instant, interval: Duration) -> bool {
+    if next.is_some_and(|due| at < due) {
+        return false;
+    }
+    *next = Some(at + interval);
+    true
 }
 #[cfg(test)]
 struct TestGate {
@@ -165,12 +205,13 @@ struct PreparedProject {
 
 impl ProjectRunService {
     pub async fn open(projects: ProjectService, limits: HostLimits) -> Result<Self> {
-        Self::open_at(projects, limits, "project-host".into()).await
+        Self::open_at(projects, limits, "project-host".into(), false).await
     }
     pub(crate) async fn open_at(
         projects: ProjectService,
         limits: HostLimits,
         execution_location: String,
+        timing_diagnostics_enabled: bool,
     ) -> Result<Self> {
         if limits.active_tasks == 0
             || limits.terminals == 0
@@ -191,8 +232,10 @@ impl ProjectRunService {
             projects,
             commands,
             active: Default::default(),
+            running_executions: watch::channel(0).0,
             limits: limits.clone(),
             execution_location,
+            timing_diagnostics_enabled,
             maintenance_health: Default::default(),
             interaction_slots: Arc::new(tokio::sync::Semaphore::new(16)),
             #[cfg(test)]
@@ -241,6 +284,12 @@ impl ProjectRunService {
         waiting.await.map_err(io_error)??;
         Ok(service)
     }
+    /// Counts executing projects, including endpoint shutdown, independently of
+    /// account sessions and pending report persistence.
+    pub fn execution_activity(&self) -> watch::Receiver<usize> {
+        self.running_executions.subscribe()
+    }
+
     pub async fn start(
         &self,
         user: &AuthenticatedUser,
@@ -431,12 +480,12 @@ impl ProjectRunService {
         let mut live = crate::DashboardLive::default();
         let mut traffic = jt808_client::TrafficCounts::default();
         for (id, run) in handles {
-            let (counts, online, reconnecting, failed) = run.observation.dashboard_metrics();
+            let (counts, _, summary) = run.observation.live_terminal_counts();
             live.run_ids.push(id);
             live.terminals += run.terminals;
-            live.online += online;
-            live.reconnecting += reconnecting;
-            live.failed += failed;
+            live.online += summary.online as u64;
+            live.reconnecting += summary.reconnecting as u64;
+            live.failed += summary.failed as u64;
             traffic.merge(&counts);
         }
         live.traffic = serde_json::to_value(traffic)
@@ -939,7 +988,7 @@ impl ProjectRunService {
 
 impl Coordinator {
     async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
-        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        let mut tick = tokio::time::interval(COORDINATOR_TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
@@ -972,7 +1021,7 @@ impl Coordinator {
                     None=>break,
                 },
                 Some(done)=self.finalizing.join_next(),if !self.finalizing.is_empty()=>self.persisted(done),
-                _=tick.tick()=>self.refresh().await,
+                at=tick.tick()=>self.refresh(at).await,
             }
         }
     }
@@ -1177,7 +1226,7 @@ impl Coordinator {
     async fn launch(&mut self, owner: &str, project: PreparedProject) {
         let (events, mut receiver) = mpsc::channel::<TimelineEntry>(self.limits.event_queue);
         let drops = Arc::new(AtomicU64::new(0));
-        let journal = crate::packet_journal::PacketJournal::open(
+        let journal = PacketJournal::open(
             self.service.projects.database.clone(),
             owner.into(),
             project.selected.project_id.clone(),
@@ -1211,6 +1260,10 @@ impl Coordinator {
                 retained.lock().expect("recent events").push(event);
             }
         });
+        let timing = self
+            .service
+            .timing_diagnostics_enabled
+            .then(|| Arc::new(RunTiming::new()));
         let result = journal.as_ref().map_err(Clone::clone).and_then(|_| {
             HostedBatchExecution::start_configured(
                 project.prepared,
@@ -1218,6 +1271,9 @@ impl Coordinator {
                 BatchOptions {
                     operation_observer: Some(observation.clone()),
                     scenario_observer: Some(observation.clone()),
+                    timing_observer: timing
+                        .clone()
+                        .map(|timing| timing as Arc<dyn jt808_client::TimingObserver>),
                     deadline_policy: match project.config.execution.duration {
                         RunDurationPolicy::Finite { .. } => DeadlinePolicy::Finite,
                         RunDurationPolicy::Continuous {} => DeadlinePolicy::Continuous,
@@ -1232,6 +1288,12 @@ impl Coordinator {
         });
         match result {
             Ok(execution) => {
+                if let Some(timing) = timing {
+                    let diagnostic_execution = execution.clone();
+                    tokio::spawn(timing.report(project.run_id.clone(), async move {
+                        let _ = diagnostic_execution.finished().await;
+                    }));
+                }
                 self.service.active.lock().expect("active runs").insert(
                     project.run_id.clone(),
                     ActiveRun {
@@ -1266,8 +1328,10 @@ impl Coordinator {
                 });
                 let sender = self.service.commands.clone();
                 let id = project.run_id;
+                let activity = ExecutionActivity::begin(&self.service.running_executions);
                 tokio::spawn(async move {
                     let result = execution.finished().await;
+                    drop(activity);
                     let _ = sender.send(Command::Finished(id, result)).await;
                 });
             }
@@ -1407,28 +1471,40 @@ impl Coordinator {
         }
         Ok(result)
     }
-    async fn refresh(&mut self) {
+    async fn refresh(&mut self, at: Instant) {
         self.checkpoint_version = self.checkpoint_version.saturating_add(1);
         let active = self.service.active.lock().expect("active runs").clone();
         for (id, run) in active {
-            // One consistent aggregation per tick. Health, failure policy,
-            // metrics and the checkpoint used to each rebuild this snapshot.
+            if self.pending.contains_key(&id) {
+                continue;
+            }
+            let (checkpoint_due, metrics_due) = {
+                let mut cache = run.monitor_cache.lock().expect("monitor summary");
+                let metric_interval = CHECKPOINT_INTERVAL.min(Duration::from_secs(u64::from(
+                    run.retention.metric_bucket_seconds,
+                )));
+                (
+                    sample_due(&mut cache.next_checkpoint, at, CHECKPOINT_INTERVAL),
+                    sample_due(&mut cache.next_metrics_sample, at, metric_interval),
+                )
+            };
             let sampler = run.clone();
-            let Ok((snapshot, counts)) = tokio::task::spawn_blocking(move || {
-                let snapshot = sampler.snapshot();
-                let counts = sampler.traffic(&snapshot);
-                (snapshot, counts)
+            let Ok((summary, checkpoint, counts)) = tokio::task::spawn_blocking(move || {
+                let summary = sampler.summarize();
+                let checkpoint = checkpoint_due.then(|| sampler.snapshot());
+                let counts =
+                    metrics_due.then(|| sampler.traffic(checkpoint.as_ref().unwrap_or(&summary)));
+                (summary, checkpoint, counts)
             })
             .await
             else {
                 continue;
             };
-            *run.monitor_cache.lock().expect("monitor summary") =
-                compact_monitor_snapshot(&snapshot);
-            let health = run.health(&snapshot, &self.service.projects.database.health());
-            if run.failure_policy == ProjectFailurePolicy::StopProject
-                && ActiveRun::has_failure(&snapshot)
-            {
+            let health = run.health(&summary, &self.service.projects.database.health());
+            let should_stop = run.failure_policy == ProjectFailurePolicy::StopProject
+                && ActiveRun::has_failure(&summary);
+            run.monitor_cache.lock().expect("monitor summary").summary = summary;
+            if should_stop {
                 let owner = run.owner.clone();
                 let project = run.project.clone();
                 let result=self.service.projects.database.transaction(move |tx| {
@@ -1447,7 +1523,7 @@ impl Coordinator {
                 c.execute("UPDATE runs SET lifecycle=CASE WHEN lifecycle='accepted' THEN 'running' ELSE lifecycle END,health_json=?1,updated_at=?2 WHERE user_id=?3 AND id=?4 AND lifecycle!='finished'",params![json!(health).to_string(),now,owner,run_id]).map_err(io_error)?;
                 Ok(())
             });
-            {
+            if let Some(counts) = counts {
                 let owner = run.owner.clone();
                 let project = run.project.clone();
                 let selected = id.clone();
@@ -1474,11 +1550,13 @@ impl Coordinator {
                     });
                 }
                 self.service.projects.database.observe_batches(batches);
+            }
+            if let Some(checkpoint) = checkpoint {
                 self.service.projects.database.checkpoint(
                     run.owner.clone(),
                     id,
                     self.checkpoint_version,
-                    snapshot,
+                    checkpoint,
                 );
             }
         }
@@ -1694,6 +1772,15 @@ async fn persist_final_report(
 }
 
 impl ActiveRun {
+    fn summarize(&self) -> Value {
+        let (traffic, lifecycle, terminals) = self.observation.live_terminal_counts();
+        json!({
+            "batch": self.execution.control().snapshot(),
+            "metrics": {"total": {"traffic": traffic}, "lifecycle": lifecycle},
+            "terminalSummary": terminals,
+            "scenarioSummary": {"failedSteps": self.observation.failed_steps()},
+        })
+    }
     fn traffic(&self, snapshot: &Value) -> BTreeMap<String, Value> {
         let mut counts = self.observation.traffic();
         counts.insert(
@@ -1719,7 +1806,12 @@ impl ActiveRun {
         snapshot
     }
     fn monitor_snapshot(&self) -> Value {
-        let mut snapshot = self.monitor_cache.lock().expect("monitor summary").clone();
+        let mut snapshot = self
+            .monitor_cache
+            .lock()
+            .expect("monitor summary")
+            .summary
+            .clone();
         if !snapshot.is_object() {
             snapshot = json!({});
         }

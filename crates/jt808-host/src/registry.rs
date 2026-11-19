@@ -1,6 +1,7 @@
 use crate::{HostCall, HostedBatchExecution, stateless_call, storage::*};
 use jt808_client::{
-    ClientMetrics, OperationObserver, StructuredOperation, TerminalControl, TerminalEvent,
+    ClientMetrics, LifecycleCounts, OperationObserver, StructuredOperation, TerminalControl,
+    TerminalEvent, TrafficCounts,
 };
 use jt808_protocol::*;
 use jt808_scenario::*;
@@ -328,6 +329,7 @@ pub(crate) struct TaskObservation {
     task_id: String,
     terminals: Mutex<TerminalObservations>,
     scenarios: Mutex<BTreeMap<String, ScenarioControl>>,
+    failed_steps: AtomicU64,
     events: mpsc::Sender<TimelineEntry>,
     drops: Arc<AtomicU64>,
     journal: Option<crate::packet_journal::PacketJournal>,
@@ -356,6 +358,7 @@ impl ScenarioObserver for TaskObservation {
         if result.outcome != StepOutcome::Failed {
             return;
         }
+        self.failed_steps.fetch_add(1, Ordering::Relaxed);
         let Ok(slot) = self.events.try_reserve() else {
             self.drops.fetch_add(1, Ordering::Relaxed);
             return;
@@ -423,22 +426,29 @@ impl OperationObserver for TaskObservation {
     }
 }
 impl TaskObservation {
-    /// Home dashboard reads counters/states only, without scenarios or packet history.
-    pub(crate) fn dashboard_metrics(&self) -> (jt808_client::TrafficCounts, u64, u64, u64) {
-        use jt808_client::TerminalState;
-        let terminals = self.terminals.lock().expect("terminal observations");
-        let mut traffic = terminals.retired_metrics.total.traffic.clone();
-        let (mut online, mut reconnecting, mut failed) = (0, 0, 0);
-        for control in terminals.controls.values() {
-            traffic.merge(&control.traffic());
-            match control.snapshot().state {
-                TerminalState::Online => online += 1,
-                TerminalState::WaitingReconnect => reconnecting += 1,
-                TerminalState::Failed => failed += 1,
-                _ => {}
-            }
+    /// 只读取实时计数和状态，不复制终端详情或直方图。
+    pub(crate) fn live_terminal_counts(
+        &self,
+    ) -> (TrafficCounts, LifecycleCounts, crate::TerminalSummary) {
+        let (controls, mut traffic, mut lifecycle) = {
+            let terminals = self.terminals.lock().expect("terminal observations");
+            (
+                terminals.controls.values().cloned().collect::<Vec<_>>(),
+                terminals.retired_metrics.total.traffic.clone(),
+                terminals.retired_metrics.lifecycle.clone(),
+            )
+        };
+        let mut summary = crate::TerminalSummary::default();
+        for control in controls {
+            let (current_traffic, current_lifecycle) = control.live_counters();
+            traffic.merge(&current_traffic);
+            lifecycle.merge(&current_lifecycle);
+            summary.add_state(control.state());
         }
-        (traffic, online, reconnecting, failed)
+        (traffic, lifecycle, summary)
+    }
+    pub(crate) fn failed_steps(&self) -> u64 {
+        self.failed_steps.load(Ordering::Relaxed)
     }
     pub(crate) fn traffic(&self) -> BTreeMap<String, Value> {
         let terminals = self.terminals.lock().expect("terminal observations");
@@ -494,6 +504,7 @@ impl TaskObservation {
             task_id,
             terminals: Mutex::new(TerminalObservations::default()),
             scenarios: Mutex::new(BTreeMap::new()),
+            failed_steps: AtomicU64::new(0),
             events,
             drops,
             journal,
@@ -1102,6 +1113,7 @@ impl HostRegistry {
             task_id: id.clone(),
             terminals: Mutex::new(TerminalObservations::default()),
             scenarios: Mutex::new(BTreeMap::new()),
+            failed_steps: AtomicU64::new(0),
             events: self.0.events.clone(),
             drops: self.0.queue_drops.clone(),
             journal: None,

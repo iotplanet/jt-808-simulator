@@ -1,7 +1,7 @@
 use crate::requests::{self, Completion, Pending, Requests, Unmatched};
 use crate::{
-    ClientMetrics, Endpoint, EndpointSender, EndpointStatus, SendReceipt, TerminalData,
-    TransportConfig, TransportEvent,
+    ClientMetrics, Endpoint, EndpointSender, EndpointStatus, SendReceipt, TIMED_MESSAGE_IDS,
+    TerminalData, TimingEvent, TimingObserver, TransportConfig, TransportEvent, TransportProtocol,
 };
 use jt808_protocol::{
     Authentication, BodyInterpretation, CommonAck, ErrorCategory, FrameHeader, HexBytes,
@@ -11,7 +11,7 @@ use jt808_protocol::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 use tokio::{
@@ -49,6 +49,7 @@ pub struct ClientLimits {
     pub max_inflight_requests: usize,
     pub response_history: usize,
     pub command_queue_capacity: usize,
+    /// 首次订阅时分配的广播容量，独立于运行历史保留预算。
     pub event_capacity: usize,
     pub text_retention: usize,
     pub max_body_bytes_per_frame: usize,
@@ -148,6 +149,7 @@ impl TerminalConfig {
             || self.limits.response_timeout.is_zero()
             || self.limits.command_queue_capacity == 0
             || self.limits.event_capacity == 0
+            || self.limits.event_capacity > usize::MAX >> 1
             || self.limits.text_retention == 0
             || self.limits.initial_backoff.is_zero()
             || self.limits.max_backoff < self.limits.initial_backoff
@@ -357,6 +359,7 @@ enum Command {
     Send {
         body: Box<MessageBody>,
         origin: OperationOrigin,
+        timing_started_at: Option<Instant>,
         reply: oneshot::Sender<Result<SentRequest>>,
     },
     Raw {
@@ -377,17 +380,28 @@ pub struct TerminalControl {
     stop: watch::Sender<bool>,
     metrics: Arc<Mutex<ClientMetrics>>,
     io: Arc<Mutex<IoLedger>>,
+    timing_enabled: bool,
 }
 impl TerminalControl {
     /// 仪表盘及历史采样只读取计数，避免复制消息指标和延迟直方图。
     pub fn traffic(&self) -> crate::TrafficCounts {
-        let mut traffic = self
+        let traffic = self
             .metrics
             .lock()
             .expect("terminal metrics")
             .total
             .traffic
             .clone();
+        self.traffic_with_io(traffic)
+    }
+    pub fn live_counters(&self) -> (crate::TrafficCounts, crate::LifecycleCounts) {
+        let (traffic, lifecycle) = {
+            let metrics = self.metrics.lock().expect("terminal metrics");
+            (metrics.total.traffic.clone(), metrics.lifecycle.clone())
+        };
+        (self.traffic_with_io(traffic), lifecycle)
+    }
+    fn traffic_with_io(&self, mut traffic: crate::TrafficCounts) -> crate::TrafficCounts {
         let io = self.io.lock().expect("I/O metrics");
         traffic.sent_bytes = io.sent + io.active.as_ref().map_or(0, |io| io.sent_bytes());
         traffic.received_bytes =
@@ -472,6 +486,9 @@ impl TerminalControl {
     pub fn snapshot(&self) -> TerminalSnapshot {
         self.snapshot.borrow().clone()
     }
+    pub fn state(&self) -> TerminalState {
+        self.snapshot.borrow().state
+    }
     pub fn snapshots(&self) -> watch::Receiver<TerminalSnapshot> {
         self.snapshot.clone()
     }
@@ -487,12 +504,16 @@ impl TerminalControl {
         body: MessageBody,
         origin: OperationOrigin,
     ) -> Result<SentRequest> {
+        let timing_started_at = (self.timing_enabled
+            && TIMED_MESSAGE_IDS.contains(&body.message_id()))
+        .then(Instant::now);
         self.require_endpoint()?;
         let (reply, received) = oneshot::channel();
         self.commands
             .send(Command::Send {
                 body: Box::new(body),
                 origin,
+                timing_started_at,
                 reply,
             })
             .await
@@ -578,11 +599,29 @@ impl TerminalControl {
     }
 }
 
+struct TerminalEvents {
+    capacity: usize,
+    sender: OnceLock<broadcast::Sender<TerminalEvent>>,
+}
+impl TerminalEvents {
+    fn subscribe(&self) -> broadcast::Receiver<TerminalEvent> {
+        self.sender
+            .get_or_init(|| broadcast::channel(self.capacity).0)
+            .subscribe()
+    }
+    fn send(&self, event: TerminalEvent) {
+        // 批量执行通过直接观测回调和 watch 采集，不为未订阅终端预分配广播槽位。
+        if let Some(sender) = self.sender.get() {
+            let _ = sender.send(event);
+        }
+    }
+}
+
 pub struct Terminal {
     snapshot_tx: watch::Sender<TerminalSnapshot>,
     shutdown_grace: Duration,
     control: TerminalControl,
-    events: broadcast::Sender<TerminalEvent>,
+    events: Arc<TerminalEvents>,
     worker: Option<JoinHandle<()>>,
 }
 /// A native host may attach a bounded, nonblocking observer. This callback has no
@@ -605,10 +644,18 @@ impl Terminal {
         Self::start_observed(config, None)
     }
     pub fn start_observed(
-        mut config: TerminalConfig,
+        config: TerminalConfig,
         observer: Option<Arc<dyn OperationObserver>>,
     ) -> Result<Self> {
+        Self::start_with_observers(config, observer, None)
+    }
+    pub fn start_with_observers(
+        mut config: TerminalConfig,
+        observer: Option<Arc<dyn OperationObserver>>,
+        timing: Option<Arc<dyn TimingObserver>>,
+    ) -> Result<Self> {
         config.validate()?;
+        let timing = timing.filter(|_| config.transport.protocol == TransportProtocol::Tcp);
         let runtime = tokio::runtime::Handle::try_current()
             .map_err(|e| SimulatorError::new(ErrorCategory::Configuration, e.to_string()))?;
         let snapshot = TerminalSnapshot {
@@ -624,7 +671,10 @@ impl Terminal {
             error: None,
         };
         let (state_tx, state) = watch::channel(snapshot);
-        let (events, _) = broadcast::channel(config.limits.event_capacity);
+        let events = Arc::new(TerminalEvents {
+            capacity: config.limits.event_capacity,
+            sender: OnceLock::new(),
+        });
         let (commands, received) = mpsc::channel(config.limits.command_queue_capacity);
         let (stop, cancel_rx) = watch::channel(false);
         let snapshot_tx = state_tx.clone();
@@ -637,12 +687,14 @@ impl Terminal {
             stop,
             metrics: metrics.clone(),
             io: io.clone(),
+            timing_enabled: timing.is_some(),
         };
         if let Some(observer) = &observer {
             observer.attached(control.clone());
         }
         let runner = Runner {
             observer,
+            timing,
             data: config.initial_data.clone(),
             pending: Requests::new(
                 config.limits.max_inflight_requests,
@@ -694,8 +746,7 @@ impl Terminal {
                         snapshot.reassembly_groups = 0;
                         snapshot.error = Some(error.clone());
                     });
-                    let _ = self
-                        .events
+                    self.events
                         .send(TerminalEvent::StateChanged(self.control.snapshot()));
                     return Err(error);
                 }
@@ -722,13 +773,15 @@ struct PendingValue {
     response: Option<oneshot::Sender<Result<ReceivedResponse>>>,
     purpose: Option<Handshake>,
     position_points: u64,
+    timing_written_at: Option<Instant>,
 }
 struct Runner {
     observer: Option<Arc<dyn OperationObserver>>,
+    timing: Option<Arc<dyn TimingObserver>>,
     data: TerminalData,
     config: TerminalConfig,
     state: watch::Sender<TerminalSnapshot>,
-    events: broadcast::Sender<TerminalEvent>,
+    events: Arc<TerminalEvents>,
     commands: mpsc::Receiver<Command>,
     cancel: watch::Receiver<bool>,
     pending: Requests<PendingValue>,
@@ -779,7 +832,7 @@ impl Runner {
         if let Some(observer) = &self.observer {
             observer.event(&self.config.id, &event);
         }
-        let _ = self.events.send(event);
+        self.events.send(event);
     }
     fn publish(&self) {
         self.state.send_modify(|state| {
@@ -992,13 +1045,14 @@ impl Runner {
                 Action::Command(Some(Command::Send {
                     body,
                     origin,
+                    timing_started_at,
                     reply,
                 })) => {
                     if reply.is_closed() {
                         continue;
                     }
                     let result = self
-                        .send_operation_with_origin(&sender, *body, None, origin)
+                        .send_operation_with_origin(&sender, *body, None, origin, timing_started_at)
                         .await;
                     let _ = reply.send(result);
                 }
@@ -1030,6 +1084,7 @@ impl Runner {
                             None,
                             0,
                             OperationOrigin::Automatic,
+                            None,
                         )
                         .await;
                     let _ = reply.send(result);
@@ -1205,7 +1260,7 @@ impl Runner {
         body: MessageBody,
         purpose: Option<Handshake>,
     ) -> Result<SentRequest> {
-        self.send_operation_with_origin(sender, body, purpose, OperationOrigin::Automatic)
+        self.send_operation_with_origin(sender, body, purpose, OperationOrigin::Automatic, None)
             .await
     }
     async fn send_operation_with_origin(
@@ -1214,6 +1269,7 @@ impl Runner {
         body: MessageBody,
         purpose: Option<Handshake>,
         origin: OperationOrigin,
+        timing_started_at: Option<Instant>,
     ) -> Result<SentRequest> {
         let expects = requests::expects_response(&body);
         let points = match &body {
@@ -1262,6 +1318,7 @@ impl Runner {
                 purpose,
                 points,
                 origin,
+                timing_started_at,
             )
             .await?;
         if let Some(observer) = &self.observer {
@@ -1296,6 +1353,7 @@ impl Runner {
         purpose: Option<Handshake>,
         position_points: u64,
         origin: OperationOrigin,
+        timing_started_at: Option<Instant>,
     ) -> Result<SentRequest> {
         let RawRequestIdentity {
             message_id,
@@ -1328,18 +1386,32 @@ impl Runner {
                     response: purpose.is_none().then_some(response_tx),
                     purpose,
                     position_points,
+                    timing_written_at: None,
                 },
             })?;
             self.publish();
         }
         let frames = prepared.frames().to_vec();
+        let timing = self.timing.as_deref().zip(timing_started_at);
         let receipt = match self.write(sender, prepared).await {
             Ok(receipt) => {
-                self.pending.mark_sent(
+                let pending_value = self.pending.mark_sent(
                     serial,
                     receipt.started_at,
                     self.config.limits.response_timeout,
                 );
+                if let Some((observer, started_at)) = timing {
+                    if let Some(value) = pending_value {
+                        value.timing_written_at = Some(receipt.finished_at);
+                    }
+                    observer.record(TimingEvent::Written {
+                        message_id,
+                        send_to_written: receipt.finished_at.saturating_duration_since(started_at),
+                        socket_write: receipt
+                            .finished_at
+                            .saturating_duration_since(receipt.started_at),
+                    });
+                }
                 self.sent(Some(message_id), position_points, &receipt, true);
                 self.emit(TerminalEvent::Sent {
                     request_id: id.clone(),
@@ -1352,6 +1424,11 @@ impl Runner {
                 receipt
             }
             Err(error) => {
+                if let Some((observer, _)) = timing
+                    && error.category == ErrorCategory::Timeout
+                {
+                    observer.record(TimingEvent::WriteTimeout { message_id });
+                }
                 if let Some(pending) = self.pending.take(serial, Completion::Cancelled) {
                     self.fail_pending(pending, error.clone(), RequestOutcome::Failed);
                 }
@@ -1444,6 +1521,16 @@ impl Runner {
                 .and_then(|serial| self.pending.take(serial, Completion::Completed)),
             _ => None,
         };
+        if let Some(observer) = &self.timing
+            && let Some(pending) = &pending
+            && pending.value.attempts == 0
+            && let Some(written_at) = pending.value.timing_written_at
+        {
+            observer.record(TimingEvent::Matched {
+                message_id: pending.message_id,
+                written_to_match: written_at.elapsed(),
+            });
+        }
         self.emit(TerminalEvent::Received {
             request_id: pending.as_ref().map(|p| p.id.clone()),
             origin: pending
@@ -1651,6 +1738,14 @@ impl Runner {
         error: SimulatorError,
         outcome: RequestOutcome,
     ) {
+        if matches!(outcome, RequestOutcome::Timeout)
+            && pending.value.timing_written_at.is_some()
+            && let Some(observer) = &self.timing
+        {
+            observer.record(TimingEvent::ResponseTimeout {
+                message_id: pending.message_id,
+            });
+        }
         self.metrics
             .lock()
             .expect("terminal metrics")

@@ -1,5 +1,5 @@
 import {useWorkbenchTranslation} from './localization-react';
-import {translate as t} from './localization.ts';
+import {formatNumber,translate as t} from './localization.ts';
 import {formatDateTime} from './display-time';
 import {Chip} from '@heroui/react/chip';
 import {Popover} from '@heroui/react/popover';
@@ -22,7 +22,7 @@ export function RunHealthSummary({run,snapshot,onShowAnomalies,onShowRecording,c
  const received=run.health.lastReceivedAt;
  const receivedDate=received?new Date(received):undefined;
  if(!connections&&!notices.length&&run.health.state==='healthy')return null;
- const current=connections&&<div className="run-health-current"><span>{run.lifecycle==='finished'?t('monitor:health.atEnd'):t('monitor:health.current')}</span><strong>{t('monitor:health.online',{online:connections.online,total:connections.total})}</strong><span className={connections.reconnecting?'warning':undefined}>{t('monitor:health.reconnecting',{count:connections.reconnecting})}</span><span className={connections.failed?'failure':undefined}>{t('monitor:health.failed',{count:connections.failed})}</span>{connections.other>0&&<span>{t('monitor:health.other',{count:connections.other})}</span>}</div>;
+ const current=connections&&<div className="run-health-current"><span>{run.lifecycle==='finished'?t('monitor:health.atEnd'):t('monitor:health.current')}</span><strong>{t('monitor:health.online',{online:formatNumber(connections.online),total:formatNumber(connections.total)})}</strong><span className={connections.reconnecting?'warning':undefined}>{t('monitor:health.reconnecting',{count:connections.reconnecting})}</span><span className={connections.failed?'failure':undefined}>{t('monitor:health.failed',{count:connections.failed})}</span>{connections.other>0&&<span>{t('monitor:health.other',{count:connections.other})}</span>}</div>;
  const evidence=<>
    <p className="hint">{t('monitor:health.hint')}</p>
    <dl className="run-health-reasons">{notices.map(notice=><div key={notice.key}><dt>{notice.title}</dt><dd>{notice.description}</dd></div>)}</dl>

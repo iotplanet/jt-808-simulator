@@ -4,6 +4,7 @@ mod metrics;
 mod requests;
 mod state;
 mod terminal;
+mod timing;
 mod transport;
 
 pub use metrics::{
@@ -16,6 +17,7 @@ pub use terminal::{
     StructuredOperation, Terminal, TerminalConfig, TerminalControl, TerminalEvent, TerminalMode,
     TerminalSnapshot, TerminalState,
 };
+pub use timing::{TIMED_MESSAGE_IDS, TimingEvent, TimingObserver};
 pub use transport::{
     Endpoint, EndpointSender, EndpointStatus, IoCounters, SendReceipt, TransportConfig,
     TransportEvent, TransportProtocol,

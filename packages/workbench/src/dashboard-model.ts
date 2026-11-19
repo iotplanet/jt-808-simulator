@@ -1,4 +1,4 @@
-import {formatNumber} from './localization.ts';
+import {formatCount,formatNumber} from './localization.ts';
 import type {ProjectSummary} from './contracts.ts';
 
 export interface DashboardSnapshot {
@@ -16,9 +16,7 @@ export interface DashboardSeries {previous?:DashboardSnapshot;samples:DashboardS
 export const dashboardSeriesLimit=60;
 export function counter(value:string|undefined):bigint|null{return value!==undefined&&/^\d+$/.test(value)?BigInt(value):null;}
 export function dashboardCount(value:number|string|undefined):string{
- if(value===undefined)return '—';
- if(typeof value==='number')return Number.isFinite(value)?formatNumber(value):'—';
- const parsed=counter(value);return parsed===null?'—':formatNumber(parsed);
+ return formatCount(value)??'—';
 }
 export function dashboardBytes(value:string|undefined):string{
  const parsed=counter(value);if(parsed===null)return '—';

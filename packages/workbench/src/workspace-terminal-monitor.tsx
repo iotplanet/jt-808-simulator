@@ -1,7 +1,7 @@
 import {DiagnosticDetails} from './diagnostic-details';
 import {HostError,hostError,type SimulatorError} from './contracts';
 import {useWorkbenchTranslation} from './localization-react';
-import {formatNumber,translate as t} from './localization.ts';
+import {formatCount,formatNumber,translate as t} from './localization.ts';
 import {useViewState,ViewStateScope,useViewRef} from './view-state';
 import {PageNavigation} from './page-navigation';
 import {formatDateTime} from './display-time';
@@ -123,13 +123,13 @@ export function TerminalMonitor({adapter,task,snapshot,onTerminalSelect,focusTer
   const currentPage=Math.min(page,Math.max(0,Math.ceil(terminals.length/pageSize)-1));
   const online=all.filter(terminal=>terminal.state==='online').length;
   const metrics=[
-    {label:t('monitor:run.online'),count:online,unit:t('monitor:legacy.terminalsUnit'),tag:task.state==='running'?t('monitor:run.live'):t('monitor:legacy.snapshot'),danger:false,description:t('monitor:legacy.created',{created:formatNumber(all.length),online:online})},
+    {label:t('monitor:run.online'),count:online,unit:t('monitor:legacy.terminalsUnit'),tag:task.state==='running'?t('monitor:run.live'):t('monitor:legacy.snapshot'),danger:false,description:t('monitor:legacy.created',{created:formatNumber(all.length),online:formatNumber(online)})},
     {label:t('monitor:run.successful'),count:traffic.successfulOperations,unit:t('monitor:legacy.operationsUnit'),tag:t('monitor:run.cumulative'),danger:false,description:t('monitor:legacy.success')},
     {label:t('monitor:metrics.confirmed'),count:traffic.confirmedPositionPoints,unit:t('monitor:legacy.pointsUnit'),tag:t('monitor:run.cumulative'),danger:false,description:t('monitor:legacy.positions')},
     {label:t('monitor:run.failed'),count:traffic.failedOperations,unit:t('monitor:legacy.operationsUnit'),tag:t('monitor:run.cumulative'),danger:Number(traffic.failedOperations)>0,description:t('monitor:legacy.failures')},
   ];
   return <div className="terminal-monitor">
-    <div className="run-metrics" role="group" aria-label={t('monitor:run.metrics')}>{metrics.map(({label,count,unit,tag,danger,description})=>{const formatted=typeof count==='number'?formatNumber(count):'—';return <Card className="run-metric-card" key={label} role="group" aria-label={label} title={description}>
+    <div className="run-metrics" role="group" aria-label={t('monitor:run.metrics')}>{metrics.map(({label,count,unit,tag,danger,description})=>{const formatted=formatCount(count)??'—';return <Card className="run-metric-card" key={label} role="group" aria-label={label} title={description}>
       <Card.Header><span className="run-metric-label">{label}</span></Card.Header>
       <Card.Content className="run-metric-content"><div className="run-metric-number"><strong className={`run-metric-value ${formatted.length>10?'run-metric-value-long':''} ${danger?'failure':''}`}>{formatted}</strong><span className="run-metric-unit">{unit}</span></div><Chip size="sm" variant="soft" color={danger?'danger':tag===t('monitor:run.live')?'success':'default'}>{tag}</Chip></Card.Content>
     </Card>;})}</div>
@@ -146,7 +146,7 @@ export const TerminalStatePane=memo(function TerminalStatePane({allCount,termina
  const rows=filteredCount===undefined?terminals.slice(currentPage*pageSize,currentPage*pageSize+pageSize):terminals;
   const selection=useMemo(()=>new Set(selectedId?[selectedId]:[]),[selectedId]);
   return <section className="terminal-state-pane" aria-label={t('monitor:terminal.state')}>
-      <header className="monitor-section-heading monitor-pane-heading"><div><h2>{t('monitor:terminals.simulated')}</h2><p>{t('monitor:terminal.created',{created:allCount,total:terminalCount})}</p></div></header>
+      <header className="monitor-section-heading monitor-pane-heading"><div><h2>{t('monitor:terminals.simulated')}</h2><p>{t('monitor:terminal.created',{created:formatNumber(allCount),total:formatNumber(terminalCount)})}</p></div></header>
       <div className="filters monitor-pane-toolbar"><SearchField fullWidth aria-label={t('monitor:terminal.filter')} value={query} onChange={onQuery}><SearchField.Group><SearchField.SearchIcon aria-hidden="true"/><SearchField.Input placeholder={t('monitor:terminal.placeholder')}/><SearchField.ClearButton aria-label={t('monitor:terminal.clear')}/></SearchField.Group></SearchField></div>
       <Table variant="primary" aria-busy={isLoading} className={`wb-table monitor-table terminal-state-table${compact?' is-compact':''}`}>
         <Table.ScrollContainer className="monitor-table-scroll"><Table.Content aria-label={t('monitor:terminal.state')} selectionMode="single" selectionBehavior="replace" selectedKeys={selection} onSelectionChange={keys=>{if(keys!=="all"){const key=[...keys][0];if(key!==undefined)onSelect(String(key));}}}>
@@ -155,11 +155,11 @@ export const TerminalStatePane=memo(function TerminalStatePane({allCount,termina
             {rows.map(terminal=>{const error=object(terminal.error).message??(typeof terminal.error==="string"?terminal.error:"");return <Table.Row key={terminal.id} id={terminal.id}>
               <Table.Cell><div className="terminal-identity" title={terminal.phoneNumber}><Link className="terminal-select mono" aria-label={t('monitor:terminal.view',{number:terminal.phoneNumber})} onPress={()=>onSelect(terminal.id)}>{terminal.phoneNumber}</Link><span className="terminal-edition"><Chip size="sm" variant="soft" color="accent" title={t('monitor:terminal.version',{version:terminal.version})}>{terminal.version}</Chip>{compact&&<>{terminal.pendingRequests>0&&<span>{t('monitor:terminal.pendingCount',{count:terminal.pendingRequests})}</span>}{terminal.reconnectAttempts>0&&<span>{t('monitor:terminal.reconnectCount',{count:terminal.reconnectAttempts})}</span>}{error&&<span className="monitor-error failure" title={error}>{error}</span>}</>}</span></div></Table.Cell>
               <Table.Cell><Chip size="sm" variant="soft" color={terminal.state==="online"?"success":terminal.state==="failed"?"danger":"default"}>{terminalStates[terminal.state]??terminal.state}</Chip></Table.Cell>
-              {!compact&&<><Table.Cell className="monitor-count-cell">{terminal.pendingRequests??0}</Table.Cell><Table.Cell className="monitor-count-cell">{terminal.reconnectAttempts??0}</Table.Cell><Table.Cell><span className={`monitor-error ${error?"failure":"muted"}`} title={error||t('monitor:terminal.noError')}>{error||"—"}</span></Table.Cell></>}
+              {!compact&&<><Table.Cell className="monitor-count-cell">{formatNumber(terminal.pendingRequests??0)}</Table.Cell><Table.Cell className="monitor-count-cell">{formatNumber(terminal.reconnectAttempts??0)}</Table.Cell><Table.Cell><span className={`monitor-error ${error?"failure":"muted"}`} title={error||t('monitor:terminal.noError')}>{error||"—"}</span></Table.Cell></>}
             </Table.Row>;})}
           </Table.Body>
         </Table.Content></Table.ScrollContainer>
-        <Table.Footer className="monitor-table-footer"><span className="hint">{t(total>pageSize?'monitor:terminal.page':'monitor:terminal.count',{count:total,page:currentPage+1})}</span>{(!compact||total>pageSize)&&<PageNavigation label={t('monitor:terminal.pages')} compact page={currentPage} pageCount={Math.ceil(total/pageSize)} onPageChange={onPage} previousLabel={t('monitor:terminal.previous')} nextLabel={t('monitor:terminal.next')}/>}</Table.Footer>
+        <Table.Footer className="monitor-table-footer"><span className="hint">{t(total>pageSize?'monitor:terminal.page':'monitor:terminal.count',{count:total,page:formatNumber(currentPage+1)})}</span>{(!compact||total>pageSize)&&<PageNavigation label={t('monitor:terminal.pages')} compact page={currentPage} pageCount={Math.ceil(total/pageSize)} onPageChange={onPage} previousLabel={t('monitor:terminal.previous')} nextLabel={t('monitor:terminal.next')}/>}</Table.Footer>
       </Table>
     </section>;
 });

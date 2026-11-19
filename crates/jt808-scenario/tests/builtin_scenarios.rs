@@ -8,6 +8,42 @@ use jt808_scenario::*;
 use std::time::Duration;
 use tokio::net::TcpListener;
 
+#[test]
+fn terminal_event_queue_is_independent_of_run_history_budget() {
+    let mut profile: Profile =
+        serde_json::from_str(include_str!("../../../examples/load/single-2013.json")).unwrap();
+    for retention in [1, 8, 10_000, 1_000_000] {
+        profile.limits.event_retention = retention;
+        for version in [
+            ProtocolVersion::V2011,
+            ProtocolVersion::V2013,
+            ProtocolVersion::V2019,
+        ] {
+            for transport in [Transport::Tcp, Transport::Udp] {
+                let server = ServerAddress {
+                    transport,
+                    host: "127.0.0.1".into(),
+                    port: 7611,
+                };
+                let mut config = terminal_config(
+                    &profile,
+                    &server,
+                    version,
+                    PhoneNumber::new("13800000001").unwrap(),
+                    "127.0.0.1:7611".parse().unwrap(),
+                )
+                .unwrap();
+                assert_eq!(config.limits.event_capacity, 64);
+                assert_eq!(
+                    config.limits.max_inflight_requests,
+                    profile.limits.max_inflight_requests as usize
+                );
+                config.validate().unwrap();
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn three_versions_and_both_batch_types_complete_handshake_and_deterministic_generation() {
     for (version, name) in [

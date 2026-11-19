@@ -405,6 +405,160 @@ async fn full_observation_queue_never_blocks_protocol_or_stop() {
 }
 
 #[tokio::test]
+async fn execution_activity_stays_active_until_the_last_project_stops() {
+    let (port, _, server) = serving().await;
+    let f = Fixture::new(HostLimits::default()).await;
+    let first = f
+        .project(
+            &f.alice,
+            "first active project",
+            config(port, "13900000000"),
+        )
+        .await;
+    let second = f
+        .project(
+            &f.alice,
+            "second active project",
+            config(port, "13900000001"),
+        )
+        .await;
+    let mut activity = f.runs.execution_activity();
+    assert_eq!(*activity.borrow(), 0);
+
+    let group = f
+        .runs
+        .start(
+            &f.alice,
+            start("activity-start", vec![first.clone(), second.clone()]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(*activity.borrow(), 2);
+    let mut opened_during_run = f.runs.execution_activity();
+    assert_eq!(*opened_during_run.borrow(), 2);
+    for member in &group.members {
+        online(&f, member.run_id.as_deref().unwrap()).await;
+    }
+
+    f.runs
+        .stop(&f.alice, stop("activity-stop-first", &[first]))
+        .await
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        activity.wait_for(|count| *count == 1),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    f.runs
+        .stop(&f.alice, stop("activity-stop-second", &[second]))
+        .await
+        .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        opened_during_run.wait_for(|count| *count == 0),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    f.close().await;
+    server.abort();
+}
+
+#[tokio::test]
+async fn live_summary_advances_between_checkpoints_and_respects_fine_metric_buckets() {
+    async fn stored_samples(f: &Fixture, id: &str) -> (u64, u64, u64) {
+        let id = id.to_owned();
+        f.db.call(move |c| {
+            c.query_row(
+                "SELECT checkpoint_version,
+                        coalesce(json_extract(checkpoint_json, '$.metrics.total.traffic.successfulOperations'), 0),
+                        coalesce((SELECT sample_version FROM metric_checkpoints
+                                  WHERE run_id=r.id AND terminal_id=''), 0)
+                 FROM runs r WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(io_error)
+        })
+        .await
+        .unwrap()
+    }
+
+    let (port, _, server) = serving().await;
+    let f = Fixture::new(HostLimits::default()).await;
+    for seconds in [60, 1] {
+        let mut configuration = config(port, "13900000000");
+        configuration.retention.metric_bucket_seconds = seconds;
+        let project = f
+            .project(&f.alice, &format!("bucket {seconds}s"), configuration)
+            .await;
+        let group = f
+            .runs
+            .start(
+                &f.alice,
+                start(&format!("start-{seconds}"), vec![project.clone()]),
+            )
+            .await
+            .unwrap();
+        let id = group.members[0].run_id.as_ref().unwrap();
+        let (first_checkpoint, saved_operations, first_metric_sample) =
+            tokio::time::timeout(Duration::from_secs(4), async {
+                loop {
+                    let samples = stored_samples(&f, id).await;
+                    if samples.0 > 0 && samples.2 > 0 {
+                        break samples;
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            })
+            .await
+            .unwrap();
+
+        let (monitor, live_operations, metric_sample) =
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let monitor = f.runs.monitor_summary(&f.alice, id.clone()).await.unwrap();
+                    let live_operations = monitor
+                        .snapshot
+                        .pointer("/metrics/total/traffic/successfulOperations")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0);
+                    let (checkpoint, _, metric_sample) = stored_samples(&f, id).await;
+                    assert_eq!(checkpoint, first_checkpoint);
+                    if live_operations > saved_operations
+                        && (seconds == 60 || metric_sample > first_metric_sample)
+                    {
+                        break (monitor, live_operations, metric_sample);
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            })
+            .await
+            .unwrap();
+        if seconds == 60 {
+            assert_eq!(metric_sample, first_metric_sample);
+        }
+        assert_eq!(monitor.snapshot["terminalSummary"]["online"], 1);
+        assert!(monitor.snapshot.pointer("/metrics/byMessageId").is_none());
+        let detail = f.runs.monitor(&f.alice, id.clone()).await.unwrap();
+        assert!(detail.snapshot.pointer("/metrics/byMessageId").is_some());
+
+        f.runs
+            .stop(&f.alice, stop(&format!("stop-{seconds}"), &[project]))
+            .await
+            .unwrap();
+        f.finished(&f.alice, id).await;
+        let report = f.runs.report(&f.alice, id.clone()).await.unwrap();
+        assert!(report["metrics"]["successfulOperations"].as_u64().unwrap() >= live_operations);
+    }
+    f.close().await;
+    server.abort();
+}
+
+#[tokio::test]
 async fn completed_run_packets_remain_owned_and_readable_after_runtime_restart() {
     let (port, _, server) = serving().await;
     let mut f = Fixture::new(Default::default()).await;

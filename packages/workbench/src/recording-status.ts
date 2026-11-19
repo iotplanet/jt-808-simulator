@@ -1,5 +1,4 @@
-import {translate as t} from './localization.ts';
-import {formatNumber} from './localization.ts';
+import {formatCount,formatNumber,translate as t} from './localization.ts';
 import type {PacketGap,PacketPersistenceHealth} from './contracts';
 import {formatDateTime as recordingTime} from './display-time.ts';
 export {formatDateTime as recordingTime} from './display-time.ts';
@@ -8,7 +7,7 @@ export function recordingRange(first:unknown,last:unknown,timeZone?:string):stri
  if(first===last)return recordingTime(first,timeZone);
  return `${recordingTime(first,timeZone)} ～ ${recordingTime(last,timeZone)}`;
 }
-export function recordingCount(value:unknown):string{return typeof value==='number'&&Number.isFinite(value)&&value>=0?formatNumber(value):t('monitor:model.notProvided');}
+export function recordingCount(value:unknown):string{return formatCount(value)??t('monitor:model.notProvided');}
 export function recordingBytes(value:unknown):string{
  if(typeof value!=='number'||!Number.isFinite(value)||value<0)return t('monitor:model.notProvided');
  if(value<1024)return `${formatNumber(value)} B`;

@@ -11,12 +11,20 @@ mise install
 pnpm install --frozen-lockfile
 pnpm check
 pnpm dev:desktop
-# 原生 debug 程序
-pnpm --filter @jt808/desktop tauri build --debug --no-bundle
-target/debug/jt808-desktop
 ```
 
-macOS 需要 Xcode Command Line Tools；其他平台需 Tauri 对应 SDK/WebView。bundle 当前关闭安装包生成。使用 `pnpm dev:desktop` 启动；不再提供专用参考集成的构建 feature 或启动脚本。
+macOS 开发需要 Xcode Command Line Tools，其他平台使用对应的 Tauri SDK 和 WebView。单独构建并运行原生调试程序时使用以下命令。
+
+```sh
+pnpm --filter @jt808/desktop tauri build --debug --no-bundle
+./target/debug/jt808-desktop
+```
+
+发布模式下可显式打包 macOS 的 `.app`。
+
+```sh
+pnpm --filter @jt808/desktop tauri build --bundles app
+```
 
 macOS 使用原生覆盖式标题栏：系统红、黄、绿按钮与工作台工具栏在同一行，保留系统关闭、最小化及全屏行为。登录页和登录后的工作台共用工具栏，顶部显示当前项目名称、公共资源或首页上下文。拖动工具栏空白处和品牌区域可移动窗口，双击沿用系统标题栏行为；项目操作组、主题图标、账号菜单和表单不参与拖动。项目的保存、启动 / 停止和更多菜单位于标题栏右侧，与主题及账号入口用竖线分隔；主区标签栏只负责切换视图。修改密码、退出登录从账号菜单进入。全屏时收回原生按钮的横向留白，退出全屏后恢复。原生窗口外观跟随工作台主题，选择“随光而行”（跟随系统外观）会解除原生外观锁定，让 macOS 和页面共同跟随系统变化。
 
@@ -24,9 +32,35 @@ macOS 使用原生覆盖式标题栏：系统红、黄、绿按钮与工作台�
 
 本机默认可注册，账号/密码摘要/项目保存在系统 app data 下的 io.jt808.simulator。可用 JT808_DESKTOP_DATA_DIR 指定独立目录；同一目录单宿主独占。本机账号与远程 Web 实例独立，不自动同步，可通过项目交换文件迁移。
 
+运行摘要约每秒更新一次，完整检查点约每 10 秒保存一次。报文及异常上下文按项目的保留策略写入工作区。
+
+需要定位 TCP 压测中哪一段开始变慢时，可用 `JT808_DESKTOP_TIMING_DIAGNOSTICS=1` 启动 release Desktop。此诊断默认关闭。可用独立工作区导入测试项目，并将 stderr 保存到忽略目录。
+
+```sh
+pnpm --filter @jt808/desktop tauri build --no-bundle
+mkdir -p .local
+JT808_DESKTOP_DATA_DIR="$PWD/.local/timing-diagnostics" \
+  JT808_DESKTOP_TIMING_DIAGNOSTICS=1 ./target/release/jt808-desktop \
+  2> "$PWD/.local/desktop-timing.log"
+```
+
+运行期间，每个项目约每秒向 stderr 输出一条 JSON 汇总，`kind` 为 `jt808-run-timing`。运行结束时输出最后一个采样窗口，`final` 为 `true`。`at` 为 UTC 时间，`elapsedMillis` 是距本次诊断开始的毫秒数，`windowMillis` 是实际采样窗口长度。按 `0x0200`（位置）和 `0x0002`（心跳）分别汇总。
+
+| 字段 | 计时范围 |
+| --- | --- |
+| `plannedToStepStart` | 周期计划时刻到该周期中直接执行的发送步骤开始 |
+| `stepStartToSend` | 发送步骤开始到提交发送调用前，含读取终端数据、解析和校验消息 |
+| `sendToWritten` | 发出发送调用到最后一个 TCP 帧写完，含终端命令排队、编码和传输队列 |
+| `socketWrite` | 上一项中的 TCP 写入部分，含等待套接字可写 |
+| `writtenToMatch` | TCP 写完到终端完成首次应答匹配，含网络、服务端处理、接收解析和客户端调度 |
+
+计时用单调时钟，匹配延迟只统计重试前收到的匹配应答。`writeTimeouts` 统计首次写入超时，`responseTimeouts` 统计最终以等待应答超时结束的请求，`skippedPeriodicTicks` 是运行级的周期跳过次数。分位数为微秒桶上界，`samples` 为样本数。无样本或分位数超出 60 秒时返回 `null`，超出上限的样本数见 `aboveMaxBucket`。各阶段在观测到时分别归入窗口，跨秒完成的同一请求可能出现在相邻窗口。计时汇总独立于监控摘要、报文队列和 SQLite，每条汇总只记录运行标识、时间与聚合值。
+
 Desktop 与 Web 共用宿主默认容量：最多 8 个活动项目，所有账号的活动项目合计最多 10000 个终端，TCP/UDP 分组共同计入。实际终端数量与渐进接入时间由项目配置决定；Desktop 当前没有独立的容量设置入口。
 
 每个原生窗口有独立会话和随机代次。IPC 从 Tauri 调用窗口取得身份，不接受 owner 或窗口标签替身。事件定向发送该窗口；账号切换、改密、订阅取消及窗口销毁后释放旧订阅。会话令牌不交给 JavaScript。退出当前账号不停止项目；隐藏/最小化仍由 Rust 执行。
+
+macOS 宿主在项目执行期间登记用户发起的系统活动，用于避免 App Nap 压低模拟任务的调度优先级。退出登录或最小化窗口后，活动随项目继续，最后一个项目完成连接收尾后解除。系统仍可按正常设置进入闲置睡眠。
 
 退出应用会收尾本机端点。再次启动时旧段为中断；只有显式开启自动运行、有 running 意图且安全恢复入口合法的项目才会创建新段，默认关闭。需要数日常驻的项目可部署到 Web 宿主。详见 [projects.md](projects.md)。
 

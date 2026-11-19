@@ -1983,6 +1983,8 @@ dependencies = [
  "jt808-protocol",
  "jt808-scenario",
  "jt808-testkit",
+ "objc2",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "tauri",

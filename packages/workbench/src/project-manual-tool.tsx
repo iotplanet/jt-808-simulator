@@ -1,7 +1,7 @@
 import {DiagnosticDetails} from './diagnostic-details';
 import {hostError,type SimulatorError} from './contracts';
 import {useWorkbenchTranslation} from './localization-react';
-import {translate as t} from './localization.ts';
+import {formatNumber,translate as t} from './localization.ts';
 import {Spinner} from '@heroui/react/spinner';
 import {InlineAlert} from './inline-alert';
 import {Card} from '@heroui/react/card';
@@ -95,7 +95,7 @@ function ManualInteractionResult({interaction}:{interaction:ReturnType<typeof us
   <Card.Header><Card.Title>{t('monitor:manual.thisInteraction')}</Card.Title><Chip size="sm" variant="soft" color={inputError||state.error?'danger':state.pending?'accent':outcome[1]}>{inputError||state.error?t('monitor:manual.incomplete'):state.pending?t('monitor:manual.running'):outcome[0]}</Chip></Card.Header>
   <Card.Content>
    {state.pending?<InlineAlert status="accent" role="status" title={t('monitor:manual.waiting')} indicator={<Spinner size="sm"/>}>{t('monitor:manual.keepRunning')}</InlineAlert>:inputError||state.error?<InlineAlert status="danger" role="alert" title={t('monitor:manual.sendIncomplete')}>{inputError||state.diagnostic?<DiagnosticDetails error={(inputError??state.diagnostic)!} stateId="manual-input-diagnostic"/>:state.error}</InlineAlert>:<>
-    <dl className="monitor-fact-grid"><MonitorFact title={t('monitor:manual.terminal')} tone="accent">{word(result.phoneNumber)}</MonitorFact><MonitorFact title={t('monitor:manual.sentAt')} tone="time">{formatDateTime(word(result.sentAt))}</MonitorFact>{result.serialNumber!==undefined&&<MonitorFact title={t('monitor:manual.serial')} tone="accent">{String(result.serialNumber)}</MonitorFact>}{response.elapsedMicros!==undefined&&<MonitorFact title={t('monitor:manual.elapsed')} tone="time">{(Number(response.elapsedMicros)/1000).toFixed(3)} ms</MonitorFact>}</dl>
+    <dl className="monitor-fact-grid"><MonitorFact title={t('monitor:manual.terminal')} tone="accent">{word(result.phoneNumber)}</MonitorFact><MonitorFact title={t('monitor:manual.sentAt')} tone="time">{formatDateTime(word(result.sentAt))}</MonitorFact>{result.serialNumber!==undefined&&<MonitorFact title={t('monitor:manual.serial')} tone="accent">{String(result.serialNumber)}</MonitorFact>}{response.elapsedMicros!==undefined&&<MonitorFact title={t('monitor:manual.elapsed')} tone="time">{formatNumber(Number(response.elapsedMicros)/1000,{minimumFractionDigits:3,maximumFractionDigits:3})} ms</MonitorFact>}</dl>
     {result.state==='sent'&&<InlineAlert status="success" title={t('monitor:manual.completed')}>{result.raw?t('monitor:manual.rawSent'):t('monitor:manual.noResponse')}</InlineAlert>}
     {result.state==='success'&&<InlineAlert status="success" title={t('monitor:manual.serverSuccess')}>{t('monitor:manual.serverSuccessHint')}</InlineAlert>}
     {error.message&&<InlineAlert status={error.category==='timeout'?'warning':'danger'} role="status" title={error.category==='timeout'?t('monitor:manual.timeout'):t('monitor:manual.unsuccessful')}>{error.category==='businessFailure'?t('monitor:manual.rejected',{result:String(record(record(response.body).data).result??t('monitor:manual.unknownResult'))}):error.category==='timeout'?t('monitor:manual.timeoutHint'):<DiagnosticDetails error={error as unknown as SimulatorError} stateId="manual-result-diagnostic"/>}</InlineAlert>}

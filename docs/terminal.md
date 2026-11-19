@@ -20,7 +20,9 @@ UDP 的 endpointReady 只表示独立本地 socket 已创建，不表示服务�
 
 成功、业务失败、超时、取消分别产生请求完成事件。重复、迟到和未知响应分别分类。完成/过期响应历史有界，默认保留 256 项，超出后旧响应只能归类为未知。原始接收消息和消息体解释结果一起保留，已知损坏消息不会完成成功请求。
 
-生命周期快照使用 watch，报文/请求事件使用有界 broadcast。没有 UI 订阅不会阻塞协议任务；落后的订阅者会收到 Tokio 的 Lagged 通知，宿主应显示采样缺口并重新获取状态。完整字段跟踪由 transport.decode.trace 显式控制。
+生命周期快照使用 watch，报文/请求事件使用有界 broadcast。广播缓冲区在首次调用 `Terminal::events()` 时才分配；未订阅时不保留广播历史，迟到或重新附着的订阅者从后续事件开始接收，当前状态通过 `TerminalControl` 快照取得。并发订阅共享同一个缓冲区，已经创建的缓冲区随终端对象释放。
+
+独立客户端的 `ClientLimits.event_capacity` 默认仍为 256；场景和批量运行使用独立的 64 项实时队列，容量不随 `limits.eventRetention` 增长。没有订阅或订阅者落后不会阻塞协议任务；落后的订阅者会收到包含遗漏数量的 Tokio `Lagged` 通知，应显示采样缺口并重新获取状态。应答关联、累计指标和宿主直接观测回调不依赖这条广播队列；Web/Desktop 的项目报文另受宿主队列及保留预算限制。完整字段跟踪由 `transport.decode.trace` 显式控制。
 
 ## 终端内存数据与下发策略
 
@@ -63,6 +65,7 @@ cargo test -p jt808-client --locked --offline
 | [transport.rs](../crates/jt808-client/tests/transport.rs) | 半包、连续帧、UDP 边界、长度上限、原始发送及关闭 |
 | [terminal_lifecycle.rs](../crates/jt808-client/tests/terminal_lifecycle.rs) | 三版注册鉴权、混合 UDP、拒绝/超时、预置码和手动模式 |
 | [request_correlation.rs](../crates/jt808-client/tests/request_correlation.rs) | 快速/乱序、不同帧头流水号、重复/迟到及取消 |
+| [event_stream.rs](../crates/jt808-client/tests/event_stream.rs) | 迟到/并发/重新订阅、慢订阅缺口和直接观测及累计指标独立性 |
 | [downlink.rs](../crates/jt808-client/tests/downlink.rs) | 参数设置查询闭环、终端数据隔离、错误指令及应答无循环 |
 | [recovery.rs](../crates/jt808-client/tests/recovery.rs) | 有限重试、两种重连鉴权策略、旧请求/分包清理、参数保留和停止 |
 

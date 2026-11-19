@@ -1,6 +1,6 @@
 import {DiagnosticDetails} from './diagnostic-details';
 import {useWorkbenchTranslation} from './localization-react';
-import {translate as t} from './localization.ts';
+import {formatNumber,translate as t} from './localization.ts';
 import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties} from 'react';
 import {Chip} from '@heroui/react/chip';
 import {ComboBox} from '@heroui/react/combo-box';
@@ -72,7 +72,7 @@ export function CodecWorkspace({adapter,capabilities,perform,busy,initialDraft,o
    <section className="codec-result-pane" aria-label={t('codec:resultRegion')} hidden={narrow&&area!=='result'}>
     <ProjectToolTabs stateId="codec-result" label={t('codec:resultViews')} tabs={resultTools.map(([key,label])=>[key,t(label)] as const)} active={resultTool} onSelect={setResultTool} className="codec-result-tools" panelClassName="codec-result-panel">
      {!inspection?<div className="codec-result-empty"><InlineAlert status="accent" role="status" title={t('codec:waiting')}>{t('codec:waitingHint')}</InlineAlert></div>:<>
-      <div className="codec-result-context"><Chip size="sm" variant="soft" color="accent">0x{inspection.header.messageId.toString(16).toUpperCase().padStart(4,'0')}</Chip><Chip size="sm" variant="soft">{inspection.header.version??t('codec:unspecifiedVersion')}</Chip><span>{t('codec:resultSummary',{frames:inspection.frames.length,bytes:inspection.bodyHex.length/2})}</span>{dirty&&<Chip size="sm" variant="soft" color="warning">{t('codec:previousResult')}</Chip>}</div>
+      <div className="codec-result-context"><Chip size="sm" variant="soft" color="accent">0x{inspection.header.messageId.toString(16).toUpperCase().padStart(4,'0')}</Chip><Chip size="sm" variant="soft">{inspection.header.version??t('codec:unspecifiedVersion')}</Chip><span>{t('codec:resultSummary',{frames:formatNumber(inspection.frames.length),bytes:formatNumber(inspection.bodyHex.length/2)})}</span>{dirty&&<Chip size="sm" variant="soft" color="warning">{t('codec:previousResult')}</Chip>}</div>
       {inspection.error&&<InlineAlert className="codec-result-notice" status="warning" role="status" title={t('codec:incompleteBody')}><DiagnosticDetails error={inspection.error} stateId="codec-diagnostic"/></InlineAlert>}
       {resultTool==='trace'?<CodecTrace {...{inspection,selected,frame,view}} onSelect={field=>{setSelected(field);if(field?.wireRanges[0])setFrame(field.wireRanges[0].frame);}} onFrame={setFrame} onView={setView}/>:resultTool==='message'?<JsonView stateId="workspace-codec:jsonview:3" label={t('codec:message')} value={{header:inspection.header,body:inspection.body}} fill/>:<CodeEditor stateId="workspace-codec:codeeditor:4" label={t('codec:rawFrames')} language="hex" readOnly value={inspection.frames.join('\n')} fill/>}
      </>}

@@ -45,7 +45,7 @@ export const currentLanguage=():WorkbenchLanguage=>isWorkbenchLanguage(workbench
 /** Counts may arrive as exact integers; never coerce protocol-sized values to Number. */
 export function translate(key:string,params:Record<string,unknown>={}):string{
  const count=params.count;
- if(typeof count==='bigint'||typeof count==='number'&&Number.isSafeInteger(count)||typeof count==='string'&&count.length<=256&&/^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)$/.test(count)){
+ if(typeof count==='bigint'||typeof count==='number'&&Number.isSafeInteger(count)||typeof count==='string'&&count.length<=256&&/^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{0,3}(?:,\d{4})+)$/.test(count)){
   const integer=typeof count==='string'?BigInt(count.replaceAll(',','')):BigInt(count);
   const branch=`${key}_${integer===1n?'one':'other'}`;
   return String(workbenchI18n.t(workbenchI18n.exists(branch)?branch:key,{...params,count:formatNumber(integer)}));
@@ -92,7 +92,20 @@ export function selectWorkbenchLanguage(language:WorkbenchLanguage,storage:Langu
 const numberFormats=new Map<string,Intl.NumberFormat>();
 export function formatNumber(value:number|bigint,options:Intl.NumberFormatOptions={},language:WorkbenchLanguage=currentLanguage()):string{
  const key=JSON.stringify([language,options]);
+ const groupByFour=language!=='en'&&options.useGrouping!==false&&(options.notation??'standard')==='standard';
  let formatter=numberFormats.get(key);
- if(!formatter){formatter=new Intl.NumberFormat(language,options);numberFormats.set(key,formatter);}
- return formatter.format(value);
+ if(!formatter){
+  formatter=new Intl.NumberFormat(language,groupByFour?{...options,useGrouping:false}:options);
+  numberFormats.set(key,formatter);
+ }
+ if(!groupByFour)return formatter.format(value);
+ return formatter.formatToParts(value).map(part=>
+  part.type==='integer'?part.value.replace(/(.)(?=(?:.{4})+$)/gu,'$1,'):part.value,
+ ).join('');
+}
+
+export function formatCount(value:unknown):string|undefined{
+ if(typeof value==='number'&&Number.isFinite(value)&&value>=0)return formatNumber(value);
+ if(typeof value==='bigint'&&value>=0n)return formatNumber(value);
+ if(typeof value==='string'&&/^\d+$/.test(value))return formatNumber(BigInt(value));
 }

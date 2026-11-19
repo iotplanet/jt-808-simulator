@@ -23,6 +23,7 @@ pub struct ProjectHostOptions {
     pub execution_location: String,
     pub legacy_claim: LegacyClaimMode,
     pub events: ProjectEventOptions,
+    pub timing_diagnostics_enabled: bool,
 }
 impl Default for ProjectHostOptions {
     fn default() -> Self {
@@ -32,6 +33,7 @@ impl Default for ProjectHostOptions {
             execution_location: "native-host".into(),
             legacy_claim: LegacyClaimMode::Local,
             events: Default::default(),
+            timing_diagnostics_enabled: false,
         }
     }
 }
@@ -308,6 +310,7 @@ impl ProjectHost {
                 projects.clone(),
                 options.limits,
                 options.execution_location,
+                options.timing_diagnostics_enabled,
             )
             .await?;
             Ok::<_, jt808_protocol::SimulatorError>((

@@ -61,11 +61,18 @@ impl<T> Requests<T> {
     pub fn next_deadline(&self) -> Option<Instant> {
         self.pending.values().map(|pending| pending.deadline).min()
     }
-    pub fn mark_sent(&mut self, serial: u16, started: Instant, timeout: std::time::Duration) {
+    pub fn mark_sent(
+        &mut self,
+        serial: u16,
+        started: Instant,
+        timeout: std::time::Duration,
+    ) -> Option<&mut T> {
         if let Some(pending) = self.pending.get_mut(&serial) {
             pending.started = started;
             pending.deadline = started.checked_add(timeout).unwrap_or(pending.deadline);
+            return Some(&mut pending.value);
         }
+        None
     }
     pub fn serial(&mut self) -> Result<u16> {
         if self.len() >= self.max_inflight {
@@ -232,7 +239,7 @@ mod tests {
             table.insert(request).unwrap();
         }
         assert_eq!(table.next_deadline(), Some(now + Duration::from_secs(1)));
-        table.mark_sent(2, now, Duration::from_secs(4));
+        assert!(table.mark_sent(2, now, Duration::from_secs(4)).is_some());
         assert_eq!(table.next_deadline(), Some(now + Duration::from_secs(3)));
         table.take(1, Completion::Completed);
         assert_eq!(table.next_deadline(), Some(now + Duration::from_secs(4)));

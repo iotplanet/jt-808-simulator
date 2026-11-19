@@ -54,8 +54,11 @@ pub struct TerminalSummary {
 }
 impl TerminalSummary {
     pub(crate) fn add(&mut self, terminal: &TerminalSnapshot) {
+        self.add_state(terminal.state);
+    }
+    pub(crate) fn add_state(&mut self, state: TerminalState) {
         self.total += 1;
-        match terminal.state {
+        match state {
             TerminalState::Online => self.online += 1,
             TerminalState::WaitingReconnect => self.reconnecting += 1,
             TerminalState::Failed => self.failed += 1,

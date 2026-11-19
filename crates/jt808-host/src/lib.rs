@@ -27,6 +27,7 @@ mod remembered_session;
 mod report_artifacts;
 mod retention;
 mod run;
+mod run_timing;
 mod server_probe;
 mod shared_resources;
 mod storage;

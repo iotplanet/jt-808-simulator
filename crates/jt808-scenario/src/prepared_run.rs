@@ -206,7 +206,8 @@ pub fn terminal_config(
     client.reassembly.max_message_bytes = limits.max_reassembled_bytes as usize;
     client.reassembly.max_groups = limits.max_reassembly_groups as usize;
     client.reassembly.timeout = limits.reassembly_timeout.as_duration();
-    client.event_capacity = (limits.event_retention as usize).clamp(1, 1024);
+    // 实时订阅只缓冲短暂突发，运行级步骤/请求历史由独立的共享预算控制。
+    client.event_capacity = 64;
     if limits.event_retention == 0 || limits.failure_retention == 0 {
         return Err(SimulatorError::new(
             ErrorCategory::Configuration,

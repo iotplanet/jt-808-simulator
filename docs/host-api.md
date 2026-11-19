@@ -41,6 +41,8 @@ projectList 可选 `sort`：`manual`、`createdAsc`（默认）、`createdDesc`�
 
 `runInteract` 提交 `{runId,terminalId,body}` 或 `{runId,terminalId,rawHex}`，返回本次发送及匹配应答结果；返回的 `state` 区分 success / failed / timeout / cancelled / sent。HTTP 请求成功不等于协议应答成功。`runSend` 保留立即返回请求标识的通用接口。旧的 compare、referenceConfigure、referenceSessions、referenceObserve 以及 `/api/v1/codec/compare` 接口已移除。没有全局 start/stop 或全局资源写入口。所有 ID 查询都带归属，外用户 ID 与不存在 ID 均返回同一 NotFound / HTTP 404。
 
+`runMonitor` 使用 `summaryOnly: true` 时，活动运行返回终端状态计数、场景失败次数、批量进度、累计协议及生命周期计数、近期观测和落盘状态。详细的分消息指标、延迟直方图、终端与场景快照使用完整查询。历史运行的摘要源于已保存的检查点。
+
 ## 文件能力
 
 Web 保留本人 GET projects、projects/{id}、projects/{id}/resources/{relative-name}、projects/{id}/export 及 reports/{runId} 下载。对应项均先验证会话与归属；返回 attachment，绝对文件路径不是下载参数。上传受 max-upload-bytes 约束。资源相对路径拒绝越界。

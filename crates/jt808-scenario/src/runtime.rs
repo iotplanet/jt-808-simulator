@@ -3,7 +3,8 @@ use crate::{
     StepResult, TerminalReport, preflight, resolve_message,
 };
 use jt808_client::{
-    ReceivedResponse, SentRequest, Terminal, TerminalConfig, TerminalControl, TerminalState,
+    ReceivedResponse, SentRequest, TIMED_MESSAGE_IDS, Terminal, TerminalConfig, TerminalControl,
+    TerminalState, TimingEvent, TimingObserver, TransportProtocol,
 };
 use jt808_protocol::{ErrorCategory, FormatVersion, Result, SimulatorError};
 use serde::{Deserialize, Serialize};
@@ -49,6 +50,7 @@ pub struct ExecutionOptions {
     pub failure_budget: Option<Arc<ObservationBudget>>,
     pub operation_observer: Option<Arc<dyn jt808_client::OperationObserver>>,
     pub scenario_observer: Option<Arc<dyn ScenarioObserver>>,
+    pub timing_observer: Option<Arc<dyn TimingObserver>>,
 }
 impl Default for ExecutionOptions {
     fn default() -> Self {
@@ -67,6 +69,7 @@ impl Default for ExecutionOptions {
             failure_budget: None,
             operation_observer: None,
             scenario_observer: None,
+            timing_observer: None,
         }
     }
 }
@@ -278,7 +281,7 @@ impl ScenarioExecution {
     pub fn start(
         mut prepared: PreparedScenario,
         mut config: TerminalConfig,
-        options: ExecutionOptions,
+        mut options: ExecutionOptions,
     ) -> Result<Self> {
         if prepared.version() != config.version {
             return Err(SimulatorError::new(
@@ -287,6 +290,9 @@ impl ScenarioExecution {
             ));
         }
         config.initial_handshake = options.automatic_handshake;
+        if config.transport.protocol != TransportProtocol::Tcp {
+            options.timing_observer = None;
+        }
         config.limits.shutdown_grace = options.shutdown_grace;
         config.validate()?;
         let generation = crate::generation::generation_variables(&prepared.variables)?;
@@ -463,8 +469,11 @@ impl Shared {
                 config.id,
                 self.sessions.fetch_add(1, Ordering::Relaxed)
             );
-            let terminal_run =
-                Terminal::start_observed(config, self.options.operation_observer.clone())?;
+            let terminal_run = Terminal::start_with_observers(
+                config,
+                self.options.operation_observer.clone(),
+                self.options.timing_observer.clone(),
+            )?;
             let control = terminal_run.control();
             let mut snapshots = control.snapshots();
             let metrics_control = control.clone();
@@ -683,6 +692,9 @@ impl Shared {
         }
     }
     fn skipped(&self, count: u64) {
+        if let Some(observer) = &self.options.timing_observer {
+            observer.record(TimingEvent::PeriodicTickSkipped(count));
+        }
         self.state.send_modify(|state| state.skipped_ticks += count);
     }
     fn skipped_block(&self, steps: &[Step], count: u64) {
@@ -977,6 +989,18 @@ async fn action(
                 shared.config.version,
                 path,
             )?;
+            if let Some(observer) = &shared.options.timing_observer
+                && let Some(planned) = record.planned_at_micros
+                && let Some(actual) = record.actual_at_micros
+                && TIMED_MESSAGE_IDS.contains(&body.message_id())
+            {
+                let actual = Duration::from_micros(actual);
+                observer.record(TimingEvent::Scheduled {
+                    message_id: body.message_id(),
+                    delay: actual.saturating_sub(Duration::from_micros(planned)),
+                    step_start_to_send: shared.started.elapsed().saturating_sub(actual),
+                });
+            }
             let sent = control.send(body).await?;
             record.sent_at_micros = Some(offset_micros(&shared, sent.receipt.started_at));
             record.request_id = Some(sent.id.clone());

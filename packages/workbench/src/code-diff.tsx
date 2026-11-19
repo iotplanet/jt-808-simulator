@@ -2,6 +2,7 @@ import {lazy,memo,Suspense,useCallback,useId,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,GitCompareArrows,LockKeyhole,Minus,Plus,WrapText} from 'lucide-react';
 import {useViewState} from './view-state';
 import {Button} from './ui';
+import {formatNumber} from './localization.ts';
 import {useWorkbenchTranslation} from './localization-react';
 import './code-editor.css';
 import './code-diff.css';
@@ -29,7 +30,7 @@ export const CodeDiff=memo(function CodeDiff({before,after,beforeLabel,afterLabe
   <header className="code-editor-heading code-diff-heading">
    <span className="code-editor-title"><GitCompareArrows size={14}/><span>{label}</span></span>
    <div className="code-editor-actions">
-    <span className="code-diff-count" role="status">{pending?t('editors:diff.calculating'):summary.total===0?t('editors:diff.equal'):t('editors:diff.count',{count:summary.total,position:summary.active===null?'':`${summary.active+1} / `})}</span>
+    <span className="code-diff-count" role="status">{pending?t('editors:diff.calculating'):summary.total===0?t('editors:diff.equal'):t('editors:diff.count',{count:summary.total,position:summary.active===null?'':`${formatNumber(summary.active+1)} / `})}</span>
     <Button variant="ghost" size="sm" isIconOnly aria-label={t('editors:diff.namedPrevious',{label})} title={t('editors:diff.previous')} isDisabled={pending||summary.total===0} onPress={()=>controls.current?.navigate(-1)}><ArrowUp size={13}/></Button>
     <Button variant="ghost" size="sm" isIconOnly aria-label={t('editors:diff.namedNext',{label})} title={t('editors:diff.next')} isDisabled={pending||summary.total===0} onPress={()=>controls.current?.navigate(1)}><ArrowDown size={13}/></Button>
     <Button variant="ghost" size="sm" isIconOnly aria-label={t('editors:namedWrap',{label})} aria-pressed={wrap} title={t('editors:wrap')} onPress={()=>setWrap(previous=>!previous)}><WrapText size={13}/></Button>

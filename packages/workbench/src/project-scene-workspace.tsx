@@ -1,5 +1,5 @@
 import {useWorkbenchTranslation} from './localization-react';
-import {translate as t} from './localization.ts';
+import {formatNumber,translate as t} from './localization.ts';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {CSSProperties} from 'react';
 import {Alert} from '@heroui/react/alert';
@@ -53,7 +53,7 @@ export function ProjectSceneWorkspace(props:Props){
  useEffect(()=>{if(!fullscreen)return;const key=(event:KeyboardEvent)=>{if(!(event.metaKey||event.ctrlKey)||event.key.toLowerCase()!=='s')return;event.preventDefault();if(event.repeat||document.querySelector('[role=menu],[role=listbox]')||event.target instanceof Element&&event.target.closest('[role=dialog]')?.getAttribute('data-project-scene-fullscreen')===null)return;if(dirty&&!busy&&!pending)onSave();};window.addEventListener('keydown',key,true);return()=>window.removeEventListener('keydown',key,true);},[fullscreen,dirty,busy,pending,onSave]);
  const choose=(path:string)=>{if(pending||busy)return;onSelect(path);setListOpen(false);};
  const navigator=<aside className="project-scene-navigator" aria-label={t('scenarios:workspace.list')}>
-  <div className="project-scene-list-heading"><strong><Waypoints size={14}/>{t('scenarios:workspace.projectScenarios')}</strong><Chip size="sm" variant="soft">{scenes.length}</Chip>{!narrow&&<Button variant="ghost" isIconOnly aria-label={t('scenarios:workspace.collapseList')} onPress={()=>setHidden(true)}><PanelLeftClose size={15}/></Button>}</div>
+  <div className="project-scene-list-heading"><strong><Waypoints size={14}/>{t('scenarios:workspace.projectScenarios')}</strong><Chip size="sm" variant="soft">{formatNumber(scenes.length)}</Chip>{!narrow&&<Button variant="ghost" isIconOnly aria-label={t('scenarios:workspace.collapseList')} onPress={()=>setHidden(true)}><PanelLeftClose size={15}/></Button>}</div>
   <div className="project-scene-search"><Search size={14}/><Input aria-label={t('scenarios:workspace.search')} placeholder={t('scenarios:workspace.searchPlaceholder')} value={search} onChange={event=>{setSearch(event.target.value);setPage(0);}}/></div>
   <nav className="project-scene-list" aria-label={t('scenarios:workspace.selectResource')}>{filtered.slice(activePage*20,activePage*20+20).map(scene=>{
    const source=bindingFor(config,{type:'scenario',path:scene.reference});

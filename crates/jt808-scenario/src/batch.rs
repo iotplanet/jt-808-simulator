@@ -128,6 +128,7 @@ pub struct BatchExecution {
 pub struct BatchOptions {
     pub operation_observer: Option<Arc<dyn jt808_client::OperationObserver>>,
     pub scenario_observer: Option<Arc<dyn ScenarioObserver>>,
+    pub timing_observer: Option<Arc<dyn jt808_client::TimingObserver>>,
     pub mode: ExecutionMode,
     pub manual: bool,
     pub deadline_policy: DeadlinePolicy,
@@ -493,6 +494,7 @@ async fn execute(
                 failure_budget: Some(budgets.1.clone()),
                 operation_observer: budgets.2.operation_observer.clone(),
                 scenario_observer: budgets.2.scenario_observer.clone(),
+                timing_observer: budgets.2.timing_observer.clone(),
                 mode: budgets.2.mode,
                 ..Default::default()
             },

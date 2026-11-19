@@ -1,6 +1,5 @@
-import {formatNumber} from './localization.ts';
 import {useWorkbenchTranslation} from './localization-react';
-import {translate as t} from './localization.ts';
+import {formatNumber,translate as t} from './localization.ts';
 import {InlineAlert} from './inline-alert';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Alert} from '@heroui/react/alert';
@@ -66,7 +65,7 @@ export function ProjectOverview({adapter,project,draft,update,perform,busy,onRel
    <OverviewMetric label={t('overview:configuredTerminals')} value={count(total)} unit={t('common:units.terminal')} icon={<Radio size={17}/>} tone="accent" badge={<Chip size="sm" variant="soft">{t('shell:groupCount',{count:count(profile.groups.length)})}</Chip>} detail={<>TCP {count(tcp)}<span>·</span>UDP {count(udp)}</>}/>
    <OverviewMetric label={t('overview:duration')} value={durationText} icon={<Clock3 size={17}/>} tone="cyan" detail={duration.mode==='continuous'?t('overview:continuousHint'):t('overview:finiteHint')}/>
    <OverviewMetric label={t('dashboard:configRevision')} value={`r${project.revision}`} icon={<GitBranch size={17}/>} tone="violet" badge={<Chip size="sm" variant="soft" color={draft.dirty?'warning':'default'}>{draft.dirty?t('shell:unsaved'):t('shell:saved')}</Chip>} detail={<>{t('shell:basedOn',{revision:draft.baseRevision})}{run&&<> · {t('projects:activeRevision',{revision:run.revision})}</>}</>}/>
-   <OverviewMetric label={t('overview:packetFiles')} value={retention?(retention.artifactBytes/1048576).toFixed(1):'—'} unit="MiB" icon={<HardDrive size={17}/>} tone="indigo" detail={t('overview:hostBudget',{value:retention?`${count(retention.hostBudgetBytes/1048576)} MiB`:t('common:units.loading')})}/>
+   <OverviewMetric label={t('overview:packetFiles')} value={retention?formatNumber(retention.artifactBytes/1048576,{minimumFractionDigits:1,maximumFractionDigits:1}):'—'} unit="MiB" icon={<HardDrive size={17}/>} tone="indigo" detail={t('overview:hostBudget',{value:retention?`${count(retention.hostBudgetBytes/1048576)} MiB`:t('common:units.loading')})}/>
   </div>
   <div className="overview-main-grid">
    <Card className="overview-settings">
@@ -76,7 +75,7 @@ export function ProjectOverview({adapter,project,draft,update,perform,busy,onRel
      <p className="overview-help">{t('overview:saveHint')}</p>
      <div className="overview-config-map" role="group" aria-label={t('overview:terminalSummary')}>
       <div className="overview-subheading"><h3><Network size={15}/>{t('dashboard:transport')}</h3><span>{t('overview:currentDraftCount',{count:count(total)})}</span></div>
-      <div className="overview-transport-bar" role="img" aria-label={t('overview:transportCounts',{tcp:tcp,udp:udp})}><span className="overview-tcp" style={{width:`${total?tcp/total*100:0}%`}}/><span className="overview-udp" style={{width:`${total?udp/total*100:0}%`}}/></div>
+      <div className="overview-transport-bar" role="img" aria-label={t('overview:transportCounts',{tcp:count(tcp),udp:count(udp)})}><span className="overview-tcp" style={{width:`${total?tcp/total*100:0}%`}}/><span className="overview-udp" style={{width:`${total?udp/total*100:0}%`}}/></div>
       <div className="overview-transport-legend"><span><i className="overview-tcp"/>TCP<strong>{count(tcp)}</strong><small>{t('common:units.terminal')}</small></span><span><i className="overview-udp"/>UDP<strong>{count(udp)}</strong><small>{t('common:units.terminal')}</small></span></div>
       <div className="overview-subheading"><h3>{t('dashboard:edition')}</h3><span>JT/T 808</span></div>
       <div className="overview-editions">{versions.map(({version,count:amount},index)=><div key={version} className="overview-edition"><span>{version}</span><strong>{count(amount)}<small>{t('common:units.terminal')}</small></strong><ProgressBar className="overview-edition-progress" data-tone={(['accent','violet','cyan'] as const)[index]} aria-label={t('overview:editionShare',{edition:version})} value={total?amount/total*100:0} size="sm" color="accent"><ProgressBar.Track><ProgressBar.Fill/></ProgressBar.Track></ProgressBar></div>)}</div>

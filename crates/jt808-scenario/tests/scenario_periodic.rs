@@ -7,7 +7,11 @@ use jt808_client::*;
 use jt808_protocol::*;
 use jt808_scenario::*;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::{net::TcpListener, time::Instant};
 
 fn config(listener: &TcpListener) -> TerminalConfig {
@@ -35,6 +39,93 @@ fn start(steps: Value, config: TerminalConfig, duration_ms: u64) -> ScenarioExec
         },
     )
     .unwrap()
+}
+
+#[derive(Debug, Default)]
+struct RecordedTiming(Mutex<Vec<TimingEvent>>);
+
+impl TimingObserver for RecordedTiming {
+    fn record(&self, event: TimingEvent) {
+        self.0.lock().unwrap().push(event);
+    }
+}
+
+#[tokio::test]
+async fn timing_observes_matches_timeouts_and_skips_with_no_retained_steps() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut config = config(&listener);
+    config.limits.max_inflight_requests = 1;
+    config.limits.response_timeout = Duration::from_millis(80);
+    let server = tokio::spawn(async move {
+        let mut peer = Peer::new(listener.accept().await.unwrap().0, ProtocolVersion::V2013);
+        let first = peer.next().await;
+        tokio::time::sleep(Duration::from_millis(24)).await;
+        peer.reply(&first, ack(&first, 0)).await;
+        while peer.next_or_closed().await.is_some() {}
+    });
+    let source: Scenario = serde_json::from_value(json!({
+        "formatVersion": 1,
+        "name": "periodic timing",
+        "steps": [
+            {"id":"connect","type":"connect"},
+            {"id":"beats","type":"periodic","interval":"5ms","steps":[
+                {"id":"beat","type":"send","message":{"type":"heartbeat"}}
+            ]}
+        ]
+    }))
+    .unwrap();
+    let prepared = prepare_scenario(&source, config.version, BTreeMap::new()).unwrap();
+    let mut options = ExecutionOptions {
+        duration: Duration::from_millis(300),
+        observation_budget: Some(Arc::new(ObservationBudget::new(0))),
+        ..Default::default()
+    };
+    assert!(options.timing_observer.is_none());
+    let timing = Arc::new(RecordedTiming::default());
+    options.timing_observer = Some(timing.clone());
+    let report = ScenarioExecution::start(prepared, config, options)
+        .unwrap()
+        .wait()
+        .await
+        .unwrap();
+    server.await.unwrap();
+    assert!(report.snapshot.steps.is_empty());
+    let events = timing.0.lock().unwrap();
+    let mut scheduled = 0;
+    let mut written = 0;
+    let mut matched = 0;
+    let mut timeouts = 0;
+    let mut skipped = 0;
+    for &event in events.iter() {
+        match event {
+            TimingEvent::Scheduled {
+                message_id: 0x0002, ..
+            } => scheduled += 1,
+            TimingEvent::Written {
+                message_id: 0x0002,
+                send_to_written,
+                socket_write,
+            } => {
+                assert!(send_to_written >= socket_write);
+                written += 1;
+            }
+            TimingEvent::Matched {
+                message_id: 0x0002,
+                written_to_match,
+            } => {
+                assert!(written_to_match >= Duration::from_millis(20));
+                matched += 1;
+            }
+            TimingEvent::ResponseTimeout { message_id: 0x0002 } => timeouts += 1,
+            TimingEvent::PeriodicTickSkipped(count) => skipped += count,
+            unexpected => panic!("unexpected timing event: {unexpected:?}"),
+        }
+    }
+    assert!(scheduled >= written && written > 1);
+    assert_eq!(matched, 1);
+    assert!(timeouts > 0);
+    assert_eq!(skipped, report.snapshot.skipped_ticks);
+    assert!(skipped > 0);
 }
 
 #[tokio::test]

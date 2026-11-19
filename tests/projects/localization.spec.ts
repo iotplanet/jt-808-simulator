@@ -134,6 +134,90 @@ async function register(page:Page){
  await expect(page.getByText('执行端已连接',{exact:true})).toBeVisible();
 }
 
+test('dashboard counts switch between four-digit Chinese groups and English groups in place',async({page})=>{
+ await page.route('**/api/v1/rpc',async route=>{
+  if(route.request().postDataJSON()?.operation!=='dashboard')return route.continue();
+  await route.fulfill({json:{
+   collectedAt:new Date().toISOString(),
+   projects:{total:1,active:1,autoRun:0,continuous:0},
+   configuration:{terminals:10000,tcp:10000,udp:0,editions:{'2019':10000}},
+   history:{total:0,passed:0,failed:0,cancelled:0,interrupted:0},
+   resources:{servers:0,scenarios:0},
+   live:{runIds:['sample-run'],terminals:10000,online:10000,reconnecting:0,failed:0,traffic:{
+    sentFrames:'970712',receivedFrames:'970699',successfulOperations:'970699',failedOperations:'0',
+   }},
+   recentProjects:[],runStarts:[],
+  }});
+ });
+ await register(page);
+ const home=page.locator('main.project-dashboard');
+ let from:Language='zh-CN';
+ for(const language of ['zh-CN','zh-TW','zh-HK','en','zh-CN'] as const){
+  if(language!==from)await chooseLanguage(page,from,language);
+  from=language;
+  for(const [metric,chinese,english] of [
+   ['currentOnline','1,0000','10,000'],
+   ['activeSent','97,0712','970,712'],
+   ['activeReceived','97,0699','970,699'],
+  ]){
+   await expect(home.getByRole('group',{name:text(language,`dashboard.${metric}`),exact:true}).locator('.dashboard-number'))
+    .toHaveText(language==='en'?english:chinese);
+  }
+ }
+});
+
+test('terminal monitor formats live counters and keeps the selected phone number across languages',async({page})=>{
+ await register(page);
+ const name='分组显示验证',config=structuredClone(initialProject);
+ config.profile.groups=[{...config.profile.groups[2],count:1}];
+ config.profile.rampUp='0s';
+ config.execution.duration={mode:'continuous'};
+ const project=await rpc(page,'projectCreate',{name,description:'',config});
+ const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'monitor-counts',projects:[{projectId:project.summary.id,revision:1}]});
+ const runId=started.members[0].runId;
+ expect(runId).toBeTruthy();
+ try{
+  const run=await rpc(page,'runGet',{runId});
+  const phone='00000000015800000001';
+  const terminal={id:'selected-terminal',phoneNumber:phone,version:'2019',state:'online',pendingRequests:0,reconnectAttempts:0,generation:'1',error:null};
+  const summary={total:10000,online:10000,reconnecting:0,failed:0,other:0};
+  await page.route('**/api/v1/rpc',async route=>{
+   const {operation,input}=route.request().postDataJSON();
+   if(input?.runId===runId&&operation==='runMonitor')return route.fulfill({json:{
+    run,retainedEvents:0,snapshot:{terminalSummary:summary,metrics:{total:{traffic:{
+     successfulOperations:'18446744073709551615',confirmedPositionPoints:465854,failedOperations:0,
+    }}}},
+   }});
+   if(input?.runId===runId&&operation==='runTerminals')return route.fulfill({json:{
+    entries:[terminal],selected:terminal,total:10000,created:10000,prepared:10000,offset:0,limit:20,summary,
+   }});
+   return route.continue();
+  });
+  await page.getByRole('treeitem',{name,exact:true}).click();
+  await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();
+  const phoneHeading=page.getByRole('heading',{name:phone,exact:true});
+  let from:Language='zh-CN';
+  for(const language of ['zh-CN','en','zh-HK'] as const){
+   if(language!==from)await chooseLanguage(page,from,language);
+   from=language;
+   const formatted=language==='en'?'10,000':'1,0000';
+   for(const [key,value] of [
+    ['monitor.run.online',`${formatted} / ${formatted}`],
+    ['monitor.run.successful',language==='en'?'18,446,744,073,709,551,615':'1844,6744,0737,0955,1615'],
+    ['monitor.metrics.confirmed',language==='en'?'465,854':'46,5854'],
+    ['monitor.run.failed','0'],
+   ]){
+    await expect(page.getByRole('group',{name:text(language,key),exact:true}).locator('strong')).toHaveText(value);
+   }
+   await expect(page.locator('.monitor-pane-heading p')).toHaveText(text(language,'monitor.terminal.created',{created:formatted,total:formatted}));
+   await expect(page.locator('.terminal-state-table .monitor-table-footer')).toContainText(formatted);
+   await expect(phoneHeading).toBeVisible();
+  }
+ }finally{
+  await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'monitor-counts-stop',projectIds:[project.summary.id]});
+ }
+});
+
 for(const storage of ['blocked','invalid'] as const){
  test(`first render tolerates ${storage} language storage`,async({page})=>{
   await page.addInitScript(mode=>{

@@ -8,6 +8,8 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 use tauri::{Emitter, Manager};
 use tauri_plugin_fs::FsExt;
 
+#[cfg(target_os = "macos")]
+mod run_activity;
 mod startup;
 use startup::NativeStartup;
 
@@ -233,17 +235,25 @@ fn main() {
             let root = std::env::var_os("JT808_DESKTOP_DATA_DIR")
                 .map(PathBuf::from)
                 .unwrap_or(app.path().app_data_dir()?);
+            let timing_diagnostics_enabled = std::env::var_os("JT808_DESKTOP_TIMING_DIAGNOSTICS")
+                .is_some_and(|value| value == "1");
+            if timing_diagnostics_enabled {
+                eprintln!("诊断模式：本次 Desktop 进程每秒输出一次 TCP 分段计时汇总。");
+            }
             app.manage(NativeState {
                 native: NativeStartup::start(async move {
-                    ProjectHost::open(
+                    let host = ProjectHost::open(
                         root,
                         ProjectHostOptions {
                             execution_location: "desktop-local".into(),
+                            timing_diagnostics_enabled,
                             ..Default::default()
                         },
                     )
-                    .await
-                    .map(NativeProjectHost::new)
+                    .await?;
+                    #[cfg(target_os = "macos")]
+                    run_activity::observe(host.runs().execution_activity());
+                    Ok(NativeProjectHost::new(host))
                 }),
                 subscriptions: Mutex::new(BTreeMap::new()),
             });

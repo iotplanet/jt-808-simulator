@@ -1,5 +1,5 @@
 import {useWorkbenchTranslation} from './localization-react';
-import {translate as t} from './localization.ts';
+import {formatNumber,translate as t} from './localization.ts';
 import {InlineAlert} from './inline-alert';
 import {useEffect,useRef,useState} from 'react';
 import type {CSSProperties,KeyboardEvent,PointerEvent,ReactNode} from 'react';
@@ -80,7 +80,7 @@ export function WorkspaceHelp({library}:{library:boolean}){
 export function RunsTool({projects,total,onOpen}:{projects:ProjectSummary[];total:number;onOpen:(project:ProjectSummary)=>void}){
  useWorkbenchTranslation();
  const runs=projects.filter(project=>project.activeRun);
- return <div className="dock-runs">{runs.length?<><div className="dock-run-columns"><span>{t('shell:projects')}</span><span>{t('shell:runState')}</span><span>{t('shell:revision')}</span><span>{t('shell:startedAt')}</span></div>{runs.map(project=><Button key={project.id} variant="ghost" className="dock-run-row" onPress={()=>onOpen(project)} aria-label={t('shell:monitorProject',{name:project.name})}><span><Activity size={13}/>{project.name}</span><span>{runStates[project.activeRun!.lifecycle]} · {runHealthLabel(project.activeRun!.health)}</span><span>r{project.activeRun!.revision}</span><time>{formatDateTime(project.activeRun!.createdAt)}</time></Button>)}</>:<div className="dock-empty"><Activity size={24}/><p>{t('shell:noActiveRuns')}</p></div>}{total>projects.length&&<p className="hint">{t('shell:snapshotProjects',{shown:projects.length,total})}</p>}</div>;
+ return <div className="dock-runs">{runs.length?<><div className="dock-run-columns"><span>{t('shell:projects')}</span><span>{t('shell:runState')}</span><span>{t('shell:revision')}</span><span>{t('shell:startedAt')}</span></div>{runs.map(project=><Button key={project.id} variant="ghost" className="dock-run-row" onPress={()=>onOpen(project)} aria-label={t('shell:monitorProject',{name:project.name})}><span><Activity size={13}/>{project.name}</span><span>{runStates[project.activeRun!.lifecycle]} · {runHealthLabel(project.activeRun!.health)}</span><span>r{project.activeRun!.revision}</span><time>{formatDateTime(project.activeRun!.createdAt)}</time></Button>)}</>:<div className="dock-empty"><Activity size={24}/><p>{t('shell:noActiveRuns')}</p></div>}{total>projects.length&&<p className="hint">{t('shell:snapshotProjects',{shown:formatNumber(projects.length),total:formatNumber(total)})}</p>}</div>;
 }
 export function NotificationsTool({items,onClear}:{items:WorkbenchNotification[];onClear:()=>void}){
  useWorkbenchTranslation();

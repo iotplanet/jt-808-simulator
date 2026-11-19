@@ -31,7 +31,7 @@ test('dashboard rates subtract exact u64 counters, break on run changes/resets a
 test('dashboard exact counters, empty denominators and byte units have honest displays',()=>{
  assert.equal(counter('18446744073709551615'),18446744073709551615n);
  for(const value of [undefined,'-1','not a number','1.2'])assert.equal(counter(value),null);
- assert.equal(dashboardCount('18446744073709551615'),'18,446,744,073,709,551,615');
+ assert.equal(dashboardCount('18446744073709551615'),'1844,6744,0737,0955,1615');
  assert.equal(dashboardCount(undefined),'—');assert.equal(dashboardCount('bad'),'—');
  assert.equal(dashboardBytes('1048576'),'1 MiB');assert.equal(dashboardBytes(undefined),'—');
  assert.equal(dashboardPercent(0,0),0);assert.equal(dashboardPercent(120,100),100);
