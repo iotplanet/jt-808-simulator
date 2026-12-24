@@ -68,10 +68,10 @@ Web 在服务器工作区内保存配置和场景，按资源位置解析相同�
 兼容导出返回 `profile`、相对路径到原文的 `resources`、`cliArguments` 和 `warnings`。将 profile 保存为 `jt808-profile.json`，按相对目录写出资源后，可直接使用 CLI：
 
 ```sh
-jt808 load --profile jt808-profile.json --dry-run
+jt808-simulator load --profile jt808-profile.json --dry-run
 # 持续项目必须保留返回的额外参数：
-jt808 load --profile jt808-profile.json --continuous --dry-run
-jt808 load --profile jt808-profile.json --continuous --output report.json
+jt808-simulator load --profile jt808-profile.json --continuous --dry-run
+jt808-simulator load --profile jt808-profile.json --continuous --output report.json
 ```
 
 有限项目将项目有限时长与有限重连次数写入 profile；持续项目明确返回 `--continuous`。profile v1 不能表达宿主重启、恢复入口、项目故障策略、观测保留和账号归属，这些策略在兼容结果中列为缺失。CLI 的 `--continuous` 同时选择持续重连，因此“有限时长 + 持续重连”及“持续时长 + 有限重连”无法通过现有旧文件完全表达，导出会明确提示差异。

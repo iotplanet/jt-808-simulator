@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "JT808 Simulator",
-  "version": "0.1.0",
+  "version": "0.1.0-rc.1",
   "identifier": "io.jt808.simulator",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -13,6 +13,19 @@
     "windows": [{ "title": "JT808 Simulator", "width": 1440, "height": 960 }],
     "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost" }
   },
-  "bundle": { "active": false }
+  "bundle": {
+    "active": true,
+    "publisher": "hylexus",
+    "category": "DeveloperTool",
+    "shortDescription": "JT/T 808 Terminal Simulator",
+    "longDescription": "Simulate JT/T 808 terminals for protocol debugging, interoperability testing and load testing.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "resources": {
+      "../../../LICENSE": "licenses/LICENSE",
+      "../../../NOTICE": "licenses/NOTICE",
+      "../../../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md",
+      "../../../LICENSES/": "licenses/LICENSES/"
+    }
+  }
 }
 

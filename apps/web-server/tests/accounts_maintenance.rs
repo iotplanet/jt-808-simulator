@@ -12,7 +12,7 @@ async fn local_maintenance_creates_and_resets_without_http_password_or_runtime()
     let password = root.join("password.txt");
     std::fs::write(&password, "first-password\n").unwrap();
     let run = |operation: &str| {
-        Command::new(env!("CARGO_BIN_EXE_jt808-web"))
+        Command::new(env!("CARGO_BIN_EXE_jt808-simulator-web"))
             .arg("--data-dir")
             .arg(root.join("data"))
             .arg(operation)
@@ -83,7 +83,7 @@ async fn local_claim_returns_a_stable_receipt_and_keeps_source_bytes() {
     let password = root.join("password");
     std::fs::write(&password, "claim-password\n").unwrap();
     let run = |operation: &str| {
-        Command::new(env!("CARGO_BIN_EXE_jt808-web"))
+        Command::new(env!("CARGO_BIN_EXE_jt808-simulator-web"))
             .arg("--data-dir")
             .arg(&data)
             .arg(operation)
@@ -160,7 +160,7 @@ async fn local_backup_reads_a_live_workspace_and_restore_never_replaces_it() {
     accounts.register("alice", "test-password").await.unwrap();
     // No password, HTTP listener or second writer: maintenance uses SQLite's
     // read-only online snapshot while this process retains its workspace lock.
-    let output = Command::new(env!("CARGO_BIN_EXE_jt808-web"))
+    let output = Command::new(env!("CARGO_BIN_EXE_jt808-simulator-web"))
         .arg("--data-dir")
         .arg(&data)
         .args(["backup", "--output"])
@@ -176,7 +176,7 @@ async fn local_backup_reads_a_live_workspace_and_restore_never_replaces_it() {
     assert_eq!(manifest["formatVersion"], 1);
     assert!(bundle.join("manifest.json").is_file());
     let restore = |target: &std::path::Path| {
-        Command::new(env!("CARGO_BIN_EXE_jt808-web"))
+        Command::new(env!("CARGO_BIN_EXE_jt808-simulator-web"))
             .arg("--data-dir")
             .arg(target)
             .args(["restore", "--backup"])

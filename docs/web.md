@@ -10,7 +10,7 @@ pnpm install --frozen-lockfile
 pnpm build
 cargo build -p jt808-web --locked
 # 开发环境允许自行注册
-target/debug/jt808-web --bind 127.0.0.1 --port 3000 \
+target/debug/jt808-simulator-web --bind 127.0.0.1 --port 3000 \
   --static-dir apps/web/dist --data-dir .local/web --registration-open \
   --public-origin http://127.0.0.1:3000
 ```
@@ -41,19 +41,21 @@ Web/Desktop 默认每个宿主最多 8 个活动项目、合计 10000 个终端�
 
 ## Linux、容器与 HTTPS
 
-在目标机构建前端与 `cargo build -p jt808-web --release --locked`。将可执行文件置于 /opt/jt808/jt808-web，前端置于 /opt/jt808/web。默认构建不依赖 Tauri 或 Java。
+在目标机构建前端与 `cargo build -p jt808-web --release --locked`。将可执行文件置于 /opt/jt808/jt808-simulator-web，前端置于 /opt/jt808/web。默认构建不依赖 Tauri 或 Java。
 
 ```sh
 pnpm build
-docker build -f deploy/Dockerfile -t jt808-simulator:web .
-docker run --rm --name jt808-web -p 127.0.0.1:3000:3000 \
-  -v jt808-data:/data jt808-simulator:web \
+docker build -f deploy/Dockerfile -t jt808-simulator-web:local .
+docker run --rm --name jt808-simulator-web -p 127.0.0.1:3000:3000 \
+  -v jt808-data:/data jt808-simulator-web:local \
   --bind 0.0.0.0 --port 3000 --static-dir /opt/jt808/web --data-dir /data \
   --public-origin https://simulator.example.com --secure-cookie
 ```
 
+[Compose 示例](../deploy/compose.yaml) 默认只向本机映射 3000 端口。可用 JT808_IMAGE 指定本地镜像，JT808_PUBLIC_ORIGIN 指定浏览器地址。启用 HTTPS 时同步在 command 中添加 `--secure-cookie`。[Caddy 示例](../deploy/Caddyfile.example) 需替换域名。
+
 容器运行 UID/GID 10001，数据卷须可写。注册默认关闭，使用相同数据卷的维护工具预建账号，或者首次受控启动时临时使用 --registration-open。容器回环地址指容器自身。
 
-systemd 示例见 [jt808-web.service](../deploy/jt808-web.service)，数据位于 /var/lib/jt808。Nginx 示例见 [nginx.conf](../deploy/nginx.conf)，替换证书和域名，保留 Origin、关闭 SSE 缓冲和缓存。Rust 只监听回环地址，外部 HTTPS Origin 与配置一致。
+systemd 示例见 [jt808-simulator-web.service](../deploy/jt808-simulator-web.service)，数据位于 /var/lib/jt808。Nginx 示例见 [nginx.conf](../deploy/nginx.conf)，替换证书和域名，保留 Origin、关闭 SSE 缓冲和缓存。Rust 只监听回环地址，外部 HTTPS Origin 与配置一致。
 
 服务端只发起标准 JT/T 808 连接，不装配其他服务端的 HTTP/SSE 管理接口。HTTP/IPC 操作详见 [host-api.md](host-api.md)。旧版截图及验证保留为历史证据；新的项目 UI 和长期验收单独记录，不把短跑当作 72 小时结果。

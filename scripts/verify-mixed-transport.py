@@ -42,7 +42,7 @@ def main():
         config = OUT / "profile.json"
         report_path = OUT / "report.json"
         config.write_text(json.dumps(profile, indent=2) + "\n")
-        command = [str(ROOT / "target/debug/jt808"), "load", "--profile", str(config), "--output", str(report_path)]
+        command = [str(ROOT / "target/debug/jt808-simulator"), "load", "--profile", str(config), "--output", str(report_path)]
         started = time.monotonic()
         samples = []
         with (OUT / "stdout.json").open("w") as stdout, (OUT / "stderr.log").open("w") as stderr:

@@ -113,7 +113,7 @@ test("hundred terminals run for sixty seconds with bounded live payloads and res
   try {
     const port=await new Promise<number>((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error("peer startup timeout")),5000);lines.once("line",line=>{clearTimeout(timer);resolve(Number(JSON.parse(line).listening.split(":").at(-1)));});peer.once("error",reject);});
     const origin="http://127.0.0.1:1424";
-    server=spawn("target/debug/jt808-web",["--bind","127.0.0.1","--port","1424","--public-origin",origin,"--data-dir",data,"--static-dir","apps/web/dist"],{env:{...process.env,JT808_WEB_PASSWORD:"isolated-performance-fixture"},stdio:["ignore","ignore","inherit"]});
+    server=spawn("target/debug/jt808-simulator-web",["--bind","127.0.0.1","--port","1424","--public-origin",origin,"--data-dir",data,"--static-dir","apps/web/dist"],{env:{...process.env,JT808_WEB_PASSWORD:"isolated-performance-fixture"},stdio:["ignore","ignore","inherit"]});
     await expect.poll(async()=>{try{return (await page.request.get(origin)).status();}catch{return 0;}}).toBe(200);
     await page.goto(origin);await page.getByLabel("共享访问密码").fill("isolated-performance-fixture");await page.getByRole("button",{name:"登录工作台"}).click();
     await expect(page.getByText("执行端已连接",{exact:true})).toBeVisible();

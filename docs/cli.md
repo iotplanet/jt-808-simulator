@@ -1,6 +1,6 @@
 # CLI 使用
 
-在仓库根目录运行 `cargo run -p jt808-cli -- --help`，或用 `cargo build -p jt808-cli --release` 构建 `target/release/jt808`。通用构建不需要 Java、Desktop、Web 服务或参考服务。下文使用开发构建命令，安装后的 `jt808` 参数相同。
+在仓库根目录运行 `cargo run -p jt808-cli -- --help`，或用 `cargo build -p jt808-cli --release` 构建 `target/release/jt808-simulator`。通用构建不需要 Java、Desktop、Web 服务或参考服务。下文使用开发构建命令，安装后的 `jt808-simulator` 参数相同。
 
 所有结果写为 JSON 到 stdout；运行摘要和错误写入 stderr。全局 `--output PATH` 同时保存与 stdout 相同的 JSON，通过同目录临时文件、同步写入和原子重命名替换已有文件。运行报告包含 `formatVersion: 1`，保存时填写 `lastSavedAt`。配置校验失败不覆盖之前的结果。
 
@@ -60,8 +60,8 @@ Ctrl-C 停止新增终端，并在 `limits.shutdownGrace` 内收尾已有终端�
 `load`、`terminal run` 和 `scenario run` 可以增加 `--continuous`。此时不使用 profile 中的有限截止时间，也不因场景根步骤结束而重新执行一次性业务；连接及显式周期活动保留到 Ctrl-C 或配置终止条件。`--continuous` 与显式 `--duration` 互斥，原 profile 文件无需改版。
 
 ```sh
-jt808 load --profile examples/mixed-profile.json --continuous --dry-run
-jt808 load --profile examples/mixed-profile.json --continuous --output .local/continuous-report.json
+jt808-simulator load --profile examples/mixed-profile.json --continuous --dry-run
+jt808-simulator load --profile examples/mixed-profile.json --continuous --output .local/continuous-report.json
 ```
 
 预检输出中的 `executionPolicy` 说明持续期限及重连策略；`effectiveConfig.duration` 保留文件原文，持续模式不使用它作为截止时间。持续模式允许 ramp-up 超过该原时长，有限运行仍要求 ramp-up 短于时长。

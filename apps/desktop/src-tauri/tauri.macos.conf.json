@@ -1,5 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "bundle": { "macOS": { "signingIdentity": "-" } },
   "app": {
     "windows": [{
       "title": "JT808 Simulator",

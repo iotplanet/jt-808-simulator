@@ -4,7 +4,11 @@ use jt808_scenario::{DurationValue, GroupConfig, parse_group};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "jt808", version, about = "通用 JT/T 808 客户端模拟器")]
+#[command(
+    name = "jt808-simulator",
+    version,
+    about = "通用 JT/T 808 客户端模拟器"
+)]
 pub struct Cli {
     /// Save the JSON result using an atomic file replacement.
     #[arg(long, global = true)]

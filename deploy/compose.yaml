@@ -1,0 +1,26 @@
+services:
+  simulator:
+    image: ${JT808_IMAGE:-ghcr.io/iotplanet/jt808-simulator-web:latest}
+    restart: unless-stopped
+    stop_grace_period: 60s
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - jt808-data:/data
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    command:
+      - --bind
+      - 0.0.0.0
+      - --port
+      - "3000"
+      - --static-dir
+      - /opt/jt808/web
+      - --data-dir
+      - /data
+      - --public-origin
+      - ${JT808_PUBLIC_ORIGIN:-http://127.0.0.1:3000}
+volumes:
+  jt808-data:

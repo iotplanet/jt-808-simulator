@@ -183,7 +183,7 @@ test('CLI compatibility export downloads an actual mixed profile readable by the
  await register(page,`cli-export-${Date.now()}`);await rpc(page,'projectCreate',{name:'CLI 交换',description:'',config:config()});await page.getByRole('treeitem',{name:'CLI 交换'}).click();
  await revisionAction(page,'导出 CLI profile 与兼容提示');await expect(page.locator('.cli-export')).toContainText('--continuous');
  const pending=page.waitForEvent('download');await page.getByRole('button',{name:'下载 CLI profile',exact:true}).click();const file=await pending;const path=(await file.path())!;const profile=JSON.parse(await readFile(path,'utf8'));expect(profile.groups[2].range.start).toBe('00000000015800000001');
- const {stdout}=await promisify(execFile)('target/debug/jt808',['load','--profile',path,'--continuous','--dry-run']);const preview=JSON.parse(stdout);expect(preview.plan.totalTerminals).toBe(100);
+ const {stdout}=await promisify(execFile)('target/debug/jt808-simulator',['load','--profile',path,'--continuous','--dry-run']);const preview=JSON.parse(stdout);expect(preview.plan.totalTerminals).toBe(100);
 });
 
 test('anomaly navigation uses its terminal and time; retained gaps never invent packet details',async({page})=>{

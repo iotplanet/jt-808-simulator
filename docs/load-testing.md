@@ -101,8 +101,8 @@ cargo run -p jt808-scenario --example mock_platform -- tcp 127.0.0.1:7611 30s
 需要持续联调时，在现有混合 TCP/UDP profile 命令上增加 `--continuous`。号段、三版配置、按组目标覆盖及相对场景引用保持原语义；`--dry-run` 会展示持续策略且不会打开网络端点。
 
 ```sh
-jt808 load --profile examples/mixed-profile.json --continuous --dry-run
-jt808 load --profile examples/mixed-profile.json --continuous --output .local/long-run.json
+jt808-simulator load --profile examples/mixed-profile.json --continuous --dry-run
+jt808-simulator load --profile examples/mixed-profile.json --continuous --output .local/long-run.json
 ```
 
 输出文件在运行结束/取消时保存，不是每条报文持续追加的文件。长期项目的滚动报文及异常上下文由宿主项目观测能力提供，CLI 仍使用有界报告详情；不能把累计计数当作全部报文已保留。测试前确认目标、号段和频率，Ctrl-C 后等待报告写入结束。

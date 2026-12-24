@@ -5,7 +5,7 @@
 运行中可以执行：
 
 ```sh
-jt808-web --data-dir /path/to/workspace backup --output /path/to/new-backup
+jt808-simulator-web --data-dir /path/to/workspace backup --output /path/to/new-backup
 ```
 
 `--output` 必须不存在，父目录应已存在。命令通过只读 SQLite 连接和在线备份 API 取得 WAL 中已提交的一致快照，不实例化第二个宿主或任务注册表，也不要求停止终端。正在运行的宿主仍持有写目录独占锁。内嵌宿主可调用 `WorkspaceDatabase::backup`，在创建文件固定点时协调宿主清理；独立维护进程则逐个固定文件，若并发清理恰好先删除了快照需要的文件，会明确失败，可重新执行命令。失败不会发布缺文件的成功备份。
@@ -17,7 +17,7 @@ jt808-web --data-dir /path/to/workspace backup --output /path/to/new-backup
 恢复到一个不存在的新目录：
 
 ```sh
-jt808-web --data-dir /path/to/new-workspace restore --backup /path/to/new-backup
+jt808-simulator-web --data-dir /path/to/new-workspace restore --backup /path/to/new-backup
 ```
 
 恢复检查清单格式、路径、重复项、长度、SHA-256、数据库结构版本、SQLite 完整性及外键。它先原子预留新目录并持有目录锁，失败只清理本次创建的目录，不覆盖已存在的源库、目标目录或备份。超出当前程序支持的 schema 拒绝恢复，不通过创建空库兜底；伪造旧版本清单也不能绕过数据库内的版本检查。
@@ -38,7 +38,7 @@ SQLite 恢复副本保留原接受请求结果，但关闭所有自动运行开�
 
 ```sh
 cargo build -p jt808-web --locked --offline
-python3 scripts/maintenance-drill.py --binary target/debug/jt808-web
+python3 scripts/maintenance-drill.py --binary target/debug/jt808-simulator-web
 ```
 
 脚本只使用新建临时目录和本项目夹具，保留结果目录及 `result.json`，包含源校验、认领重试、备份、恢复默认停止和 JSON 回退结果。并发 WAL/封口/轮转、损坏文件、未来版本和升级前失败的自动验证在 `jt808-host` 的 `backup::tests`；真实进程终止的完整矩阵另属第 11 组，不由这些测试代替。

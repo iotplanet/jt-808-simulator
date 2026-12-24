@@ -8,6 +8,8 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 use tauri::{Emitter, Manager};
 use tauri_plugin_fs::FsExt;
 
+#[cfg(any(windows, test))]
+mod portable;
 #[cfg(target_os = "macos")]
 mod run_activity;
 mod startup;
@@ -227,37 +229,76 @@ async fn local_file_save(
     std::fs::write(path, content).map_err(|_| file_error("cannot save selected file"))?;
     Ok(())
 }
+fn setup_workspace(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let explicit = std::env::var_os("JT808_DESKTOP_DATA_DIR").map(PathBuf::from);
+    #[cfg(windows)]
+    let (root, webview) = match portable::workspace(&std::env::current_exe()?, explicit)? {
+        Some(root) => {
+            if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_some() {
+                return Err(
+                    "WEBVIEW2_USER_DATA_FOLDER 会覆盖独立工作区，请清除此环境变量后重试".into(),
+                );
+            }
+            let webview = portable::prepare(&root).map_err(|err| {
+                format!(
+                    "无法写入 {}，请解压到可写目录。Cannot write to data directory. {err}",
+                    root.display()
+                )
+            })?;
+            (root, Some(webview))
+        }
+        None => (app.path().app_data_dir()?, None),
+    };
+    #[cfg(not(windows))]
+    let root = explicit.unwrap_or(app.path().app_data_dir()?);
+    let timing_diagnostics_enabled =
+        std::env::var_os("JT808_DESKTOP_TIMING_DIAGNOSTICS").is_some_and(|value| value == "1");
+    if timing_diagnostics_enabled {
+        eprintln!("诊断模式：本次 Desktop 进程每秒输出一次 TCP 分段计时汇总。");
+    }
+    app.manage(NativeState {
+        native: NativeStartup::start(async move {
+            let host = ProjectHost::open(
+                root,
+                ProjectHostOptions {
+                    execution_location: "desktop-local".into(),
+                    timing_diagnostics_enabled,
+                    ..Default::default()
+                },
+            )
+            .await?;
+            #[cfg(target_os = "macos")]
+            run_activity::observe(host.runs().execution_activity());
+            Ok(NativeProjectHost::new(host))
+        }),
+        subscriptions: Mutex::new(BTreeMap::new()),
+    });
+    // Windows 在工作区就绪入口注册后手动创建窗口，避免提前写入 AppData。
+    #[cfg(windows)]
+    {
+        let config = &app.config().app.windows[0];
+        let mut window = tauri::WebviewWindowBuilder::from_config(app, config)?;
+        if let Some(dir) = webview {
+            window = window.data_directory(dir);
+        }
+        window.build()?;
+    }
+    Ok(())
+}
+
 fn main() {
+    #[cfg(windows)]
+    portable::check_runtime();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .setup(|app| {
-            let root = std::env::var_os("JT808_DESKTOP_DATA_DIR")
-                .map(PathBuf::from)
-                .unwrap_or(app.path().app_data_dir()?);
-            let timing_diagnostics_enabled = std::env::var_os("JT808_DESKTOP_TIMING_DIAGNOSTICS")
-                .is_some_and(|value| value == "1");
-            if timing_diagnostics_enabled {
-                eprintln!("诊断模式：本次 Desktop 进程每秒输出一次 TCP 分段计时汇总。");
+            let result = setup_workspace(app);
+            #[cfg(windows)]
+            if let Err(error) = &result {
+                portable::show_error(error);
             }
-            app.manage(NativeState {
-                native: NativeStartup::start(async move {
-                    let host = ProjectHost::open(
-                        root,
-                        ProjectHostOptions {
-                            execution_location: "desktop-local".into(),
-                            timing_diagnostics_enabled,
-                            ..Default::default()
-                        },
-                    )
-                    .await?;
-                    #[cfg(target_os = "macos")]
-                    run_activity::observe(host.runs().execution_activity());
-                    Ok(NativeProjectHost::new(host))
-                }),
-                subscriptions: Mutex::new(BTreeMap::new()),
-            });
-            Ok(())
+            result
         })
         .invoke_handler(tauri::generate_handler![
             window_chrome,
@@ -269,7 +310,12 @@ fn main() {
             local_file_save
         ])
         .build(tauri::generate_context!())
-        .expect("build JT808 desktop host");
+        .unwrap_or_else(|error| {
+            #[cfg(windows)]
+            portable::show_error(&error);
+            #[cfg(not(windows))]
+            panic!("build JT808 desktop host: {error}");
+        });
     app.run(|handle, event| match event {
         tauri::RunEvent::Exit => {
             let state = handle.state::<NativeState>();

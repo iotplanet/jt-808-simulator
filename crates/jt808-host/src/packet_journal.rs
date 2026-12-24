@@ -477,9 +477,7 @@ impl Segment {
             std::fs::rename(&self.open, &path).map_err(io_error)?;
             self.open = path.clone();
         }
-        File::open(path.parent().expect("packet folder"))
-            .and_then(|f| f.sync_all())
-            .map_err(io_error)?;
+        crate::storage::sync_directory(path.parent().expect("packet folder"))?;
         Ok(Published {
             header: self.header.clone(),
             path,
@@ -861,9 +859,7 @@ fn scan_segment(path: &Path, id: &str) -> Result<Published> {
             return Err(io_error("duplicate packet tail"));
         }
         std::fs::rename(path, &published).map_err(io_error)?;
-        File::open(published.parent().expect("packet folder"))
-            .and_then(|f| f.sync_all())
-            .map_err(io_error)?;
+        crate::storage::sync_directory(published.parent().expect("packet folder"))?;
     }
     Ok(Published {
         header,

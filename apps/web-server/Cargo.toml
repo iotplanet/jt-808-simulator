@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "jt808-simulator-web"
+path = "src/main.rs"
+
 [dependencies]
 jt808-protocol.workspace = true
 jt808-client.workspace = true

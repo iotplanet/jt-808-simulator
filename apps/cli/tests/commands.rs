@@ -46,7 +46,7 @@ fn root(path: &str) -> PathBuf {
         .join(path)
 }
 fn cli(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_jt808"))
+    Command::new(env!("CARGO_BIN_EXE_jt808-simulator"))
         .args(args)
         .output()
         .unwrap()
@@ -79,7 +79,7 @@ fn encode_stdin_decode_version_ambiguity_and_atomic_file_output() {
     let files = Files::new();
     let output_file = files.0.join("result.json");
     std::fs::write(&output_file, "previous result").unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_jt808"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_jt808-simulator"))
         .args([
             "codec",
             "encode",

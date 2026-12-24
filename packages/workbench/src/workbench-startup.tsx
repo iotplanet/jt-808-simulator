@@ -1,7 +1,7 @@
 import {Card} from '@heroui/react/card';
 import {Chip} from '@heroui/react/chip';
 import {ProgressBar} from '@heroui/react/progress-bar';
-import {ArrowLeftRight,Monitor,Server,Waypoints} from 'lucide-react';
+import {ArrowLeftRight,Monitor,Server} from 'lucide-react';
 import type {AccountConnection} from './project-contracts';
 import {useWorkbenchTranslation} from './localization-react';
 import './workbench-startup.css';
@@ -12,7 +12,7 @@ export function WorkbenchStartup({kind}:{kind:AccountConnection['kind']}){
  const ExecutionIcon=kind==='web'?Server:Monitor;
  return <Card className="workbench-startup" role="region" aria-labelledby="workbench-startup-brand">
   <Card.Header className="workbench-startup-brand">
-   <div className="workbench-startup-mark" aria-hidden="true"><Waypoints size={28} strokeWidth={1.7}/></div>
+   <div className="workbench-startup-mark" aria-hidden="true"><img src="/app.svg" width="36" height="36" alt=""/></div>
    <div><h1 id="workbench-startup-brand">JT808 Simulator</h1><Card.Description>{t('shell:manager')}</Card.Description></div>
   </Card.Header>
   <Card.Content className="workbench-startup-loading">

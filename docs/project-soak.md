@@ -43,7 +43,7 @@ python3 scripts/project-soak.py --output .local/project-soak-72h-new
 
 ```sh
 python3 scripts/project-soak.py --target-host 127.0.0.1 --tcp-port 3927 --udp-port 3721 \
-  --binary /opt/jt808-simulator/current/bin/jt808-web \
+  --binary /opt/jt808-simulator/current/bin/jt808-simulator-web \
   --static-dir /opt/jt808-simulator/current/web \
   --project examples/projects/external-platform-soak.json \
   --web-port 3000 --output /path/to/new-soak-directory

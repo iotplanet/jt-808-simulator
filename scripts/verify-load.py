@@ -31,7 +31,7 @@ def run_case(transport, batch):
         profile["server"]["port"] = int(address.rsplit(":", 1)[1])
         config = OUT / f"{name}-profile.json"
         config.write_text(json.dumps(profile, indent=2) + "\n")
-        command = [str(ROOT / "target/debug/jt808"), "load", "--profile", str(config), "--output", str(OUT / f"{name}-report.json")]
+        command = [str(ROOT / "target/debug/jt808-simulator"), "load", "--profile", str(config), "--output", str(OUT / f"{name}-report.json")]
         started = time.monotonic()
         stdout_file = (OUT / f"{name}-stdout.json").open("w")
         stderr_file = (OUT / f"{name}-stderr.log").open("w")

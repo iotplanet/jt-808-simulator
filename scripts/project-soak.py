@@ -406,7 +406,7 @@ class Soak:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True, help='A new directory; never reuse an old run')
-    parser.add_argument('--binary', type=Path, default=REPO / 'target/debug/jt808-web')
+    parser.add_argument('--binary', type=Path, default=REPO / 'target/debug/jt808-simulator-web')
     parser.add_argument('--mock', type=Path, default=REPO / 'target/debug/examples/mock_platform')
     parser.add_argument('--smoke', action='store_true', help='100s real-time smoke; not a long-run acceptance')
     parser.add_argument('--seconds', type=int, help='Actual wall-clock duration; default 72h (smoke:100s)')

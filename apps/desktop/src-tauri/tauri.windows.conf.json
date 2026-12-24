@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [{
+      "label": "main",
+      "create": false,
+      "title": "JT808 Simulator",
+      "width": 1440,
+      "height": 960,
+      "minWidth": 640,
+      "minHeight": 480
+    }]
+  }
+}

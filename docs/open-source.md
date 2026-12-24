@@ -30,7 +30,7 @@ Cargo 成员继承工作区的 `license = "Apache-2.0"`，前端各包声明相�
 
 | 资源 | 实际来源 | 许可及处理 |
 | --- | --- | --- |
-| 桌面应用图标 | [生成脚本](../scripts/generate-icon.py) 绘制的几何图案 | 按本项目许可发布；没有附带外部图片素材 |
+| 桌面应用图标 | [原创定位图标](../apps/desktop/src-tauri/icons/app.svg)，由[生成脚本](../scripts/generate-icon.py) 转换为各平台格式 | 按本项目许可发布；没有附带外部图片素材 |
 | 工作台功能图标 | `lucide-react` 1.66.0 | ISC；其中部分图标继承 Feather 的 MIT 声明，完整保留在 [Lucide / Feather 许可](../LICENSES/Lucide-ISC-Feather-MIT.txt) |
 | 组件内置图标及样式 | `@heroui/react`、`@heroui/styles` 3.2.7 | 按包内 Apache-2.0 声明，完整文本及 `Copyright 2025 NextUI Inc.` 见 [HeroUI 许可](../LICENSES/HeroUI-Apache-2.0.txt) |
 | React Aria 基础组件 | `react-aria-components` 1.22.1、`react-aria` 3.53.1 | Apache-2.0，完整文本及 `Copyright 2019 Adobe` 见 [React Aria 许可](../LICENSES/React-Aria-Apache-2.0.txt) |

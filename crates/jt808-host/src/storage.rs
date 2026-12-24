@@ -76,6 +76,18 @@ mod tests {
     }
 }
 
+// Windows 的普通文件句柄无法用于同步目录。保留写文件时的 sync_all
+// 和同目录重命名，在支持目录同步的平台额外刷新目录项。
+pub(crate) fn sync_directory(path: &Path) -> Result<()> {
+    #[cfg(not(windows))]
+    File::open(path)
+        .and_then(|f| f.sync_all())
+        .map_err(io_error)?;
+    #[cfg(windows)]
+    let _ = path;
+    Ok(())
+}
+
 /// Replacement is committed only after complete content is synced. A failed
 /// write leaves the previous file intact; temporary files never become resources.
 pub(crate) fn atomic_write(path: &Path, content: &[u8]) -> Result<()> {
@@ -92,9 +104,7 @@ pub(crate) fn atomic_write(path: &Path, content: &[u8]) -> Result<()> {
         file.write_all(content).map_err(io_error)?;
         file.sync_all().map_err(io_error)?;
         fs::rename(&temporary, path).map_err(io_error)?;
-        File::open(parent)
-            .and_then(|file| file.sync_all())
-            .map_err(io_error)
+        sync_directory(parent)
     })();
     if result.is_err() {
         let _ = fs::remove_file(temporary);

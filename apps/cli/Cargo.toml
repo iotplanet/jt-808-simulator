@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "jt808"
+name = "jt808-simulator"
 path = "src/main.rs"
 
 [dependencies]

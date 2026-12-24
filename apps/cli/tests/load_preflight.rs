@@ -7,7 +7,7 @@ use std::{
 };
 
 fn cli(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_jt808"))
+    Command::new(env!("CARGO_BIN_EXE_jt808-simulator"))
         .args(args)
         .output()
         .unwrap()

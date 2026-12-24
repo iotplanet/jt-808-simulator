@@ -42,7 +42,7 @@ impl Drop for Files {
     }
 }
 fn cli(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_jt808"))
+    Command::new(env!("CARGO_BIN_EXE_jt808-simulator"))
         .args(args)
         .output()
         .unwrap()
@@ -121,7 +121,7 @@ fn continuous_mixed_tcp_udp_exceeds_profile_deadline_and_sigint_saves_report() {
     });
     files.write("scene.json",json!({"formatVersion":1,"name":"one-shot","steps":[{"id":"connect","type":"connect"},{"id":"heartbeat","type":"send","message":{"type":"heartbeat"}},{"id":"ack","type":"wait","request":"heartbeat","timeout":"1s"}]}));
     let profile = files.write("mixed.json",json!({"formatVersion":1,"server":{"transport":"tcp","host":"127.0.0.1","port":tcp_port},"scenario":"scene.json","duration":"20ms","groups":[{"version":"2013","range":{"start":"1","end":"1"},"count":1},{"version":"2019","range":{"start":"2","end":"2"},"count":1,"server":{"transport":"udp","port":udp_port}}]}));
-    let mut child = Command::new(env!("CARGO_BIN_EXE_jt808"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_jt808-simulator"))
         .args([
             "load",
             "--profile",
@@ -248,7 +248,7 @@ fn sigint_stops_new_launches_closes_endpoints_and_saves_partial_report_with_exit
         ]),
     );
     let destination = files.0.join("cancelled.json");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_jt808"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_jt808-simulator"))
         .args([
             "load",
             "--profile",

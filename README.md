@@ -18,7 +18,11 @@ CLI 支持离线编解码、独立 fixture、双向对照、场景和多版本�
 
 软件按“现状”提供，不保证无缺陷或适用于特定目的。在适用法律允许的范围内，维护者和贡献者不对使用本工具造成的损失承担责任；依法不得排除或限制的责任除外。完整说明见 [使用风险与责任边界](docs/open-source.md#使用风险与责任边界)，不提供担保与责任限制条款见 [LICENSE](LICENSE) 第 7、8 条。
 
-## 快速开始
+## 安装与发行
+
+[安装说明](docs/installation.md) 包括 Windows 绿色版、macOS 分架构 DMG、Linux 桌面包和 CLI、Web 独立发行包。命令行程序名为 `jt808-simulator` 和 `jt808-simulator-web`。构建与验收见 [发行流程](docs/release.md)，版本变化见 [更新日志](CHANGELOG.md)。
+
+## 从源码快速开始
 
 需要 Rust stable、Node 26、pnpm 12；仓库 mise.toml 指定 Node 大版本，运行 mise install，再用 mise exec -- node --version 确认。
 
@@ -53,7 +57,7 @@ cargo run -p jt808-cli -- load --host 127.0.0.1 --port 3927 --duration 60s \
 
 ```sh
 cargo build -p jt808-web --locked
-target/debug/jt808-web --bind 127.0.0.1 --port 3000 \
+target/debug/jt808-simulator-web --bind 127.0.0.1 --port 3000 \
   --static-dir apps/web/dist --data-dir .local/web \
   --public-origin http://127.0.0.1:3000 --registration-open
 ```

@@ -21,8 +21,8 @@ Web 使用 `HttpOnly; SameSite=Strict` Cookie，HTTPS 部署额外包含 `Secure
 离线本机维护命令（也可指定 Desktop 的数据目录）：
 
 ```sh
-jt808-web --data-dir .local/web create-user --username alice --password-file /path/to/private-password
-jt808-web --data-dir .local/web reset-password --username alice --password-file /path/to/private-password
+jt808-simulator-web --data-dir .local/web create-user --username alice --password-file /path/to/private-password
+jt808-simulator-web --data-dir .local/web reset-password --username alice --password-file /path/to/private-password
 ```
 
 密码文件按 UTF-8 读取，仅移除末尾换行；不要把密码写在命令参数中。命令不启动 HTTP 或 808 端点，不输出密码、散列或会话。目录正在被宿主使用时会因独占锁拒绝操作；此时需在维护窗口停止对应宿主后执行，不能绕过锁直接编辑数据库。账号服务自身的重置操作不取消运行，离线命令则没有运行控制权。

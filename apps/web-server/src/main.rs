@@ -7,7 +7,11 @@ use jt808_web::{WebApplication, WebConfig};
 use std::{net::IpAddr, path::PathBuf, time::Duration};
 
 #[derive(Parser)]
-#[command(name = "jt808-web", version, about = "JT/T 808 模拟器 Web 服务")]
+#[command(
+    name = "jt808-simulator-web",
+    version,
+    about = "JT/T 808 模拟器 Web 服务"
+)]
 struct Args {
     #[arg(long, default_value = "127.0.0.1")]
     bind: IpAddr,
@@ -218,7 +222,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let app = WebApplication::new(host.clone(), config)?;
     let listener = tokio::net::TcpListener::bind((args.bind, args.port)).await?;
     eprintln!(
-        "JT808 Web listening on {} · origin {origin} · JT/T 808 连接由服务器执行",
+        "JT808 Simulator Web listening on {} · origin {origin} · JT/T 808 连接由服务器执行",
         listener.local_addr()?
     );
     let shutdown_host = host.clone();

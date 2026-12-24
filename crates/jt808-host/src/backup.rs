@@ -446,9 +446,7 @@ fn sync_directories(root: &Path) -> Result<()> {
             sync_directories(&entry.path())?;
         }
     }
-    File::open(root)
-        .and_then(|f| f.sync_all())
-        .map_err(io_error)
+    crate::storage::sync_directory(root)
 }
 fn finish_backup(
     pins: Pins,
@@ -478,9 +476,7 @@ fn finish_backup(
             &serde_json::to_vec_pretty(&manifest).map_err(io_error)?,
         )?;
         sync_directories(&destination)?;
-        File::open(destination.parent().unwrap())
-            .and_then(|f| f.sync_all())
-            .map_err(io_error)?;
+        crate::storage::sync_directory(destination.parent().unwrap())?;
         Ok(manifest)
     })();
     if result.is_err() {

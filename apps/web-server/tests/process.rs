@@ -21,7 +21,7 @@ impl Drop for Process {
 }
 fn start(root: &Path, port: u16) -> Process {
     Process(
-        Command::new(env!("CARGO_BIN_EXE_jt808-web"))
+        Command::new(env!("CARGO_BIN_EXE_jt808-simulator-web"))
             .args([
                 "--bind",
                 "127.0.0.1",
