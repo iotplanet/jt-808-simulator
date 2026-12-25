@@ -480,3 +480,16 @@
 .manual-interaction-result {margin-top:var(--spacing-4,1rem)}
 .manual-interaction-result .card__header {display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:.75rem}
 .manual-interaction-result .card__content {display:grid;gap:1rem}
+
+/* License documents stay outside the startup bundle. Only render the selected text. */
+.license-container .license-dialog { width:min(980px,94vw); max-width:94vw; max-height:90dvh; gap:14px; overflow:auto; }
+.license-browser { display:grid; grid-template-columns:minmax(190px,30%) minmax(0,1fr); height:min(490px,54dvh); gap:12px; }
+.license-browser nav,.license-browser article { min-width:0; min-height:0; overflow:auto; overscroll-behavior:contain; }
+.license-browser nav .wb-button { display:flex; width:100%; height:auto; justify-content:flex-start; padding:8px 10px; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.license-browser small { display:block; color:var(--wb-muted); font-size:11px; }
+.license-browser article { padding:14px; border-radius:12px; background:var(--background); overflow-wrap:anywhere; }
+.license-browser pre { margin-top:12px; font:12px/1.65 var(--font-mono,monospace); white-space:pre-wrap; }
+@media(max-width:620px){
+ .license-browser { grid-template-columns:1fr; grid-template-rows:minmax(0,auto) minmax(0,1fr); }
+ .license-browser nav { max-height:110px; }
+}

@@ -34,6 +34,10 @@ def smoke(image):
                         time.sleep(.25)
                 with opener.open(f'http://{address}/', timeout=5) as resp:
                     assert b'JT808 Simulator' in resp.read()
+                with opener.open(f'http://{address}/THIRD_PARTY_LICENSES.txt', timeout=5) as resp:
+                    notices = resp.read()
+                    assert b'===== npm | react | ' in notices and b'LICENSE-WHATWG' in notices
+                    assert b'-unknown-linux-gnu' in notices
                 docker('exec', container, 'test', '-s', '/data/workspace.sqlite3')
                 if cycle == 0:
                     docker('exec', container, 'touch', '/data/volume-check')

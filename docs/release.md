@@ -33,11 +33,13 @@ python3 scripts/smoke-release.py artifacts/release/local
 
 在 Mac 上交叉编译另一个 Mac 架构时，先用 rustup 添加对应 target，给构建、打包、冒烟测试三个 Python 脚本都传入相同的 `--target x86_64-apple-darwin` 或 `--target aarch64-apple-darwin`，并使用不同的输出目录。执行 Intel 构建需要 Intel Mac 或可用的 Rosetta。交叉编译不替代原生验收。
 
-图标源文件是 [app.svg](../apps/desktop/src-tauri/icons/app.svg)，修改后执行 `python3 scripts/generate-icon.py` 同步生成系统图标和两个前端图标。工作台的账号菜单可查看版本与许可文件名。
+图标源文件是 [app.svg](../apps/desktop/src-tauri/icons/app.svg)，修改后执行 `python3 scripts/generate-icon.py` 同步生成系统图标和两个前端图标。账号菜单的「关于」页面可查看、搜索和下载随包许可。
 
 - [CI](../.github/workflows/ci.yml) 在分支推送和 PR 上执行版本、打包脚本、类型、格式及测试检查。
 - [Build distributions](../.github/workflows/release.yml) 手动触发时可选单个平台或 all，仅上传各平台发行文件与校验清单到 Actions。向发布仓库推送 `v*` 标签后，校验标签与源码版本，在六组独立环境编译、解压验证，复核各平台校验清单并汇总恰好 22 个文件，附 SHA256SUMS 和下载表，最后创建草稿。候选标签生成预发布草稿。请使用干净构建目录，避免带入其他版本的产物。
-- [Web container](../.github/workflows/docker.yml) 可手动构建两个原生架构的镜像并验证能力查询、首页、初始化接口和容器重建后的数据卷。用 `python3 scripts/smoke-container.py jt808-simulator-web:local` 可在本机执行相同检查。人工发布正式 Release 后才会向 GHCR 上传镜像并合成 linux/amd64、linux/arm64 清单。预发布不更新镜像。版本标签、主次版本和 latest 同步更新，仅在发布当前稳定版时使用此流程。仓库需允许 Actions 创建 Release 和写入对应的包。首次发布后还需按预期核对包的可见性。
+- [Verify Docker images](../.github/workflows/verify-docker.yml) 可手动构建两个原生架构的镜像并验证能力查询、首页、初始化接口和容器重建后的数据卷。用 `python3 scripts/smoke-container.py jt808-simulator-web:local` 可在本机执行相同检查。首版暂不上传镜像压缩包或推送 GHCR，Compose 默认使用本机自建镜像。
+
+原生验收会只读挂载 DMG、用 7-Zip 解开 NSIS、用 dpkg-deb 解开 DEB，并提取本次构建的 AppImage。私有仓库调试会列出待复核动态库。公开仓库上传前自动加 `--strict-native`，本地也可将此参数添加到 `smoke-release.py` 命令。按 [原生库复核](../scripts/licenses/README.md#原生库复核) 处理新增文件，再重跑对应平台。
 
 Linux Desktop 使用 Ubuntu 22.04 构建，Web 镜像基于 Debian 12。手动运行工作流前请确认默认分支已经包含相应工作流。下载 Actions 制品时先解开外层归档，再对原始发行文件执行校验。
 
@@ -47,4 +49,4 @@ Linux Desktop 使用 Ubuntu 22.04 构建，Web 镜像基于 Debian 12。手动�
 2. 核对全部发行包名称和架构。Linux 用 `sha256sum -c SHA256SUMS`，macOS 用 `shasum -a 256 -c SHA256SUMS`，Windows 用 `Get-FileHash -Algorithm SHA256` 对照。校验文件仅用于检查完整性。
 3. 在两种 Mac 上安装 DMG，核验签名和启动。Windows 两种架构分别验证安装与卸载、绿色版异目录启动、只读目录错误、缺失 WebView2 提示、移动和覆盖升级，以及两个独立副本的隔离。Linux 验证 DEB 安装与 AppImage 启动。每个平台核验登录、文件对话框、运行停止、报告保存和退出重开。
 4. 解压运行 CLI 的样本校验、混合号段预检和 Web 首页，验证本机注册、登录、工作区持久化与升级备份。分别检查两个容器架构的启动、数据卷重建和 HTTPS 反向代理。实测记录标明环境和覆盖范围。
-5. 复核草稿内容与附件，核实访问权限、版本和已知限制后由维护者人工发布。检查两个镜像架构和下载链接，保留每次发行的校验文件。发布流程不部署或重启已有服务。
+5. 复核草稿内容与附件，核实访问权限、版本和已知限制后由维护者人工发布。检查两个容器架构的构建记录和各平台发行包下载链接，保留每次发行的校验文件。发布流程不部署或重启已有服务。

@@ -7,14 +7,18 @@ use std::path::PathBuf;
 #[command(
     name = "jt808-simulator",
     version,
+    arg_required_else_help = true,
     about = "通用 JT/T 808 客户端模拟器"
 )]
 pub struct Cli {
     /// Save the JSON result using an atomic file replacement.
     #[arg(long, global = true)]
     pub output: Option<PathBuf>,
+    /// Print the license notices distributed beside this executable.
+    #[arg(long, exclusive = true)]
+    pub licenses: bool,
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
 #[derive(Subcommand)]

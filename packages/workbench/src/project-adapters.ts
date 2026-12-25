@@ -72,7 +72,7 @@ export function browserProjectTransport():ProjectTransport {
   request:(generation,operation,input)=>jsonRequest('/api/v1/rpc','POST',{operation,input},generation),
   events(generation,cursor,event,error){const stream=new EventSource(`/api/v1/events?cursor=${encodeURIComponent(cursor)}&generation=${encodeURIComponent(generation)}`);stream.onmessage=e=>{try{event(JSON.parse(e.data));}catch(e){error(e);}};stream.onerror=()=>{stream.close();error(new HostError({category:'network',code:'subscription.disconnected',message:'实时订阅已断开，正在重新附着。'}));};return()=>stream.close();},
   async openFile(){return new Promise((resolve,reject)=>{const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.oncancel=()=>resolve(null);input.onchange=async()=>{const file=input.files?.[0];if(!file){resolve(null);return;}try{resolve({name:file.name,content:await file.text(),origin:'browser'});}catch(error){reject(new HostError({category:'io',code:'file.operationFailed',message:error instanceof Error?error.message:String(error)}));}};input.click();});},
-  async saveFile(_generation,name,content){const url=URL.createObjectURL(new Blob([content],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
+  async saveFile(_generation,name,content){const url=URL.createObjectURL(new Blob([content],{type:name.endsWith('.txt')?'text/plain;charset=utf-8':'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
  };
 }
 export interface NativeProjectBridge {

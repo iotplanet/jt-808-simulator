@@ -7,5 +7,5 @@ export const connection=createProjectConnection(nativeProjectTransport({
  invoke,
  listen:async<T,>(name:string,handler:(event:T)=>void)=>listen<T>(name,event=>handler(event.payload)),
  async openFile(generation){const path=await open({multiple:false,filters:[{name:"JSON",extensions:["json"]}]});if(!path)return null;return invoke<ResourceDocument>("local_file_read",{generation,path});},
- async saveFile(generation,name,content){const path=await save({defaultPath:name,filters:[{name:"JSON",extensions:["json"]}]});if(path)await invoke("local_file_save",{generation,path,content});},
+ async saveFile(generation,name,content){const path=await save({defaultPath:name,filters:[name.endsWith(".txt")?{name:"Text",extensions:["txt"]}:{name:"JSON",extensions:["json"]}]});if(path)await invoke("local_file_save",{generation,path,content});},
 }));

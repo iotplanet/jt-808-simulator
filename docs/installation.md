@@ -2,6 +2,10 @@
 
 选择与系统和 CPU 一致的发行文件。Apple Silicon 使用 macOS arm64，Intel Mac 使用 macOS x64。Windows 和 Linux 也按 x64 或 arm64 分发。请从项目官方 Release 获取发行包和 SHA256SUMS，核对校验值。只在有授权的环境中连接和压测。
 
+## 查看许可
+
+CLI 和 Web 压缩包、Windows 绿色版在程序旁附有 `THIRD_PARTY_LICENSES.txt`。CLI 请保留该文件，`--licenses` 会从可执行文件所在目录读取。Web 与 Desktop 登录后可从账号菜单打开「关于 JT808 Simulator」，按组件、版本或许可搜索，下载完整声明。Web 也可直接访问站点根目录下的 `/THIRD_PARTY_LICENSES.txt`。
+
 ## Desktop
 
 - **Windows 绿色版**。解压完整的 `portable.zip` 到当前用户可写的独立目录，双击 `jt808-simulator-desktop/jt808-simulator-desktop.exe`。请保留同级的 `portable.marker`。工作区保存在 `data/`，WebView2 使用 `data/webview/`。程序从 EXE 所在位置确定目录，从快捷方式启动也适用。没有写入权限时请换一个目录。
@@ -19,6 +23,7 @@
 
 ```sh
 ./jt808-simulator --version
+./jt808-simulator --licenses
 ./jt808-simulator verify fixtures examples/fixtures
 ./jt808-simulator load --profile examples/load/mixed-tcp-udp.json --dry-run
 ```

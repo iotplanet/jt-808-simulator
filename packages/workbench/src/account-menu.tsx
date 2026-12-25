@@ -1,6 +1,5 @@
 import {useState} from 'react';
-import {Modal} from '@heroui/react/modal';
-import metadata from '../package.json' with {type:'json'};
+import {AboutDialog} from './about-dialog';
 import {Avatar} from '@heroui/react/avatar';
 import {Dropdown} from '@heroui/react/dropdown';
 import {Header} from '@heroui/react/header';
@@ -8,7 +7,7 @@ import {ChevronDown,Info,LogOut,Pencil} from 'lucide-react';
 import {Button,Label} from './ui';
 import {useWorkbenchTranslation} from './localization-react';
 
-export function AccountMenu({username,onPassword,onLogout}:{username:string;onPassword:()=>void;onLogout:()=>void}){
+export function AccountMenu({username,onPassword,onLogout,save}:{username:string;save:(name:string,content:string)=>Promise<void>;onPassword:()=>void;onLogout:()=>void}){
  const {t}=useWorkbenchTranslation();
  const [about,setAbout]=useState(false);
  const initial=Array.from(username)[0]?.toLocaleUpperCase()||'U';
@@ -26,13 +25,5 @@ export function AccountMenu({username,onPassword,onLogout}:{username:string;onPa
    </Dropdown.Section>
   </Dropdown.Menu></Dropdown.Popover>
  </Dropdown>
- {about&&<Modal.Backdrop isOpen onOpenChange={setAbout} className="project-modal-backdrop">
-  <Modal.Container><Modal.Dialog className="project-dialog" aria-label={t('auth:about')}>
-   <div className="flex items-center gap-3"><img src="/app.svg" width="52" height="52" alt=""/>
-    <div><h2>JT808 Simulator</h2><p>{t('auth:version')} {metadata.version} · Apache-2.0</p></div>
-   </div>
-   <p>{t('auth:licenses')} · LICENSE · NOTICE · LICENSES · THIRD_PARTY_NOTICES.md</p>
-   <Button onPress={()=>setAbout(false)}>{t('common:close')}</Button>
-  </Modal.Dialog></Modal.Container>
- </Modal.Backdrop>}</>;
+ {about&&<AboutDialog save={save} close={()=>setAbout(false)}/>}</>;
 }

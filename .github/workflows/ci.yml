@@ -20,6 +20,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: pnpm check
       - run: pnpm --filter @jt808/workbench test
+      - run: python scripts/release_licenses.py --dest target/license-check cli web desktop
+      - run: pnpm --filter @jt808/web build
       - run: pnpm --filter @jt808/desktop build
       - run: cargo test --workspace --locked
         env:

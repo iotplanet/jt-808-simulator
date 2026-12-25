@@ -82,4 +82,6 @@ Rust 依赖为 scenario -> client -> protocol，比较契约在 testkit，三个
 
 本项目按 [Apache-2.0](LICENSE) 发布，维护者及第三方声明见 [NOTICE](NOTICE)。第三方依赖及素材保留各自许可，清单见 [第三方组件](THIRD_PARTY_NOTICES.md)；许可范围及构建产物的准备见 [开源与分发](docs/open-source.md)。
 
+发行包内的 `THIRD_PARTY_LICENSES.txt` 收录对应组件的许可和版权声明。CLI 使用 `jt808-simulator --licenses` 查看。Web 和 Desktop 可从账号菜单打开「关于 JT808 Simulator」，搜索组件或下载声明。
+
 欢迎提交问题与改进，参与方式见 [贡献说明](CONTRIBUTING.md)，安全问题请按 [安全反馈说明](SECURITY.md) 联系维护者。

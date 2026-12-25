@@ -67,7 +67,23 @@ Cargo 元数据可能需要下载锁文件中其他平台的 crate。pnpm 清单
 4. Unicode 数据和标识符表、WHATWG 编码数据、证书根数据等附带内容具有独立许可或额外条件，保留相应声明。Linux Desktop 还需核对 GTK / WebKit 等系统组件的实际打包方式。
 5. 只说明实际完成的构建和交互验证范围；协议测试、mock、短跑和历史验证不代替所有平台验收或完整标准认证。
 
+### 生成和验证发行许可
+
+[发行构建](release.md) 自动生成 `THIRD_PARTY_LICENSES.txt`。使用下面的命令可以独立检查 Rust 材料，不需要先完成桌面打包。
+
+```sh
+python3 scripts/release_licenses.py --dest target/license-check cli web desktop
+python3 scripts/release_licenses.py --target x86_64-pc-windows-msvc --dest target/license-check/windows-x64 desktop
+```
+
+- Rust 按产品和目标从 Cargo 普通依赖树收集包内许可、版权、NOTICE 和嵌套声明，排除构建、开发和过程宏依赖。清单可能包含最终被链接器裁剪的代码。核对 `encoding_rs` 的 WHATWG 数据、`matchit` 的 HttpRouter、SQLite 等附加材料。对 `option-ext` 0.2.0 附带 MPL-2.0、源码文件和原版源码归档地址。
+- Vite 按构建模块生成前端清单，收集上游许可和声明，补充 Tailwind CSS 及 Vite 运行时代码。单独构建前端只包含项目和前端材料。开发服务器展示项目声明和源码清单。发行脚本负责合并对应目标的 Rust 材料。自行部署源码构建的 Web 时，可在目标平台执行 `python3 scripts/release_licenses.py --dest target/license-check --merge-web apps/web/dist/THIRD_PARTY_LICENSES.txt web`。
+- 依赖的来源、版本或许可与清单不符，遇到未处理的许可、缺失正文或关键附加声明时，构建失败。处理办法见 [发行许可补件](../scripts/licenses/README.md)。解包检查覆盖声明文件及常见动态库，仍需核对最终链接内容和各平台安装器。
+- Docker 构建按容器中的 Linux 目标合并 Web 许可。首版只提供自行构建和测试。对外提供镜像前，按实际镜像再核对 Debian 软件包及其许可、对应源码与提供方式。
+
 ## 公开前检查
+
+切换仓库可见性之前，检查历史 Actions 日志、仍可下载的调试产物、Release 附件和容器包可见性。许可不完整的候选文件应在公开前移除或等待过期。核对私有构建列出的原生库，逐平台执行严格检查。
 
 检查当前文件及计划公开的完整 Git 历史，不仅检查最新一次差异。可使用 Gitleaks 等工具扫描，报告保存在忽略目录：
 

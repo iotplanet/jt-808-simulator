@@ -11,6 +11,7 @@ import tempfile
 import zipfile
 
 from version import ROOT, check
+from release_licenses import FILE, verify
 
 PLATFORMS = ('macos', 'windows', 'linux')
 ARCHES = ('arm64', 'x64')
@@ -63,6 +64,9 @@ def package(product, system, dest, build=RELEASE):
     folder = 'desktop' if product == 'portable' else product
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / ('jt808-simulator-' + folder)
+        text = build / FILE if product == 'cli' else build / 'release-licenses' / f'{folder}-bundle.txt'
+        verify(text, folder, build)
+        copy(text, root / FILE)
         for filename in LEGAL:
             copy(ROOT / filename, root / filename)
         for file in (ROOT / 'LICENSES').glob('*.txt'):
@@ -81,7 +85,9 @@ def package(product, system, dest, build=RELEASE):
         elif product == 'web':
             copy(build / ('jt808-simulator-web' + exe), root / ('jt808-simulator-web' + exe))
             dist = ROOT / 'apps/web/dist'
-            for name in ('index.html', 'app.svg'):
+            if (dist / FILE).read_bytes() != text.read_bytes():
+                raise ValueError('Web 前端已变化，请重新执行 build-release.py')
+            for name in ('index.html', 'app.svg', FILE):
                 copy(dist / name, root / 'web' / name)
             assets = [p for p in (dist / 'assets').iterdir() if p.suffix in ('.js', '.css')]
             if not any(p.suffix == '.js' for p in assets):

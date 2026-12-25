@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import {test,expect} from '@playwright/test';
 import metadata from '../../packages/workbench/package.json';
 
@@ -11,7 +12,22 @@ test('工作台使用发行图标，账号菜单显示当前发行版本和许�
  await page.getByRole('menuitem',{name:'关于 JT808 Simulator'}).click();
  const about=page.getByRole('dialog',{name:'关于 JT808 Simulator'});
  await expect(about).toContainText(metadata.version);
- await expect(about).toContainText('THIRD_PARTY_NOTICES.md');
+ const search=about.getByRole('textbox',{name:'搜索组件、版本或许可证'});
+ await expect(about.getByRole('article')).toContainText('Apache License');
+ await search.fill('uiw/react-codemirror');
+ await expect(about.getByRole('article')).toContainText('Copyright (c) 2021 uiw');
+ await search.fill('unknown-package-name');
+ await expect(about.getByRole('article')).toHaveCount(0);
+ await search.fill('');
+ await about.getByRole('button',{name:/^NOTICE/}).click();
+ await expect(about.getByRole('article')).toContainText('Project initiated and maintained by hylexus');
+ const download=page.waitForEvent('download');
+ await about.getByRole('button',{name:'下载完整许可声明'}).click();
+ const file=await download;
+ expect(file.suggestedFilename()).toBe('THIRD_PARTY_LICENSES.txt');
+ expect(await readFile(await file.path())).toEqual(await readFile('apps/web/dist/THIRD_PARTY_LICENSES.txt'));
+ await page.setViewportSize({width:570,height:650});
+ await expect.poll(()=>about.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
  await expect.poll(()=>about.locator('img').evaluate(node=>(node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
  await about.getByRole('button',{name:'关闭'}).click();
  await expect(about).toHaveCount(0);

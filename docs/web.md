@@ -52,7 +52,7 @@ docker run --rm --name jt808-simulator-web -p 127.0.0.1:3000:3000 \
   --public-origin https://simulator.example.com --secure-cookie
 ```
 
-[Compose 示例](../deploy/compose.yaml) 默认只向本机映射 3000 端口。可用 JT808_IMAGE 指定本地镜像，JT808_PUBLIC_ORIGIN 指定浏览器地址。启用 HTTPS 时同步在 command 中添加 `--secure-cookie`。[Caddy 示例](../deploy/Caddyfile.example) 需替换域名。
+当前提供 Dockerfile 自行构建，暂不发布预构建镜像。[Compose 示例](../deploy/compose.yaml) 默认使用上一步构建的 `jt808-simulator-web:local`，只向本机映射 3000 端口。可用 JT808_IMAGE 指定本地镜像，JT808_PUBLIC_ORIGIN 指定浏览器地址。启用 HTTPS 时同步在 command 中添加 `--secure-cookie`。[Caddy 示例](../deploy/Caddyfile.example) 需替换域名。
 
 容器运行 UID/GID 10001，数据卷须可写。注册默认关闭，使用相同数据卷的维护工具预建账号，或者首次受控启动时临时使用 --registration-open。容器回环地址指容器自身。
 

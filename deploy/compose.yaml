@@ -1,6 +1,6 @@
 services:
   simulator:
-    image: ${JT808_IMAGE:-ghcr.io/iotplanet/jt808-simulator-web:latest}
+    image: ${JT808_IMAGE:-jt808-simulator-web:local}
     restart: unless-stopped
     stop_grace_period: 60s
     ports:

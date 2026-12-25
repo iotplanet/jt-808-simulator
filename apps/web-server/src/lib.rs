@@ -677,6 +677,7 @@ async fn static_file(State(app): State<WebApplication>, request: Request) -> Res
     }
     let mime = match file.extension().and_then(|s| s.to_str()) {
         Some("html") => "text/html; charset=utf-8",
+        Some("txt") => "text/plain; charset=utf-8",
         Some("js") => "text/javascript; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("svg") => "image/svg+xml",
