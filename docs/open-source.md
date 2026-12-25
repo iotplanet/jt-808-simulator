@@ -79,6 +79,8 @@ python3 scripts/release_licenses.py --target x86_64-pc-windows-msvc --dest targe
 - Rust 按产品和目标从 Cargo 普通依赖树收集包内许可、版权、NOTICE 和嵌套声明，排除构建、开发和过程宏依赖。清单可能包含最终被链接器裁剪的代码。核对 `encoding_rs` 的 WHATWG 数据、`matchit` 的 HttpRouter、SQLite 等附加材料。对 `option-ext` 0.2.0 附带 MPL-2.0、源码文件和原版源码归档地址。
 - Vite 按构建模块生成前端清单，收集上游许可和声明，补充 Tailwind CSS 及 Vite 运行时代码。单独构建前端只包含项目和前端材料。开发服务器展示项目声明和源码清单。发行脚本负责合并对应目标的 Rust 材料。自行部署源码构建的 Web 时，可在目标平台执行 `python3 scripts/release_licenses.py --dest target/license-check --merge-web apps/web/dist/THIRD_PARTY_LICENSES.txt web`。
 - 依赖的来源、版本或许可与清单不符，遇到未处理的许可、缺失正文或关键附加声明时，构建失败。处理办法见 [发行许可补件](../scripts/licenses/README.md)。解包检查覆盖声明文件及常见动态库，仍需核对最终链接内容和各平台安装器。
+- Windows 安装版在 `licenses/NSIS-LICENSES.txt` 单独附带 [安装器声明](../scripts/licenses/NSIS-LICENSES.txt)。安装器插件不属于应用自身的 Cargo 依赖，绿色 ZIP 不携带这些插件。按[原生库复核](../scripts/licenses/README.md#原生库复核)检查路径、摘要和声明。
+- Linux Desktop 首版仅发行 DEB，通过系统包管理器安装运行依赖。暂缓 AppImage，恢复前应逐项核对内含的共享库、版权、许可、对应源码提供方式及库替换条件。
 - Docker 构建按容器中的 Linux 目标合并 Web 许可。首版只提供自行构建和测试。对外提供镜像前，按实际镜像再核对 Debian 软件包及其许可、对应源码与提供方式。
 
 ## 公开前检查

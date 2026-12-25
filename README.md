@@ -20,7 +20,7 @@ CLI 支持离线编解码、独立 fixture、双向对照、场景和多版本�
 
 ## 安装与发行
 
-[安装说明](docs/installation.md) 包括 Windows 绿色版、macOS 分架构 DMG、Linux 桌面包和 CLI、Web 独立发行包。命令行程序名为 `jt808-simulator` 和 `jt808-simulator-web`。构建与验收见 [发行流程](docs/release.md)，版本变化见 [更新日志](CHANGELOG.md)。
+[安装说明](docs/installation.md) 包括 Windows 安装版和绿色版、macOS 分架构 DMG、Linux DEB 和 CLI、Web 独立发行包。命令行程序名为 `jt808-simulator` 和 `jt808-simulator-web`。构建与验收见 [发行流程](docs/release.md)，版本变化见 [更新日志](CHANGELOG.md)。
 
 ## 从源码快速开始
 

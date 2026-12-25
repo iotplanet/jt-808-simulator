@@ -5,8 +5,8 @@
 
 #### Scenario: 完整构建
 - **WHEN** 六个目标均完成构建
-- **THEN** 每个目标提供 CLI 和 Web，macOS 另提供 DMG，Windows 另提供安装程序和绿色 ZIP，Linux 另提供 DEB 和 AppImage
-- **AND** 汇总 22 个发行文件及其 SHA256SUMS，缺失、多余、空文件或校验不符时拒绝生成草稿
+- **THEN** 每个目标提供 CLI 和 Web，macOS 另提供 DMG，Windows 另提供安装程序和绿色 ZIP，Linux 桌面仅提供 DEB
+- **AND** 汇总 20 个发行文件及其 SHA256SUMS，缺失、多余、空文件或校验不符时拒绝生成草稿
 
 #### Scenario: 用户解压
 - **WHEN** 用户解开任意发行 ZIP 或 TAR.GZ
@@ -47,4 +47,9 @@ Windows Desktop SHALL 支持免安装启动，保留已有安装版数据位置�
 #### Scenario: 检查分发材料
 - **WHEN** 生成许可或解包验收时发现未处理的依赖许可、缺少正文、必要补件或随包文件
 - **THEN** 构建失败并指出待处理内容
-- **AND** 私有验收列出额外动态库，公开工作流在上传前拒绝未经复核的动态库
+- **AND** 私有验收列出原生库差异，手动构建可启用严格检查，公开工作流强制在上传前执行严格检查
+
+#### Scenario: 核对安装器插件
+- **WHEN** 解包检查 Windows 安装程序
+- **THEN** 安装目录下的 `licenses/NSIS-LICENSES.txt` 必须与已复核声明一致，绿色 ZIP 不附带安装器插件和专用声明
+- **AND** 严格检查按安装格式、解包相对路径和 SHA-256 核对动态库，拒绝新增、缺失、移位或内容变化的库

@@ -3,11 +3,11 @@ from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
-from release_licenses import FILE, SUPPLEMENTS, verify, verify_common
+from release import BUNDLES
+from release_licenses import FILE, NSIS_NOTICE, SUPPLEMENTS, verify, verify_common
 
 
 @contextmanager
@@ -23,12 +23,6 @@ def extract(package, kind):
             return
         if kind == 'deb':
             subprocess.run(['dpkg-deb', '-x', package, root], check=True)
-        elif kind == 'appimage':
-            binary = root / 'desktop.AppImage'
-            shutil.copyfile(package, binary)
-            binary.chmod(0o700)
-            subprocess.run([binary, '--appimage-extract'], cwd=root, check=True, stdout=subprocess.DEVNULL)
-            root /= 'squashfs-root'
         elif kind == 'nsis':
             subprocess.run(['7z', 'x', '-y', package], cwd=root, check=True, stdout=subprocess.DEVNULL)
         else:
@@ -45,6 +39,11 @@ def inspect_tree(root, kind, build):
     if doc.read_bytes() != (build / 'release-licenses/desktop-bundle.txt').read_bytes():
         raise ValueError(f'{kind} 许可与内嵌前端不一致')
     verify_common(doc.parent)
+    if kind == 'nsis':
+        notice = doc.parent / NSIS_NOTICE
+        original = (SUPPLEMENTS / NSIS_NOTICE).read_bytes()
+        if not original or notice.is_symlink() or not notice.is_file() or notice.read_bytes() != original:
+            raise ValueError(f'安装器缺少或未完整附带 {NSIS_NOTICE}')
     libraries = {}
     for item in root.rglob('*'):
         if item.is_symlink() or not item.is_file():
@@ -58,14 +57,18 @@ def inspect_tree(root, kind, build):
 def check_native(folder, names, build, strict):
     approved = json.loads((SUPPLEMENTS / 'native.json').read_text(encoding='utf-8'))
     pending = {}
-    for kind in ('dmg', 'deb', 'appimage', 'nsis'):
-        if kind not in names:
-            continue
+    for kind in sorted(names.keys() - {'cli', 'web', 'portable'}):
+        if not any(kind in formats for formats in BUNDLES.values()):
+            raise ValueError(f'不支持的安装包格式 {kind}')
         with extract((folder / names[kind]).resolve(), kind) as root:
             libs = inspect_tree(root, kind, build)
+        # 同一 DLL 出现在应用目录与安装器临时目录时，分发范围不同。
+        expected = approved.get(kind, {})
         for path, digest in sorted(libs.items()):
-            if not approved.get(digest):
+            if expected.get(path) != digest:
                 pending[f'{kind}/{path}'] = digest
+        for path in sorted(expected.keys() - libs.keys()):
+            pending[f'{kind}/{path}'] = '解包结果缺少已登记文件'
     if pending:
         print('以下原生库需要复核再分发条件、随包声明和对应源码', flush=True)
         print(json.dumps(pending, indent=2, ensure_ascii=False), flush=True)

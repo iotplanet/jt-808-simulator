@@ -19,6 +19,7 @@ import release_licenses as licenses
 
 
 smoke_directory = runpy.run_path(str(version.ROOT / 'scripts/smoke-release.py'))['smoke_directory']
+bundle_config = runpy.run_path(str(version.ROOT / 'scripts/build-release.py'))['bundle_config']
 
 
 class SmokeCleanup(unittest.TestCase):
@@ -82,7 +83,10 @@ class Distributions(unittest.TestCase):
     def test_six_targets_and_download_table(self):
         current = version.check()
         names = release.matrix(current)
-        self.assertEqual(len(set(names)), 22)
+        self.assertEqual(len(set(names)), 20)
+        for arch in release.ARCHES:
+            self.assertEqual(set(release.filenames(current, 'linux', arch)), {'cli', 'web', 'deb'})
+            self.assertEqual(set(release.filenames(current, 'windows', arch)), {'cli', 'web', 'nsis', 'portable'})
         notes = release.notes(current, 'org/repo')
         for name in names:
             self.assertEqual(notes.count('/' + name + ')'), 1)
@@ -108,6 +112,11 @@ class Distributions(unittest.TestCase):
                     (folder / 'SHA256SUMS').write_text(release.checksums(folder, names))
             release.merge(current, incoming, out)
             self.assertEqual(set(p.name for p in out.iterdir()), set(release.matrix(current)))
+            extra = incoming / 'packages-linux-arm64/desktop.AppImage'
+            extra.write_bytes(b'old candidate')
+            with self.assertRaisesRegex(ValueError, '多余'):
+                release.merge(current, incoming, out)
+            extra.unlink()
             next(incoming.rglob('*.dmg')).write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, '校验值不匹配'):
                 release.merge(current, incoming, out)
@@ -145,6 +154,7 @@ class Distributions(unittest.TestCase):
                 self.assertEqual(archive.read(root + 'jt808-simulator-desktop.exe'), b'program')
                 self.assertEqual(archive.read(root + 'portable.marker'), b'')
                 self.assertIn(root + 'NOTICE', archive.namelist())
+                self.assertNotIn(root + licenses.NSIS_NOTICE, archive.namelist())
                 self.assertEqual(archive.read(root + licenses.FILE), doc.read_bytes())
                 for name in archive.namelist():
                     self.assertTrue(name.startswith(root))
@@ -174,7 +184,7 @@ class Distributions(unittest.TestCase):
 
     def test_unknown_native_library_needs_review_before_public_upload(self):
         root = Path('.')
-        names = {'appimage': 'example.AppImage'}
+        names = {'deb': 'example.deb'}
         with patch.object(native, 'extract', return_value=nullcontext(root)), \
              patch.object(native, 'inspect_tree', return_value={'lib/test.so.1': 'new-digest'}), \
              patch('builtins.print') as report:
@@ -182,6 +192,54 @@ class Distributions(unittest.TestCase):
             self.assertIn('lib/test.so.1', str(report.call_args))
             with self.assertRaisesRegex(ValueError, '未经复核'):
                 native.check_native(root, names, root, strict=True)
+
+    def test_installer_plugins_are_bound_to_format_path_and_digest(self):
+        root = Path('.')
+        plugins = json.loads((licenses.SUPPLEMENTS / 'native.json').read_text())['nsis']
+        self.assertEqual(set(plugins), {'$PLUGINSDIR/' + name for name in (
+            'NSISdl.dll', 'StartMenu.dll', 'System.dll', 'nsDialogs.dll', 'nsis_tauri_utils.dll')})
+        for digest in plugins.values():
+            self.assertRegex(digest, '^[0-9a-f]{64}$')
+        path = '$PLUGINSDIR/System.dll'
+        with patch.object(native, 'extract', return_value=nullcontext(root)), \
+             patch.object(native, 'inspect_tree', return_value=plugins) as inspect, patch('builtins.print'):
+            native.check_native(root, {'nsis': 'setup.exe'}, root, strict=True)
+            for kind, files in [('deb', plugins), ('nsis', {**plugins, path: 'changed'}),
+                                ('nsis', {**plugins, 'System.dll': plugins[path]}), ('nsis', {})]:
+                with self.subTest(kind=kind, files=files), self.assertRaisesRegex(ValueError, '未经复核'):
+                    inspect.return_value = files
+                    native.check_native(root, {kind: 'package'}, root, strict=True)
+            with self.assertRaisesRegex(ValueError, '不支持'):
+                native.check_native(root, {'appimage': 'desktop.AppImage'}, root, strict=False)
+
+    def test_installer_requires_its_own_complete_notices(self):
+        config = bundle_config('windows')['bundle']
+        self.assertEqual(config['windows']['nsis']['compression'], 'zlib')
+        dest = 'licenses/' + licenses.NSIS_NOTICE
+        for system in ('macos', 'linux'):
+            self.assertNotIn(dest, bundle_config(system)['bundle']['resources'].values())
+        source, = [path for path, target in config['resources'].items() if target == dest]
+        original = version.ROOT / 'apps/desktop/src-tauri' / source
+        for marker in ('NSIS 3.13', 'Thomas Gaugler', 'Joost Verburg', 'tauri-bundler 2.10.4', 'nsis-tauri-utils 0.5.3',
+                       'The Chromium Authors', 'Microsoft Corporation', 'David Tolnay'):
+            self.assertIn(marker, original.read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(native, 'verify'):
+            root = Path(tmp)
+            directory = root / 'licenses'
+            directory.mkdir()
+            for name in release.LEGAL:
+                shutil.copyfile(version.ROOT / name, directory / name)
+            shutil.copytree(version.ROOT / 'LICENSES', directory / 'LICENSES')
+            (root / 'release-licenses').mkdir()
+            (root / 'release-licenses/desktop-bundle.txt').write_bytes(b'common')
+            (directory / licenses.FILE).write_bytes(b'common')
+            for content in (None, b'truncated'):
+                if content:
+                    (root / dest).write_bytes(content)
+                with self.assertRaisesRegex(ValueError, licenses.NSIS_NOTICE):
+                    native.inspect_tree(root, 'nsis', root)
+            shutil.copyfile(original, root / dest)
+            self.assertEqual(native.inspect_tree(root, 'nsis', root), {})
 
     def test_webview_loader_is_bound_to_reviewed_sdk(self):
         with tempfile.TemporaryDirectory() as tmp:

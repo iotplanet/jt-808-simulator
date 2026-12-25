@@ -16,7 +16,7 @@ from release_licenses import FILE, verify
 PLATFORMS = ('macos', 'windows', 'linux')
 ARCHES = ('arm64', 'x64')
 BUNDLES = {'macos': {'dmg': '.dmg'}, 'windows': {'nsis': '-setup.exe'},
-           'linux': {'deb': '.deb', 'appimage': '.AppImage'}}
+           'linux': {'deb': '.deb'}}
 LEGAL = ('LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md')
 RELEASE = ROOT / 'target/release'
 

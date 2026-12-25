@@ -16,7 +16,7 @@ python3 -m unittest discover -s scripts -p test_release.py
 | --- | --- | --- | --- |
 | macOS | arm64、x64 | 每种架构单独 DMG，临时签名，未公证 | TAR.GZ |
 | Windows | arm64、x64 | NSIS 安装程序、绿色 ZIP，均无商业代码签名 | ZIP |
-| Linux | arm64、x64 | DEB、AppImage | TAR.GZ |
+| Linux | arm64、x64 | DEB | TAR.GZ |
 
 发行文件名采用 `jt808-simulator-产品-版本-系统-架构` 加格式后缀。Windows Desktop 用 `-portable.zip` 和 `-setup.exe` 区分。压缩包根目录固定为 `jt808-simulator-desktop/`、`jt808-simulator-cli/` 或 `jt808-simulator-web/`，所有 ZIP 和 TAR.GZ 包内路径都不得包含空白。安装与工作区迁移见 [安装说明](installation.md)。
 
@@ -36,10 +36,10 @@ python3 scripts/smoke-release.py artifacts/release/local
 图标源文件是 [app.svg](../apps/desktop/src-tauri/icons/app.svg)，修改后执行 `python3 scripts/generate-icon.py` 同步生成系统图标和两个前端图标。账号菜单的「关于」页面可查看、搜索和下载随包许可。
 
 - [CI](../.github/workflows/ci.yml) 在分支推送和 PR 上执行版本、打包脚本、类型、格式及测试检查。
-- [Build distributions](../.github/workflows/release.yml) 手动触发时可选单个平台或 all，仅上传各平台发行文件与校验清单到 Actions。向发布仓库推送 `v*` 标签后，校验标签与源码版本，在六组独立环境编译、解压验证，复核各平台校验清单并汇总恰好 22 个文件，附 SHA256SUMS 和下载表，最后创建草稿。候选标签生成预发布草稿。请使用干净构建目录，避免带入其他版本的产物。
+- [Build distributions](../.github/workflows/release.yml) 手动触发时可选单个平台或 all，仅上传验收产物到 Actions。向发布仓库推送 `v*` 标签后，校验标签与源码版本，在六组独立环境编译、解压验证，复核各平台校验清单并汇总 20 个发行文件（Desktop 8 个、CLI 和 Web 各 6 个），另附 SHA256SUMS 和下载表，最后创建草稿。候选标签生成预发布草稿。请使用干净构建目录，避免带入其他版本的产物。
 - [Verify Docker images](../.github/workflows/verify-docker.yml) 可手动构建两个原生架构的镜像并验证能力查询、首页、初始化接口和容器重建后的数据卷。用 `python3 scripts/smoke-container.py jt808-simulator-web:local` 可在本机执行相同检查。首版暂不上传镜像压缩包或推送 GHCR，Compose 默认使用本机自建镜像。
 
-原生验收会只读挂载 DMG、用 7-Zip 解开 NSIS、用 dpkg-deb 解开 DEB，并提取本次构建的 AppImage。私有仓库调试会列出待复核动态库。公开仓库上传前自动加 `--strict-native`，本地也可将此参数添加到 `smoke-release.py` 命令。按 [原生库复核](../scripts/licenses/README.md#原生库复核) 处理新增文件，再重跑对应平台。
+原生验收会只读挂载 DMG、用 7-Zip 解开 NSIS、用 dpkg-deb 解开 DEB。Windows 安装器采用 zlib 压缩，单独检查插件和安装器声明。私有仓库调试时默认列出待复核动态库。公开前手动选择 `all` 并勾选 `strict_native`，按公开仓库的标准验收。公开仓库始终启用严格检查。本地可给 `smoke-release.py` 添加 `--strict-native`。按 [原生库复核](../scripts/licenses/README.md#原生库复核) 处理差异，再重跑对应平台。
 
 Linux Desktop 使用 Ubuntu 22.04 构建，Web 镜像基于 Debian 12。手动运行工作流前请确认默认分支已经包含相应工作流。下载 Actions 制品时先解开外层归档，再对原始发行文件执行校验。
 
@@ -47,6 +47,6 @@ Linux Desktop 使用 Ubuntu 22.04 构建，Web 镜像基于 Debian 12。手动�
 
 1. 检查 [开源与分发](open-source.md) 中的历史、隐私和许可项。源码清单和随附的 LICENSES 是复核起点，仍需逐平台核对原生库、附带数据、许可全文和源码获取义务。确认安装包及容器没有私有工作区、凭据、开发日志和机器绝对路径。
 2. 核对全部发行包名称和架构。Linux 用 `sha256sum -c SHA256SUMS`，macOS 用 `shasum -a 256 -c SHA256SUMS`，Windows 用 `Get-FileHash -Algorithm SHA256` 对照。校验文件仅用于检查完整性。
-3. 在两种 Mac 上安装 DMG，核验签名和启动。Windows 两种架构分别验证安装与卸载、绿色版异目录启动、只读目录错误、缺失 WebView2 提示、移动和覆盖升级，以及两个独立副本的隔离。Linux 验证 DEB 安装与 AppImage 启动。每个平台核验登录、文件对话框、运行停止、报告保存和退出重开。
+3. 在两种 Mac 上安装 DMG，核验签名和启动。Windows 两种架构分别验证安装与卸载、绿色版异目录启动、只读目录错误、缺失 WebView2 提示、移动和覆盖升级，以及两个独立副本的隔离。Linux 验证两种架构的 DEB 安装和启动。每个平台核验登录、文件对话框、运行停止、报告保存和退出重开。
 4. 解压运行 CLI 的样本校验、混合号段预检和 Web 首页，验证本机注册、登录、工作区持久化与升级备份。分别检查两个容器架构的启动、数据卷重建和 HTTPS 反向代理。实测记录标明环境和覆盖范围。
 5. 复核草稿内容与附件，核实访问权限、版本和已知限制后由维护者人工发布。检查两个容器架构的构建记录和各平台发行包下载链接，保留每次发行的校验文件。发布流程不部署或重启已有服务。

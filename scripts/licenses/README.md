@@ -16,6 +16,24 @@
 
 ## 原生库复核
 
-[安装包检查](../check_native_licenses.py) 输出安装包内额外动态库的相对路径及 SHA-256。私有验收保留待复核清单。公开工作流或指定 `--strict-native` 时，未知摘要会阻止上传。当前 [native.json](native.json) 为空，表示尚未确认额外动态库。
+[安装包检查](../check_native_licenses.py) 按[登记表](native.json)核对安装包格式、解包相对路径和 SHA-256。新增、缺失、改名、移动或内容变更都需要复核。私有调试默认列出差异，手动勾选 `strict_native` 或本地传入 `--strict-native` 可阻止存在差异的包通过验收。公开仓库始终严格检查。声明缺失或与仓库原文不一致时，所有模式都失败。
 
-遇到新库时先定位来源包、版本和许可，补齐随包文件，落实适用的源码提供和库替换条件。在 `native.json` 中用 SHA-256 作键，用说明来源、版本及随包材料位置的复核记录作值。重新解包核验后再公开。不要直接批量录入日志中的摘要。安装器自身、静态链接代码、附带数据及没有常规动态库后缀的文件仍需人工检查。
+### Windows 安装器
+
+[发行脚本](../build-release.py) 仅向 NSIS 安装版加入 [NSIS-LICENSES.txt](NSIS-LICENSES.txt)，安装目标为 `licenses/NSIS-LICENSES.txt`。使用 zlib 压缩，变更压缩算法时一并复核压缩模块。两个目标架构使用相同的安装器插件，按 7-Zip 解出的 `$PLUGINSDIR/` 路径登记。
+
+| 插件 | 来源与随包条款 |
+| --- | --- |
+| `NSISdl.dll` | NSIS 3.13，zlib/libpng。保留 JNetLib 版权和 `Docs/NSISdl/License.txt` 原文。该许可标题沿用 1.1，插件自述及源码标为 1.3 |
+| `StartMenu.dll`、`nsDialogs.dll` | NSIS 3.13，zlib/libpng，附作者信息 |
+| `System.dll` | NSIS 3.13，zlib/libpng。另附 `Contrib/System/Source/Call.S` 的 MIT 条款 |
+| `nsis_tauri_utils.dll` | [nsis-tauri-utils 0.5.3](https://github.com/tauri-apps/nsis-tauri-utils/releases/tag/nsis_tauri_utils-v0.5.3)，选用 MIT。另附 Windows 绑定和 semver 的 MIT 条款，以及 Chromium 移植代码的 BSD-3-Clause 条款 |
+
+复核时按以下步骤还原来源。
+
+1. 从锁定版 [Tauri CLI 2.12.4 的打包代码](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.12.4/crates/tauri-bundler/src/bundle/windows/nsis/mod.rs) 核对下载地址和上游校验值。[NSIS 3.13 ZIP](https://github.com/tauri-apps/binary-releases/releases/tag/nsis-3.13) 的 SHA-256 为 `ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8`。取包内 `nsis-3.13/Plugins/x86-unicode/` 下的四个文件，以及 Tauri 插件发布页的独立 DLL，逐一与两个安装器解出的文件对照。
+2. 核对 NSIS 二进制包的 `COPYING`、`Docs/Modern UI 2/License.txt`、各插件文档和[同版本源码](https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/)中的 `Contrib`、`Source/exehead` 及 `Source/zlib`。保留适用的压缩模块、Modern UI 2、插件及单独授权的源文件声明。
+3. 检查 [Tauri 插件的构建脚本](https://github.com/tauri-apps/nsis-tauri-utils/blob/nsis_tauri_utils-v0.5.3/crates/nsis-tauri-utils/build.rs) 合并的三个模块。核对 `nsis-process` 的 [Chromium 来源](https://chromium.googlesource.com/chromium/src/+/36e1c43ace542988d624bd1bc0813c184482d2ab/LICENSE)。上游标签未附 Cargo.lock，附加 MIT 文本取自 `windows-sys` 0.61.2、`windows-link` 0.2.1 和 `semver` 1.0.28，不能据此推断预编译 DLL 的确切传递依赖版本。
+4. 更新补件和登记表后，在两个 Windows 目标重新打包，严格解包检查并验证安装与卸载。不要直接将构建日志中的摘要复制进登记表。
+
+新增原生库时先核对来源、版本和分发条件，补齐随包声明及适用的源码提供和库替换安排。安装器自身、静态链接代码、附带数据及没有常规动态库后缀的文件仍需人工检查。

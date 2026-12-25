@@ -6,11 +6,19 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from release import native_platform
+from release import BUNDLES, native_platform
 from version import ROOT, check
-from release_licenses import FILE, generate, verify
+from release_licenses import FILE, NSIS_NOTICE, generate, verify
 
-FORMATS = {'macos': 'app,dmg', 'windows': 'nsis', 'linux': 'deb,appimage'}
+
+def bundle_config(system):
+    resources = {f'../dist/{FILE}': f'licenses/{FILE}'}
+    bundle = {'resources': resources}
+    if system == 'windows':
+        # 仅安装器使用这些插件，绿色版和内嵌前端不携带安装器专用声明。
+        resources[f'../../../scripts/licenses/{NSIS_NOTICE}'] = f'licenses/{NSIS_NOTICE}'
+        bundle['windows'] = {'nsis': {'compression': 'zlib'}}
+    return {'bundle': bundle}
 
 
 def build(target=None, offline=False):
@@ -26,21 +34,20 @@ def build(target=None, offline=False):
                         (ROOT, '/src')]:
         flags.append(f'--remap-path-prefix={path.resolve()}={alias}')
     env['CARGO_ENCODED_RUSTFLAGS'] = '\x1f'.join(flags)
-    env['APPIMAGE_EXTRACT_AND_RUN'] = '1'
     cargo = ['--locked'] + (['--offline'] if offline else [])
     arch = ['--target', target] if target else []
     binaries = ROOT / 'target' / (target or '') / 'release'
     directory = binaries / 'release-licenses'
     generate(['cli', 'web', 'desktop'], directory, target, offline)
     env['JT808_RELEASE_LICENSE_DIR'] = str(directory)
-    config = {'bundle': {'resources': {f'../dist/{FILE}': f'licenses/{FILE}'}}}
+    formats = ','.join((['app'] if system == 'macos' else []) + list(BUNDLES[system]))
     config_file = directory / 'tauri.release.conf.json'
-    config_file.write_text(json.dumps(config), encoding='utf-8')
+    config_file.write_text(json.dumps(bundle_config(system)), encoding='utf-8')
     commands = [
         [pnpm, '--filter', '@jt808/web', 'build'],
         ['cargo', 'build', '--release', '-p', 'jt808-cli', '-p', 'jt808-web', *arch, *cargo],
         [pnpm, '--filter', '@jt808/desktop', 'tauri', 'build', '--ci', *arch,
-         '--config', str(config_file), '--bundles', FORMATS[system], '--', *cargo],
+         '--config', str(config_file), '--bundles', formats, '--', *cargo],
     ]
     for command in commands:
         subprocess.run(command, cwd=ROOT, env=env, check=True)

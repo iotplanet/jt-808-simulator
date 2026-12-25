@@ -10,6 +10,7 @@ from urllib.parse import quote
 from version import ROOT
 
 FILE = 'THIRD_PARTY_LICENSES.txt'
+NSIS_NOTICE = 'NSIS-LICENSES.txt'
 SUPPLEMENTS = ROOT / 'scripts/licenses'
 # 对缺文件的发布包，用 .cargo_vcs_info.json 记录的上游提交锁定补件。
 EXCEPTIONS = {

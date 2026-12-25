@@ -6,7 +6,7 @@
 
 - **BREAKING** 将命令 `jt808`、`jt808-web` 分别改为 `jt808-simulator`、`jt808-simulator-web`，同步部署示例和文档。
 - 为 macOS、Windows、Linux 各提供 x64 和 arm64 构建，统一版本、图标、发行包名称与校验清单。
-- Windows 增加绿色 ZIP。Web 提供独立发行包与双架构容器构建。
+- Windows 提供 NSIS 安装程序和绿色 ZIP，macOS 提供 DMG，Linux 首版仅提供 DEB。Web 提供独立发行包与双架构容器构建。
 - 区分本地构建、候选验收和人工正式发布。首版容器限自行构建与验证。
 - 按入口和平台提供随包许可、查询与下载，公开分发前复核额外原生库。
 
