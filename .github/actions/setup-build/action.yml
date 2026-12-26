@@ -1,5 +1,12 @@
 name: 发行工具链
 description: 准备仓库固定的前端、Rust 和打包工具
+inputs:
+  rust-cache-scope:
+    description: 区分 CI 测试和各平台的原生发行构建
+    required: true
+  no-cache:
+    description: 跳过 pnpm 和 Rust 缓存的读取与写入
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -9,15 +16,33 @@ runs:
     - uses: actions/setup-node@v6
       with:
         node-version: '26'
-    - shell: bash
+        package-manager-cache: false
+    - name: 缓存 pnpm 依赖
+      if: inputs.no-cache != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        # 只保留包内容和索引，排除指向工作区的 projects 链接。
+        path: |
+          .local/pnpm-store/*/files
+          .local/pnpm-store/*/index.db*
+        key: pnpm-12-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
+    - name: 安装前端依赖和 Rust 工具链
+      shell: bash
       run: |
         npm install --global pnpm@12.30.1
-        pnpm install --frozen-lockfile
+        pnpm install --frozen-lockfile --store-dir .local/pnpm-store
         if [[ "$RUNNER_OS" == "Windows" && "$RUNNER_ARCH" == "ARM64" ]]; then
           rustup set default-host aarch64-pc-windows-msvc
         fi
         rustup toolchain install stable --profile minimal --component rustfmt
         rustc -vV
+    - name: 缓存 Cargo 依赖和第三方编译结果
+      if: inputs.no-cache != 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: ${{ inputs.rust-cache-scope }}
+        cache-bin: 'false'
+        cache-workspace-crates: 'false'
     - if: runner.os == 'Linux'
       shell: bash
       run: |

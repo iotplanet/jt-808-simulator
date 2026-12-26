@@ -39,6 +39,10 @@ python3 scripts/smoke-release.py artifacts/release/local
 - [Build distributions](../.github/workflows/release.yml) 手动触发时可选单个平台或 all，仅上传验收产物到 Actions。向发布仓库推送 `v*` 标签后，校验标签与源码版本，在六组独立环境编译、解压验证，复核各平台校验清单并汇总 20 个发行文件（Desktop 8 个、CLI 和 Web 各 6 个），另附 SHA256SUMS 和下载表，最后创建草稿。候选标签生成预发布草稿。请使用干净构建目录，避免带入其他版本的产物。
 - [Verify Docker images](../.github/workflows/verify-docker.yml) 可手动构建两个原生架构的镜像并验证能力查询、首页、初始化接口和容器重建后的数据卷。用 `python3 scripts/smoke-container.py jt808-simulator-web:local` 可在本机执行相同检查。首版暂不上传镜像压缩包或推送 GHCR，Compose 默认使用本机自建镜像。
 
+CI 和原生构建默认按系统、架构复用 pnpm 包内容和索引。Cargo 下载缓存和第三方编译结果还按测试、发行用途隔离。首次构建或工具链变化后可能需要重新下载和编译。展开 `setup-build` 步骤可查看两类缓存的命中情况。每次构建仍会安装锁定依赖、编译工作区代码并执行原有检查。
+
+如需排查缓存问题，可手动运行 Build distributions 并勾选 `no_cache`。本次前置 CI 和所选平台都跳过这两类缓存的读取与写入，已有缓存保留。`no_cache` 和 `strict_native` 可独立使用。
+
 原生验收会只读挂载 DMG、用 7-Zip 解开 NSIS、用 dpkg-deb 解开 DEB。Windows 安装器采用 zlib 压缩，单独检查插件和安装器声明。私有仓库调试时默认列出待复核动态库。公开前手动选择 `all` 并勾选 `strict_native`，按公开仓库的标准验收。公开仓库始终启用严格检查。本地可给 `smoke-release.py` 添加 `--strict-native`。按 [原生库复核](../scripts/licenses/README.md#原生库复核) 处理差异，再重跑对应平台。
 
 Linux Desktop 使用 Ubuntu 22.04 构建，Web 镜像基于 Debian 12。手动运行工作流前请确认默认分支已经包含相应工作流。下载 Actions 制品时先解开外层归档，再对原始发行文件执行校验。

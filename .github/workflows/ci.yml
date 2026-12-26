@@ -4,17 +4,27 @@ on:
     branches: ['**']
   pull_request:
   workflow_call:
+    inputs:
+      no_cache:
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-build
+        with:
+          rust-cache-scope: ci
+          no-cache: ${{ inputs.no_cache == true }}
       - run: python scripts/version.py
       - run: python -m unittest discover -s scripts -p test_release.py
       - run: cargo fmt --all --check
@@ -24,5 +34,3 @@ jobs:
       - run: pnpm --filter @jt808/web build
       - run: pnpm --filter @jt808/desktop build
       - run: cargo test --workspace --locked
-        env:
-          CARGO_PROFILE_TEST_DEBUG: '0'

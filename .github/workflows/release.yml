@@ -13,6 +13,10 @@ on:
         description: 私有仓库也按公开发行标准检查原生库
         type: boolean
         default: false
+      no_cache:
+        description: 前置 CI 和原生构建均跳过 pnpm 和 Rust 缓存读写
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,6 +25,8 @@ env:
 jobs:
   verify:
     uses: ./.github/workflows/ci.yml
+    with:
+      no_cache: ${{ inputs.no_cache == true }}
   plan:
     runs-on: ubuntu-24.04
     outputs:
@@ -46,6 +52,8 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: '0'
     defaults:
       run:
         shell: bash
@@ -54,6 +62,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-build
+        with:
+          rust-cache-scope: release-${{ matrix.platform }}
+          no-cache: ${{ inputs.no_cache == true }}
       - name: 验证 Windows 临时文件占用与释放
         if: runner.os == 'Windows'
         run: python -m unittest discover -s scripts -p test_release.py -k SmokeCleanup
