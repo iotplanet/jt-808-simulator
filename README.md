@@ -93,7 +93,7 @@ Rust 依赖为 scenario -> client -> protocol，比较契约在 testkit，三个
 
 在 Web 或 Desktop 的「关于 JT808 Simulator」中，悬停或点击图标即可看到隐藏的 `7E`。也可以用 Tab 聚焦图标，按 Enter 或空格键查看。[查看两轮设计原稿](docs/brand/README.md)
 
-*Designed by IoTPlanet in collaboration with OpenAI Codex.*
+*Designed by IoTPlanet with the assistance of OpenAI Codex.*
 
 ## 许可与贡献
 
