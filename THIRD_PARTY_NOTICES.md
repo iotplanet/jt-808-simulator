@@ -6,7 +6,7 @@
 
 - Rust：485 个外部包版本，包含解析元数据中的平台及构建依赖。
 - JavaScript：124 个已安装的外部包版本，包含工作区的开发依赖和本机可选包；其他目标平台须重新检查。
-- `Cargo.lock` SHA-256：`86563d1a508164f2e88553580406603006dffcd852d008f8c998646f08a013dc`。
+- `Cargo.lock` SHA-256：`7d8291666aaf12cf33037d810edcd525c4a15bb7879fa3bed5fe89b08d488961`。
 - `pnpm-lock.yaml` SHA-256：`70c9d31dcdfe8c17d79249b55111d95dddc6eca64caafbe2331793f9bb3b2bae`。
 
 ## 许可边界
@@ -83,7 +83,7 @@
 | [clap_lex](https://crates.io/crates/clap_lex/1.1.1) | `1.1.1` | MIT OR Apache-2.0 |
 | [colorchoice](https://crates.io/crates/colorchoice/1.0.5) | `1.0.5` | MIT OR Apache-2.0 |
 | [combine](https://crates.io/crates/combine/4.6.9) | `4.6.9` | MIT |
-| [cookie](https://crates.io/crates/cookie/0.18.2) | `0.18.2` | MIT OR Apache-2.0 |
+| [cookie](https://crates.io/crates/cookie/0.18.4) | `0.18.4` | MIT OR Apache-2.0 |
 | [core-foundation](https://crates.io/crates/core-foundation/0.10.1) | `0.10.1` | MIT OR Apache-2.0 |
 | [core-foundation-sys](https://crates.io/crates/core-foundation-sys/0.8.7) | `0.8.7` | MIT OR Apache-2.0 |
 | [core-graphics](https://crates.io/crates/core-graphics/0.25.0) | `0.25.0` | MIT OR Apache-2.0 |
