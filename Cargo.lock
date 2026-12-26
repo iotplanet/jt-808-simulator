@@ -1971,7 +1971,6 @@ dependencies = [
  "jt808-protocol",
  "serde",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -2018,7 +2017,6 @@ dependencies = [
 name = "jt808-protocol"
 version = "0.1.0-rc.1"
 dependencies = [
- "bytes",
  "encoding_rs",
  "serde",
  "serde_json",

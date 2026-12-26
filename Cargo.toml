@@ -24,7 +24,6 @@ jt808-client = { path = "crates/jt808-client" }
 jt808-scenario = { path = "crates/jt808-scenario" }
 jt808-testkit = { path = "crates/jt808-testkit" }
 jt808-host = { path = "crates/jt808-host" }
-bytes = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 encoding_rs = "0.8"
