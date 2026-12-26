@@ -59,7 +59,7 @@ struct Inner {
     health: Arc<Mutex<DatabaseHealth>>,
     artifact_files: Arc<tokio::sync::RwLock<()>>,
     #[cfg(test)]
-    fail_next_commit: Arc<AtomicBool>,
+    fail_commit_when: Arc<Mutex<Option<&'static str>>>,
 }
 
 /// Blocking SQLite work runs on one owned OS thread. No connection or arbitrary
@@ -173,7 +173,7 @@ impl WorkspaceDatabase {
             health,
             artifact_files: Arc::new(tokio::sync::RwLock::new(())),
             #[cfg(test)]
-            fail_next_commit: Arc::new(AtomicBool::new(false)),
+            fail_commit_when: Arc::new(Mutex::new(None)),
         })))
     }
 
@@ -206,7 +206,14 @@ impl WorkspaceDatabase {
 
     #[cfg(test)]
     pub(crate) fn fail_next_commit(&self) {
-        self.0.fail_next_commit.store(true, Ordering::Release);
+        self.fail_next_commit_when("SELECT 1");
+    }
+
+    // 在提交前查询当前事务可见的未提交状态。只有匹配目标写入时才消耗一次性故障，
+    // 避免运行期间的后台事务先触发回滚。
+    #[cfg(test)]
+    pub(crate) fn fail_next_commit_when(&self, query: &'static str) {
+        *self.0.fail_commit_when.lock().unwrap() = Some(query);
     }
 
     pub(crate) async fn call<T: Send + 'static>(
@@ -221,15 +228,23 @@ impl WorkspaceDatabase {
         work: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         #[cfg(test)]
-        let fail = self.0.fail_next_commit.clone();
+        let fail = self.0.fail_commit_when.clone();
         self.enqueue(true, move |c| {
             let transaction = c
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(io_error)?;
             let value = work(&transaction)?;
             #[cfg(test)]
-            if fail.swap(false, Ordering::AcqRel) {
-                return Err(io_error("injected commit failure"));
+            {
+                let mut pending = fail.lock().unwrap();
+                if let Some(query) = *pending
+                    && transaction
+                        .query_row(query, [], |r| r.get::<_, bool>(0))
+                        .map_err(io_error)?
+                {
+                    *pending = None;
+                    return Err(io_error("injected commit failure"));
+                }
             }
             transaction.commit().map_err(io_error)?;
             Ok(value)
@@ -621,7 +636,7 @@ mod tests {
             .await
             .unwrap();
         db.call(seed).await.unwrap();
-        db.0.fail_next_commit.store(true, Ordering::Release);
+        db.fail_next_commit();
         assert!(
             db.transaction(|tx| {
                 tx.execute("UPDATE projects SET name='lost' WHERE id='pa'", [])

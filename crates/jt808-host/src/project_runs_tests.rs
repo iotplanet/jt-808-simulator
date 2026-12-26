@@ -989,14 +989,12 @@ async fn acceptance_is_atomic_detached_idempotent_and_freezes_revisions() {
     );
     let selected = f.project(&f.alice, "A", original.clone()).await;
     let request = start("same", vec![selected.clone()]);
-    f.db.fail_next_commit();
+    f.db.fail_next_commit_when(
+        "SELECT EXISTS(SELECT 1 FROM control_requests WHERE operation='start' AND request_id='same')",
+    );
     assert_eq!(
-        f.runs
-            .start(&f.alice, request.clone())
-            .await
-            .unwrap_err()
-            .category,
-        ErrorCategory::Io
+        f.runs.start(&f.alice, request.clone()).await.unwrap_err(),
+        io_error("injected commit failure")
     );
     assert_eq!(connections.load(Ordering::Relaxed), 0);
     assert!(
@@ -1030,8 +1028,21 @@ async fn acceptance_is_atomic_detached_idempotent_and_freezes_revisions() {
         "extra.json".into(),
         r#"{"formatVersion":1,"name":"new draft","steps":[]}"#.into(),
     );
-    f.db.fail_next_commit();
-    assert!(
+    f.db.fail_next_commit_when(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE name='changed' AND current_revision=2)",
+    );
+    // 模拟后台写入抢在项目保存之前提交，不能消耗本次保存的故障注入。
+    f.db.transaction(|tx| {
+        tx.execute(
+            "INSERT INTO workspace_meta VALUES ('unrelated-write', '1')",
+            [],
+        )
+        .map_err(io_error)?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(
         f.projects
             .save(
                 &f.alice,
@@ -1042,7 +1053,8 @@ async fn acceptance_is_atomic_detached_idempotent_and_freezes_revisions() {
                 changed.clone()
             )
             .await
-            .is_err()
+            .unwrap_err(),
+        io_error("injected commit failure")
     );
     let still = f
         .projects
@@ -1165,8 +1177,13 @@ async fn acceptance_is_atomic_detached_idempotent_and_freezes_revisions() {
         not_found()
     );
     let stopping = stop("stop", std::slice::from_ref(&selected));
-    f.db.fail_next_commit();
-    assert!(f.runs.stop(&f.alice, stopping.clone()).await.is_err());
+    f.db.fail_next_commit_when(
+        "SELECT EXISTS(SELECT 1 FROM control_requests WHERE operation='stop' AND request_id='stop')",
+    );
+    assert_eq!(
+        f.runs.stop(&f.alice, stopping.clone()).await.unwrap_err(),
+        io_error("injected commit failure")
+    );
     assert_ne!(
         f.runs.get(&f.alice, id.clone()).await.unwrap().lifecycle,
         RunLifecycle::Stopping
