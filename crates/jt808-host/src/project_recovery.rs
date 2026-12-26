@@ -80,6 +80,8 @@ impl Coordinator {
         candidate: &Candidate,
         remaining: Option<jt808_scenario::DurationValue>,
     ) -> Result<()> {
+        self.service
+            .check_terminal_capacity(std::iter::once(&candidate.config))?;
         let recovery = self.service.projects.recovery_config(&candidate.config)?;
         let mut prepared = self.service.projects.prepare(&recovery)?;
         // Plan and freeze the original accepted configuration first, then bound

@@ -41,7 +41,7 @@ impl Fixture {
             .authenticate(&accounts.login("bob", "test-password").await.unwrap().token)
             .await
             .unwrap();
-        let projects = ProjectService::new(&accounts, limits.terminals);
+        let projects = ProjectService::new(&accounts, crate::PROJECT_CONFIGURATION_LIMIT);
         let runs = ProjectRunService::open(projects.clone(), limits.clone())
             .await
             .unwrap();
@@ -102,7 +102,7 @@ impl Fixture {
         self.accounts = AccountService::new(self.db.clone(), Default::default())
             .await
             .unwrap();
-        self.projects = ProjectService::new(&self.accounts, self.limits.terminals);
+        self.projects = ProjectService::new(&self.accounts, crate::PROJECT_CONFIGURATION_LIMIT);
         // Recovery runs before any new login or browser/window attachment.
         self.runs = ProjectRunService::open(self.projects.clone(), self.limits.clone())
             .await
@@ -2054,6 +2054,14 @@ async fn recovery_uses_shared_capacity_records_each_result_and_stop_prevents_nex
     ];
     assert_eq!(states.iter().filter(|s| **s == "running").count(), 1);
     assert_eq!(states.iter().filter(|s| **s == "failed").count(), 1);
+    let failed = if states[0] == "failed" {
+        &a_state
+    } else {
+        &b_state
+    };
+    let error = &failed.recovery_result.as_ref().unwrap()["error"];
+    assert_eq!(error["code"], "project.terminalCapacity");
+    assert_eq!(error["messageParams"]["available"], "0");
     let (failed_user, failed_project) = if states[0] == "failed" {
         (&f.alice, &a)
     } else {
@@ -2324,4 +2332,115 @@ async fn manual_interactions_match_replies_keep_negative_ack_and_report_timeout(
         f.close().await;
         server.abort();
     }
+}
+
+#[tokio::test]
+async fn execution_limit_does_not_truncate_or_block_project_roundtrips() {
+    let (port, connections, server) = serving().await;
+    let f = Fixture::new(HostLimits {
+        terminals: 100,
+        ..Default::default()
+    })
+    .await;
+    let mut large = config(port, "10000");
+    large.profile.groups[0].range.end = PhoneNumber::new("19999").unwrap();
+    large.profile.groups[0].count = 101;
+    let mut p = f.project(&f.alice, "large", large.clone()).await;
+    f.projects
+        .save(
+            &f.alice,
+            p.project_id.clone(),
+            1,
+            "edited".into(),
+            "".into(),
+            large,
+        )
+        .await
+        .unwrap();
+    p.revision = 2;
+    let export = f
+        .projects
+        .export_project(&f.alice, p.project_id.clone())
+        .await
+        .unwrap();
+    let imported = f
+        .projects
+        .import_document(
+            &f.alice,
+            crate::ProjectImportRequest {
+                name: "copy".into(),
+                content: json!(export.document).to_string(),
+                resources: Default::default(),
+                profile: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        imported.project.revision.config.profile.groups[0].count,
+        101
+    );
+    let preview = f.runs.preview(&f.alice, vec![p.clone()]).await.unwrap_err();
+    let error = f
+        .runs
+        .start(&f.alice, start("large", vec![p]))
+        .await
+        .unwrap_err();
+    assert_eq!(preview, error);
+    assert_eq!(error.code.as_deref(), Some("project.terminalCapacity"));
+    assert_eq!(error.message_params["requested"], "101");
+    assert_eq!(error.message_params["available"], "100");
+    assert_eq!(connections.load(Ordering::Relaxed), 0);
+    f.close().await;
+    server.abort();
+}
+
+#[tokio::test]
+async fn preview_and_start_share_terminal_slots_across_accounts_and_projects() {
+    let (port, _, server) = serving().await;
+    let f = Fixture::new(HostLimits {
+        terminals: 2,
+        ..Default::default()
+    })
+    .await;
+    let a = f.project(&f.alice, "private", config(port, "1")).await;
+    let b = f.project(&f.bob, "one", config(port, "2")).await;
+    let mut udp = config(port, "3");
+    udp.profile.server.transport = jt808_scenario::Transport::Udp;
+    let c = f.project(&f.bob, "two", udp).await;
+    let pair = vec![b, c];
+    f.runs.preview(&f.bob, pair.clone()).await.unwrap();
+    let started = f
+        .runs
+        .start(&f.alice, start("a", vec![a.clone()]))
+        .await
+        .unwrap();
+    let preview = f.runs.preview(&f.bob, pair.clone()).await.unwrap_err();
+    let error = f
+        .runs
+        .start(&f.bob, start("pair", pair.clone()))
+        .await
+        .unwrap_err();
+    assert_eq!(preview, error);
+    assert_eq!(error.category, ErrorCategory::Capacity);
+    assert_eq!(
+        json!(error.message_params),
+        json!({"requested":"2","available":"1","limit":"2"})
+    );
+    assert!(!error.message.contains(f.alice.id()));
+    assert!(!error.message.contains(&a.project_id));
+    f.runs.stop(&f.alice, stop("stop", &[a])).await.unwrap();
+    f.finished(&f.alice, started.members[0].run_id.as_deref().unwrap())
+        .await;
+    assert_eq!(
+        f.runs
+            .start(&f.bob, start("retry", pair))
+            .await
+            .unwrap()
+            .members
+            .len(),
+        2
+    );
+    f.close().await;
+    server.abort();
 }

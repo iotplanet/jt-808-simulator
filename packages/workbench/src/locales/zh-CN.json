@@ -2859,6 +2859,7 @@
     "sessionExpired": "会话已失效，请重新登录。已经运行的项目继续执行。",
     "revisionConflict": "项目已有新修订。草稿仍保留，请比较最新修订后再保存。",
     "resourceConflict": "公共资源或引用项目已发生变化，请刷新后核对。未保存输入仍保留。",
+    "terminalCapacity": "本次申请 {{requested}} 台终端，执行端上限为 {{limit}} 台，当前可用 {{available}} 台。请减少终端数量或停止其他运行后重试。",
     "phoneOccupied": "号码 {{phone}} 在 {{target}} 已被占用，请更换号段或停止占用的运行。",
     "phoneOverlap": "选中的项目 {{previous}} 与 {{current}} 在 {{target}} 分配了相同号码 {{phone}}。请调整号段。",
     "controlConflict": "本次控制请求与当前状态或原请求发生冲突。请核对状态后处理原意图。",

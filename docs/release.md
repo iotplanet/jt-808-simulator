@@ -31,6 +31,10 @@ python3 scripts/release.py package --out artifacts/release/local
 python3 scripts/smoke-release.py artifacts/release/local
 ```
 
+官方构建固定为 100 台终端。构建脚本为三个入口设置编译期检查，混入大规模测试特性会导致构建失败。解包后会用 CLI 离线预检混合百台配置和 101 台超额配置，并检查 CLI 与 Web 均拒绝上调额度。发布前请确认所有制品来自通过检查的同一提交，移除先前不含限制的候选包。
+
+仅在自有或明确授权的隔离测试环境中，维护者可从源码显式选择 `jt808-host/large-scale` 构建特性，保留最多 10000 台的测试能力。默认构建、官方包和仓库内的默认容器构建均不启用此特性。自建版本也应从少量终端开始评估目标容量、流量和存储成本。
+
 在 Mac 上交叉编译另一个 Mac 架构时，先用 rustup 添加对应 target，给构建、打包、冒烟测试三个 Python 脚本都传入相同的 `--target x86_64-apple-darwin` 或 `--target aarch64-apple-darwin`，并使用不同的输出目录。执行 Intel 构建需要 Intel Mac 或可用的 Rosetta。交叉编译不替代原生验收。
 
 发行图标使用「藏帧」。修改 [app.svg](../apps/desktop/src-tauri/icons/app.svg) 后，在仓库根目录执行 `python3 scripts/generate-icon.py`，同步生成系统图标以及 Web 和 Desktop 入口的 `app.svg`、`app-7e.svg`。保留同级的 `digits` 和 `delimiter` 图层，生成脚本移除前者后得到「关于」中显示的 `7E`。两轮[设计原稿](brand/README.md)仅供查阅。

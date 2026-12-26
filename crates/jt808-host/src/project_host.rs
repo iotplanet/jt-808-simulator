@@ -303,7 +303,7 @@ impl ProjectHost {
                 } => LegacyMigrationService::unavailable(&accounts).await?,
             };
             let capabilities = options.execution_location.clone();
-            let projects = ProjectService::new(&accounts, options.limits.terminals);
+            let projects = ProjectService::new(&accounts, crate::PROJECT_CONFIGURATION_LIMIT);
             let events =
                 crate::project_events::ProjectEvents::new(database.clone(), options.events)?;
             let runs = ProjectRunService::open_at(

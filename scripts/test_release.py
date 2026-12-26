@@ -96,6 +96,7 @@ class Distributions(unittest.TestCase):
             self.assertEqual(set(release.filenames(current, 'linux', arch)), {'cli', 'web', 'deb'})
             self.assertEqual(set(release.filenames(current, 'windows', arch)), {'cli', 'web', 'nsis', 'portable'})
         notes = release.notes(current, 'org/repo')
+        self.assertIn('100 台终端', notes)
         for name in names:
             self.assertEqual(notes.count('/' + name + ')'), 1)
             self.assertNotRegex(name, r'\s')

@@ -2859,6 +2859,7 @@
     "sessionExpired": "工作階段已失效，請重新登入。已啟動的專案繼續執行。",
     "revisionConflict": "專案已有新修訂。草稿仍保留，請比較最新修訂後再儲存。",
     "resourceConflict": "共用資源或引用專案已變更，請重新整理後核對。未儲存的輸入仍保留。",
+    "terminalCapacity": "本次申請 {{requested}} 台終端，執行端上限為 {{limit}} 台，目前可用 {{available}} 台。請減少終端數量或停止其他執行後重試。",
     "phoneOccupied": "號碼 {{phone}} 在 {{target}} 已被占用，請更換號段或停止占用的執行。",
     "phoneOverlap": "選取的專案 {{previous}} 與 {{current}} 在 {{target}} 分配了相同號碼 {{phone}}。請調整號段。",
     "controlConflict": "本次控制請求與目前狀態或原請求發生衝突。請核對狀態後處理原意圖。",

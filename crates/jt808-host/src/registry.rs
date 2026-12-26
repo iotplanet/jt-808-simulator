@@ -18,6 +18,22 @@ use std::{
 };
 use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 
+/// Configuration validation stays bounded independently of runtime admission.
+pub(crate) const PROJECT_CONFIGURATION_LIMIT: u64 = 10_000;
+
+/// Shared by CLI, Web and Desktop. Runtime settings can only lower this limit.
+pub const TERMINAL_LIMIT: u64 = if cfg!(feature = "large-scale") {
+    PROJECT_CONFIGURATION_LIMIT
+} else {
+    100
+};
+
+// Fail the official build even if Cargo features are unified through another target.
+const _: () = assert!(
+    option_env!("JT808_OFFICIAL_BUILD").is_none() || TERMINAL_LIMIT == 100,
+    "official distributions require the 100-terminal limit"
+);
+
 #[derive(Debug, Clone)]
 pub struct HostLimits {
     pub active_tasks: usize,
@@ -34,11 +50,22 @@ pub struct HostLimits {
     pub replay_retention: usize,
     pub task_retention: usize,
 }
+impl HostLimits {
+    pub(crate) fn validate_terminal_limit(&self) -> Result<()> {
+        if !(1..=TERMINAL_LIMIT).contains(&self.terminals) {
+            return Err(invalid(
+                format!("terminal limit must be in 1..={TERMINAL_LIMIT}"),
+                "limits.terminals",
+            ));
+        }
+        Ok(())
+    }
+}
 impl Default for HostLimits {
     fn default() -> Self {
         Self {
             active_tasks: 8,
-            terminals: 10_000,
+            terminals: TERMINAL_LIMIT,
             upload_bytes: 10 * 1024 * 1024,
             event_retention: 2000,
             event_queue: 1024,
@@ -715,8 +742,8 @@ impl HostRegistry {
         execution_location: String,
         limits: HostLimits,
     ) -> Result<Self> {
+        limits.validate_terminal_limit()?;
         if limits.active_tasks == 0
-            || limits.terminals == 0
             || limits.event_queue == 0
             || limits.event_retention == 0
             || limits.replay_retention == 0

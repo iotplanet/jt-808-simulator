@@ -33,7 +33,9 @@ struct Args {
     session_seconds: u64,
     #[arg(long, default_value_t = 8)]
     max_active_tasks: usize,
-    #[arg(long, default_value_t = HostLimits::default().terminals)]
+    /// Maximum active terminals shared by all accounts and projects (may only lower the build limit).
+    #[arg(long, default_value_t = jt808_host::TERMINAL_LIMIT,
+        value_parser = clap::value_parser!(u64).range(1..=jt808_host::TERMINAL_LIMIT))]
     max_terminals: u64,
     #[arg(long, default_value_t = 10485760)]
     max_upload_bytes: usize,
@@ -248,4 +250,21 @@ async fn shutdown_signal() {
     }
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_limit_can_only_be_reduced() {
+        let limit = jt808_host::TERMINAL_LIMIT;
+        assert_eq!(Args::try_parse_from(["web"]).unwrap().max_terminals, limit);
+        let parse =
+            |value: u64| Args::try_parse_from(["web", "--max-terminals", &value.to_string()]);
+        assert!(parse(0).is_err());
+        assert!(parse(limit + 1).is_err());
+        assert_eq!(parse(1).unwrap().max_terminals, 1);
+        assert_eq!(parse(limit).unwrap().max_terminals, limit);
+    }
 }

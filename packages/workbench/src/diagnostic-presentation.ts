@@ -13,6 +13,7 @@ const codes:Record<string,{key:string;params:readonly string[]}>={
  'session.changed':{key:'sessionChanged',params:[]},
  'project.revisionConflict':{key:'revisionConflict',params:[]},
  'resource.conflict':{key:'resourceConflict',params:[]},
+ 'project.terminalCapacity':{key:'terminalCapacity',params:['requested','limit','available']},
  'project.phoneOccupied':{key:'phoneOccupied',params:['phone','target']},
  'project.phoneOverlap':{key:'phoneOverlap',params:['phone','target','previous','current']},
  'control.conflict':{key:'controlConflict',params:[]},

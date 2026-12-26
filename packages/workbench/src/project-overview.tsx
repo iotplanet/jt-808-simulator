@@ -1,5 +1,7 @@
 import {useWorkbenchTranslation} from './localization-react';
 import {formatNumber,translate as t} from './localization.ts';
+import {hostError} from './contracts';
+import {diagnosticPresentation} from './diagnostic-presentation';
 import {InlineAlert} from './inline-alert';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Alert} from '@heroui/react/alert';
@@ -51,6 +53,8 @@ export function ProjectOverview({adapter,project,draft,update,perform,busy,onRel
  const duration=execution.duration;
  const durationText=duration.mode==='continuous'?t('overview:continuous'):duration.duration.replace(/^(\d+)(ms|s|m|h)$/,(_match,amount:string,unit:string)=>`${amount} ${t(`common:units.${unit}`)}`)||t('overview:missing');
  const run=project.activeRun,runColor=run?.lifecycle==='running'?'success':run?'warning':'default';
+ const result=intent?.recoveryResult;
+ const recoveryError=result&&typeof result==='object'&&'error' in result&&result.status==='failed'?hostError(result.error).detail:undefined;
  const recovery=execution.recovery,conflict=draft.baseRevision!==project.revision;
  return <section className="project-overview" aria-label={t('shell:overview')}>
   <header className="overview-heading">
@@ -90,6 +94,7 @@ export function ProjectOverview({adapter,project,draft,update,perform,busy,onRel
      <div className="overview-recovery-toggle"><Switch aria-label={t('overview:autoRun')} isSelected={project.autoRunOnHostStart} isDisabled={busy} onChange={enabled=>void perform(()=>adapter.call('projectAutoRun',{projectId:project.id,enabled}),t('overview:autoRunNotice'))}><Switch.Content><Switch.Control><Switch.Thumb/></Switch.Control><Label>{t('overview:autoRun')}</Label></Switch.Content><Description>{t('overview:autoRunHint')}</Description></Switch></div>
      <dl className="overview-recovery-facts"><div><dt>{t('overview:durableIntent')}</dt><dd><Chip size="sm" variant="soft" color={intent?.desiredState==='running'?'success':'default'}>{intent?intent.desiredState==='running'?t('overview:keepRunning'):t('overview:keepStopped'):t('common:units.loading')}</Chip><span className="overview-generation">{t('overview:generation',{value:intent?.controlGeneration??'—'})}</span></dd></div><div><dt>{t('projects:safeRecovery')}</dt><dd>{recovery.source==='scenario'?<code>{recovery.reference||t('shell:notSet')}</code>:<Chip size="sm" variant="soft" color={recovery.source==='builtin'?'accent':'default'}>{recovery.source==='builtin'?t('overview:builtinRecovery'):t('overview:recoveryDisabled')}</Chip>}</dd></div></dl>
      <div className="overview-recovery-note"><RotateCcw size={15}/><p>{t('overview:recoveryHint')}</p></div>
+     {recoveryError?.code==='project.terminalCapacity'&&<InlineAlert status="warning" title={t('overview:lastRecovery')}>{diagnosticPresentation(recoveryError).message}</InlineAlert>}
      {intent?.recoveryResult&&<Details stateId="project-overview:details:1" className="overview-recovery-result" summary={<>{t('overview:lastRecovery')}</>}><JsonView stateId="project-overview:jsonview:2" value={intent.recoveryResult}/></Details>}
     </Card.Content>
    </Card>

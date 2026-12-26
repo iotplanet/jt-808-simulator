@@ -2859,6 +2859,7 @@
     "sessionExpired": "Your session has expired. Sign in again. Existing projects keep running.",
     "revisionConflict": "The project has a newer revision. Your draft is preserved; compare the latest revision before saving again.",
     "resourceConflict": "The shared resource or a referencing project has changed. Refresh and review it; unsaved input is preserved.",
+    "terminalCapacity": "Requested {{requested}} terminals. This host allows {{limit}} in total and has {{available}} available. Reduce the terminal count or stop other runs and try again.",
     "phoneOccupied": "Phone {{phone}} is already in use at {{target}}. Choose another range or stop the existing run.",
     "phoneOverlap": "Selected projects {{previous}} and {{current}} both allocate phone {{phone}} at {{target}}. Adjust their ranges.",
     "controlConflict": "This control request conflicts with the current state or the original request. Review the state and resolve the original intent.",

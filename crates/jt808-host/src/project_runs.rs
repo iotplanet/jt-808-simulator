@@ -213,8 +213,8 @@ impl ProjectRunService {
         execution_location: String,
         timing_diagnostics_enabled: bool,
     ) -> Result<Self> {
+        limits.validate_terminal_limit()?;
         if limits.active_tasks == 0
-            || limits.terminals == 0
             || limits.event_queue == 0
             || limits.event_retention == 0
             || limits.event_bytes == 0
@@ -322,6 +322,59 @@ impl ProjectRunService {
             .map_err(io_error)?;
         waiting.await.map_err(io_error)?
     }
+    // Count the whole selection before expanding phone ranges or preparing scenarios.
+    // Previews never reserve slots. The coordinator rechecks at acceptance.
+    async fn load_selection(
+        &self,
+        user: &AuthenticatedUser,
+        selections: &[ProjectSelection],
+    ) -> Result<Vec<crate::ProjectDetails>> {
+        let mut projects = Vec::with_capacity(selections.len());
+        for selected in selections {
+            projects.push(
+                self.projects
+                    .get(user, selected.project_id.clone(), Some(selected.revision))
+                    .await?,
+            );
+        }
+        self.check_terminal_capacity(projects.iter().map(|p| &p.revision.config))?;
+        Ok(projects)
+    }
+
+    fn check_terminal_capacity<'a>(
+        &self,
+        configs: impl Iterator<Item = &'a ProjectConfig>,
+    ) -> Result<()> {
+        let requested = configs
+            .flat_map(|c| &c.profile.groups)
+            .map(|g| u64::from(g.count))
+            .sum();
+        self.check_terminal_count(requested)
+    }
+
+    fn check_terminal_count(&self, requested: u64) -> Result<()> {
+        let used = self
+            .active
+            .lock()
+            .expect("active runs")
+            .values()
+            .map(|a| a.terminals)
+            .sum::<u64>();
+        let limit = self.limits.terminals;
+        let available = limit.saturating_sub(used);
+        if requested > available {
+            return Err(SimulatorError::new(
+                ErrorCategory::Capacity,
+                format!("requested {requested} terminals, {available} available on this host (limit {limit})"),
+            )
+            .with_code("project.terminalCapacity")
+            .with_param("requested", requested.to_string())
+            .with_param("available", available.to_string())
+            .with_param("limit", limit.to_string()));
+        }
+        Ok(())
+    }
+
     pub async fn preview(
         &self,
         user: &AuthenticatedUser,
@@ -330,13 +383,9 @@ impl ProjectRunService {
         validate_ids("preview", selections.iter().map(|p| p.project_id.as_str()))?;
         let mut reservations = BTreeMap::new();
         let mut output = Vec::new();
-        for selected in selections {
-            let config = self
-                .projects
-                .get(user, selected.project_id.clone(), Some(selected.revision))
-                .await?
-                .revision
-                .config;
+        let projects = self.load_selection(user, &selections).await?;
+        for (selected, project) in selections.into_iter().zip(projects) {
+            let config = project.revision.config;
             let prepared = self.projects.prepare(&config)?;
             for reservation in plan_reservations(&prepared) {
                 if let Some(previous) =
@@ -1090,12 +1139,11 @@ impl Coordinator {
         self.release_persisted().await?;
         let mut prepared_projects = Vec::new();
         let mut combined = BTreeMap::new();
-        for selected in &request.projects {
-            let project = self
-                .service
-                .projects
-                .get(&user, selected.project_id.clone(), Some(selected.revision))
-                .await?;
+        let projects = self
+            .service
+            .load_selection(&user, &request.projects)
+            .await?;
+        for (selected, project) in request.projects.iter().zip(projects) {
             if project.summary.active_run.is_some() {
                 return Err(conflict("project already has an active run"));
             }
@@ -1348,18 +1396,16 @@ impl Coordinator {
         }
     }
     fn check_capacity(&self, projects: &[PreparedProject]) -> Result<()> {
-        let active = self.service.active.lock().expect("active runs");
-        let used = active.values().map(|a| a.terminals).sum::<u64>();
         let requested = projects
             .iter()
             .map(|p| p.prepared.plan.total_terminals)
-            .sum::<u64>();
-        if active.len() + projects.len() > self.limits.active_tasks
-            || used.saturating_add(requested) > self.limits.terminals
-        {
+            .sum();
+        self.service.check_terminal_count(requested)?;
+        let active = self.service.active.lock().expect("active runs");
+        if active.len() + projects.len() > self.limits.active_tasks {
             return Err(SimulatorError::new(
                 ErrorCategory::Capacity,
-                "host run or terminal capacity exceeded",
+                "host active project capacity exceeded",
             ));
         }
         for project in projects {

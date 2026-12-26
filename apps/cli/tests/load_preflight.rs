@@ -264,3 +264,46 @@ fn file_group_targets_override_cli_defaults_and_roundtrip_without_expanding_inhe
     );
     assert_eq!(output["networkOpened"], false);
 }
+
+#[test]
+fn mixed_groups_share_the_build_limit_and_overrides_only_reduce_it() {
+    let limit = jt808_host::TERMINAL_LIMIT;
+    let first = format!("version=2011,range=10000-19999,count={limit},transport=tcp");
+    let extra = "version=2019,range=20000-20000,count=1,transport=udp";
+    for cap in ["0".to_owned(), (limit + 1).to_string()] {
+        let result = cli(&[
+            "load",
+            "--group",
+            &first,
+            "--dry-run",
+            "--max-terminals",
+            &cap,
+        ]);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&result.stderr).contains("--max-terminals"));
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    for flags in [&["--dry-run"][..], &[]] {
+        let mut args = vec!["load", "--port", &port, "--group", &first, "--group", extra];
+        args.extend_from_slice(flags);
+        let result = cli(&args);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&result.stderr).contains(&format!("exceed limit {limit}")));
+    }
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    let reduced = cli(&[
+        "load",
+        "--group",
+        &first,
+        "--dry-run",
+        "--max-terminals",
+        "1",
+    ]);
+    assert_eq!(reduced.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&reduced.stderr).contains("exceed limit 1"));
+}

@@ -49,19 +49,20 @@ async function dragScenarioStep(page:Page,id:string,target:Locator,edge:'before'
  await expect(page.locator('.scenario-drag-preview')).toHaveCount(0);
 }
 async function expectFit(page:Page){const layout=await page.evaluate(()=>({viewport:innerWidth,width:document.documentElement.scrollWidth,overflow:Array.from(document.querySelectorAll('body *')).map(el=>({tag:el.tagName,cls:el.className,right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width})).filter(el=>el.width>0&&el.right>innerWidth+2).slice(0,12)}));expect(layout.width,JSON.stringify(layout)).toBeLessThanOrEqual(layout.viewport);}
-function config(){const c=structuredClone(initialProject);c.profile.server.port=7626;c.serverDefaults={host:'127.0.0.1',tcpPort:7626,udpPort:7627};c.profile.rampUp='0s';c.profile.groups[1].server={transport:'udp'};c.execution.duration={mode:'continuous'};return c;}
-test('real mixed three-edition 100 terminals, bounded monitor, drafts and independent project controls',async({page})=>{
+// Keep load fixtures independent of the small new-project defaults.
+function config(counts=[30,30,40]){const c=structuredClone(initialProject);c.profile.groups.forEach((group,i)=>{group.count=counts[i];});c.profile.server.port=7626;c.serverDefaults={host:'127.0.0.1',tcpPort:7626,udpPort:7627};c.profile.rampUp='0s';c.profile.groups[1].server={transport:'udp'};c.execution.duration={mode:'continuous'};return c;}
+test('real mixed three-edition 100 terminals across two projects, bounded monitor, drafts and independent project controls',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await register(page,`a-${Date.now()}`);
- const a=await rpc(page,'projectCreate',{name:'混合百终端',description:'真实 TCP / UDP mock',config:config()});
- const other=config();other.profile.groups=other.profile.groups.map((g,i)=>({...g,range:{start:i===2?'00000000025800000001':i===1?'023900000001':'023800000001',end:i===2?'00000000025800000040':i===1?'023900000030':'023800000030'}}));
+ const a=await rpc(page,'projectCreate',{name:'混合主项目',description:'真实 TCP / UDP mock',config:config([29,29,39])});
+ const other=config([1,1,1]);other.profile.groups=other.profile.groups.map((g,i)=>({...g,range:{start:i===2?'00000000025800000001':i===1?'023900000001':'023800000001',end:i===2?'00000000025800000040':i===1?'023900000030':'023800000030'}}));
  const b=await rpc(page,'projectCreate',{name:'独立项目 B',description:'',config:other});
- await page.getByRole('treeitem',{name:'混合百终端'}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();
+ await page.getByRole('treeitem',{name:'混合主项目'}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();
  await page.getByRole('button',{name:'编辑分组 3',exact:true}).click();await page.getByLabel('分组 3 起始号码',{exact:true}).fill('00000000015800000001');await page.getByLabel('公共主机').fill('draft.example.test');
- await page.getByRole('treeitem',{name:'独立项目 B'}).click();await page.getByRole('treeitem',{name:/混合百终端/}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.getByLabel('公共主机')).toHaveValue('draft.example.test');
+ await page.getByRole('treeitem',{name:'独立项目 B'}).click();await page.getByRole('treeitem',{name:/混合主项目/}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.getByLabel('公共主机')).toHaveValue('draft.example.test');
  await page.getByRole('button',{name:'启动已保存修订',exact:true}).click();await expect(page.getByRole('heading',{name:'终端监控',exact:true})).toBeVisible();
  const run=await expect.poll(async()=>{const p=await rpc(page,'projectGet',{projectId:a.summary.id});return p.summary.activeRun?.id;}).not.toBeUndefined();
  const active=(await rpc(page,'projectGet',{projectId:a.summary.id})).summary.activeRun.id;
- await expect.poll(async()=>{const m=await rpc(page,'runMonitor',{runId:active});return m.snapshot.terminals.filter((t:any)=>t.state==='online').length;}).toBe(100);
+ await expect.poll(async()=>{const m=await rpc(page,'runMonitor',{runId:active});return m.snapshot.terminals.filter((t:any)=>t.state==='online').length;}).toBe(97);
  await expect(page.getByRole('toolbar',{name:'项目操作',exact:true}).getByRole('button',{name:'停止',exact:true})).toHaveClass(/(?:^|\s)button--danger(?:\s|$)/);
  await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(20);
  await packetDetails(page);await page.getByRole('tablist',{name:'报文详情内容',exact:true}).getByRole('tab',{name:'原始 Hex',exact:true}).click();await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toBeVisible();
@@ -70,9 +71,10 @@ test('real mixed three-edition 100 terminals, bounded monitor, drafts and indepe
  for(const theme of ['dark','light']){await choose(page,'主题',theme);await page.screenshot({animations:'disabled',path:`artifacts/ui/projects-${theme}-monitor.png`});}
  await page.getByRole('treeitem',{name:'独立项目 B'}).click();await expect(page.getByText('独立项目 B',{exact:true}).first()).toBeVisible();expect((await rpc(page,'runGet',{runId:active})).lifecycle).toBe('running');
  const startB=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'start-b',projects:[{projectId:b.summary.id,revision:1}]});expect(startB.members[0].runId).toBeTruthy();
- await page.getByRole('treeitem',{name:'混合百终端'}).click();const stopStart=Date.now();await stopProject(page);await expect(page.getByRole('status').filter({hasText:'停止意图已提交'})).toBeVisible();const stopAcceptedMs=Date.now()-stopStart;await expect.poll(async()=>(await rpc(page,'runGet',{runId:active})).lifecycle).toBe('finished');expect((await rpc(page,'runGet',{runId:startB.members[0].runId})).lifecycle).toBe('running');
+ await expect.poll(async()=>(await rpc(page,'dashboard',{})).live.online).toBe(100);
+ await page.getByRole('treeitem',{name:'混合主项目'}).click();const stopStart=Date.now();await stopProject(page);await expect(page.getByRole('status').filter({hasText:'停止意图已提交'})).toBeVisible();const stopAcceptedMs=Date.now()-stopStart;await expect.poll(async()=>(await rpc(page,'runGet',{runId:active})).lifecycle).toBe('finished');expect((await rpc(page,'runGet',{runId:startB.members[0].runId})).lifecycle).toBe('running');
  await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-b',projectIds:[b.summary.id]});
- await mkdir('artifacts/validation',{recursive:true});await writeFile('artifacts/validation/project-ui-timing.json',JSON.stringify({at:new Date().toISOString(),terminals:100,transport:['tcp','udp'],versions:['2011','2013','2019'],configurationSwitchMs:timings,editingMs:editTimings,stopAcceptedMs,terminalRows:20,packetPageLimit:30,errors},null,2));expect(errors).toEqual([]);
+ await mkdir('artifacts/validation',{recursive:true});await writeFile('artifacts/validation/project-ui-timing.json',JSON.stringify({at:new Date().toISOString(),terminals:97,peakAcrossProjects:100,transport:['tcp','udp'],versions:['2011','2013','2019'],configurationSwitchMs:timings,editingMs:editTimings,stopAcceptedMs,terminalRows:20,packetPageLimit:30,errors},null,2));expect(errors).toEqual([]);
 });
 test('revision conflicts keep the draft, exports round-trip exact resources, logout isolates the next account',async({page})=>{
  await register(page,`owner-${Date.now()}`);const c=config();c.resources['scenes/exact.json']='{"formatVersion":1,"name":"exact","variables":{"seed":18446744073709551615},"steps":[]}';
@@ -99,6 +101,11 @@ test('UI creates, copies and controls projects as a group; active delete is reje
  await register(page,`crud-${Date.now()}`);await page.getByLabel('新建项目',{exact:true}).click();await page.getByLabel('项目名称',{exact:true}).fill('界面创建');await page.getByRole('button',{name:'创建项目',exact:true}).click();await expect(page.getByRole('heading',{name:'终端配置',exact:true})).toBeVisible();await page.keyboard.press('Alt+1');await expect(page.getByLabel('编辑项目名称')).toHaveValue('界面创建');
  await page.locator('.current-project').getByRole('button',{name:'项目概览',exact:true}).click();await projectAction(page,'复制项目');await page.getByLabel('项目名称',{exact:true}).fill('界面副本');await page.getByRole('button',{name:'创建副本',exact:true}).click();await expect(page.getByRole('treeitem',{name:'界面副本'})).toBeVisible();
  const projects=await rpc(page,'projectList',{offset:0,limit:50});
+ for(const project of projects){
+  const created=await rpc(page,'projectGet',{projectId:project.id});
+  expect(created.revision.config.profile.groups.map((g:any)=>g.count)).toEqual([1,1,1]);
+  expect(created.summary.autoRunOnHostStart).toBe(false);expect(created.summary.activeRun).toBeNull();
+ }
  for(const [i,p]of projects.entries()){const c=config();c.profile.groups=[{name:'single',version:'2019',range:{start:`0000000000000000000${i+1}`,end:`0000000000000000000${i+1}`},count:1}];await rpc(page,'projectSave',{projectId:p.id,expectedRevision:1,name:p.name,description:'',config:c});}
  await expect(page.getByRole('treeitem',{name:'界面创建',exact:true}).locator('.project-tree-state')).toHaveAttribute('title',/已保存配置 r2/);
  for(const p of projects)await setChecked(page,`选中项目 ${p.name}`);
@@ -143,6 +150,38 @@ test('project editors retain invalid inputs, codec drafts and frozen revisions; 
  await page.setViewportSize({width:800,height:720});await choose(page,'主题','system');await page.emulateMedia({colorScheme:'light'});await expect(page.locator('html')).toHaveAttribute('data-theme','light');await page.emulateMedia({colorScheme:'dark'});await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
  await expectFit(page);await expect(page.getByRole('toolbar',{name:'项目操作',exact:true})).toBeInViewport();
  }finally{await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-editor',projectIds:[a.summary.id]});}
+});
+
+test('oversized projects remain editable but cannot pass preflight or start',async({page})=>{
+ await register(page,`capacity-${Date.now()}`);
+ const c=config();c.profile.groups[0].range.end='013800000031';c.profile.groups[0].count=31;
+ const p=await rpc(page,'projectCreate',{name:'超额项目',description:'',config:c});
+ await page.getByRole('treeitem',{name:'超额项目',exact:true}).click();
+ await projectAction(page,'预检');
+ const message='本次申请 101 台终端，执行端上限为 100 台，当前可用 100 台';
+ await expect(page.getByRole('alert').filter({hasText:message}).first()).toBeVisible();
+ const rejected=page.waitForResponse(r=>r.url().endsWith('/api/v1/rpc')&&r.request().postDataJSON()?.operation==='projectsStart');
+ await page.getByRole('button',{name:'启动已保存修订',exact:true}).click();
+ const response=await rejected;
+ expect(response.status()).toBe(429);expect(await response.json()).toMatchObject({code:'project.terminalCapacity',messageParams:{requested:'101',limit:'100',available:'100'}});
+ const saved=await rpc(page,'projectGet',{projectId:p.summary.id});
+ expect(saved.summary.activeRun).toBeNull();expect(saved.revision.config.profile.groups[0].count).toBe(31);
+});
+
+test('a saved ten-thousand-terminal project round-trips without allocating run slots',async({page})=>{
+ await register(page,`large-config-${Date.now()}`);
+ const c=config();c.profile.groups=[{...c.profile.groups[2],range:{start:'00000000015800000001',end:'00000000015800010000'},count:10000}];
+ const p=await rpc(page,'projectCreate',{name:'旧版配置',description:'',config:c});
+ const projectId=p.summary.id;
+ await rpc(page,'projectSave',{projectId,expectedRevision:1,name:'已编辑',description:'',config:c});
+ const {document}=await rpc(page,'projectExport',{projectId});
+ expect(document.config.profile.groups).toEqual(c.profile.groups);
+ const {project}=await rpc(page,'projectImport',{name:'重新导入',content:JSON.stringify(document),resources:{},profile:null});
+ expect(project.revision.config.profile.groups).toEqual(c.profile.groups);
+ expect(project.summary.activeRun).toBeNull();
+ const small=await rpc(page,'projectCreate',{name:'可用额度',description:'',config:config()});
+ const [preview]=await rpc(page,'projectsPreview',{projects:[{projectId:small.summary.id,revision:1}]});
+ expect(preview.plan.totalTerminals).toBe(100);
 });
 
 test('group preflight rejection leaves every project stopped and shows no accepted members',async({page})=>{
@@ -229,8 +268,10 @@ test('ten thousand historical segments load only one page and recovery links rem
 
 test('monitor, expanded preflight and run drawer fit resized windows without outer scrolling',async({page})=>{
  await register(page,`layout-${Date.now()}`);const p=await rpc(page,'projectCreate',{name:'布局回归百终端',description:'',config:config()});
- await page.getByRole('treeitem',{name:'布局回归百终端'}).click();await page.getByRole('button',{name:'启动已保存修订',exact:true}).click();await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(20);
- try{await projectAction(page,'预检');const preview=page.locator('.project-main>.project-bottom').filter({hasText:'运行预检'});await expect(preview).toBeVisible();await expect(preview.locator('.json-view')).toBeVisible();
+ await page.getByRole('treeitem',{name:'布局回归百终端'}).click();await projectAction(page,'预检');
+ await expect(page.locator('.project-main>.project-bottom')).toBeVisible();
+ await page.getByRole('button',{name:'启动已保存修订',exact:true}).click();await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(20);
+ try{const preview=page.locator('.project-main>.project-bottom').filter({hasText:'运行预检'});await expect(preview).toBeVisible();await expect(preview.locator('.json-view')).toBeVisible();
  for(const theme of ['dark','light']){
   await choose(page,'主题',theme);
   for(const [width,height] of [[1440,960],[1440,600],[1440,1080],[800,900]]){

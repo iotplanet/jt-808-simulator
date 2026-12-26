@@ -26,6 +26,7 @@ def build(target=None, offline=False):
     system, _ = native_platform(target)
     pnpm = shutil.which('pnpm') or 'pnpm'
     env = os.environ.copy()
+    env['JT808_OFFICIAL_BUILD'] = '1'
     # 用分隔符传给 Cargo，保留包含空格的 Windows 用户目录和额外编译选项。
     flags = env.get('CARGO_ENCODED_RUSTFLAGS')
     flags = flags.split('\x1f') if flags else env.get('RUSTFLAGS', '').split()

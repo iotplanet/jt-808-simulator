@@ -76,6 +76,25 @@ def smoke_windows(folder, temp):
             app.wait(timeout=10)
 
 
+def check_terminal_limit(cli, web, work):
+    # 所有检查只解析参数或执行离线预检，意外使用大容量构建也不会建立连接。
+    load = [cli, 'load', '--dry-run', '--profile', 'examples/load/mixed-tcp-udp.json']
+    preview = json.loads(run(work, *load))
+    if preview['plan']['totalTerminals'] != 100 or preview['networkOpened']:
+        raise ValueError('百终端混合配置预检异常')
+    for command in (load, [web, '--capabilities']):
+        run(work, *command, '--max-terminals', '100')
+        result = subprocess.run([*command, '--max-terminals', '101'], cwd=work,
+                                capture_output=True, timeout=30)
+        if result.returncode != 2 or b'--max-terminals' not in result.stderr:
+            raise ValueError(f'{command[0].name} 未正确拒绝超过发行上限的参数')
+    result = subprocess.run([cli, 'load', '--dry-run', '--group',
+                             'version=2013,range=10000-10100,count=101'],
+                            cwd=work, capture_output=True, timeout=30)
+    if result.returncode != 2 or json.loads(result.stderr).get('path') != 'groups':
+        raise ValueError('CLI 未正确拒绝 101 台终端的运行计划')
+
+
 def smoke(folder, target=None, strict=False):
     system, arch = native_platform(target)
     version = check()
@@ -108,8 +127,7 @@ def smoke(folder, target=None, strict=False):
             assert run(app, app / (name + ext), '--version').strip() == f'{name} {version}'
         assert subprocess.check_output([binaries[0], '--licenses'], cwd=root, timeout=30) == (cli / FILE).read_bytes()
         run(cli, cli / ('jt808-simulator' + ext), 'verify', 'fixtures', 'examples/fixtures')
-        run(cli, cli / ('jt808-simulator' + ext), 'load', '--profile',
-            'examples/load/mixed-tcp-udp.json', '--dry-run')
+        check_terminal_limit(binaries[0], binaries[1], cli)
         server = subprocess.Popen([web / ('jt808-simulator-web' + ext), '--port', '0',
                                    '--static-dir', 'web', '--data-dir', 'data'],
                                   cwd=web, stderr=subprocess.PIPE, encoding='utf-8')

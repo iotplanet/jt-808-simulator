@@ -145,6 +145,8 @@ pub struct LoadArgs {
     pub scenario: Option<String>,
     #[arg(long)]
     pub dry_run: bool,
-    #[arg(long, default_value_t = 100_000)]
+    /// Maximum terminals across all groups in this run (may only lower the build limit).
+    #[arg(long, default_value_t = jt808_host::TERMINAL_LIMIT,
+        value_parser = clap::value_parser!(u64).range(1..=jt808_host::TERMINAL_LIMIT))]
     pub max_terminals: u64,
 }

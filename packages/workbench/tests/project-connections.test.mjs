@@ -48,3 +48,12 @@ test('legacy drafts preserve other targets when enabling defaults and infer pinn
  const newGroup=inheritGroupServer(pinned,0,'udp');
  assert.equal(groupServer(newGroup,0).port,3721,'an older pinned mixed snapshot retains its concrete UDP port');
 });
+
+test('a new project uses a small finite loopback run covering all editions and both transports',()=>{
+ const {profile,execution}=initialProject;
+ assert.deepEqual(execution.duration,{mode:'finite',duration:'60s'});
+ assert.equal(profile.rampUp,'1s');
+ assert.deepEqual(profile.groups.map((g,i)=>[g.version,g.count,groupServer(initialProject,i).transport,groupServer(initialProject,i).host]),[
+  ['2011',1,'tcp','127.0.0.1'],['2013',1,'udp','127.0.0.1'],['2019',1,'tcp','127.0.0.1'],
+ ]);
+});

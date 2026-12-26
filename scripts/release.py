@@ -180,6 +180,7 @@ def matrix(version):
 def notes(version, repository):
     base = f'https://github.com/{repository}/releases/download/v{version}/'
     lines = ['JT/T 808 终端模拟器，支持 2011、2013、2019 和混合 TCP/UDP 模拟。', '',
+             '发行包最多同时模拟 100 台终端，CLI 按单次运行计算，Web 和 Desktop 按单个执行端合计。仅用于自有或已获授权的服务端。', '',
              '| 系统 | 架构 | Desktop | CLI | Web |', '|---|---|---|---|---|']
     for system, arch in itertools.product(PLATFORMS, ARCHES):
         files = filenames(version, system, arch)

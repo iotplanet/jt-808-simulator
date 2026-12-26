@@ -45,3 +45,13 @@ test('local validation requires its explicit code and all range parameters',()=>
   assert.ok(view.message.includes('用户原文'));assert.ok(view.message.includes('2019'));assert.ok(view.message.includes('21'));assert.ok(!view.message.includes('{{'));
  }
 });
+
+test('terminal capacity diagnostics show the request, host limit and remaining slots in every language',()=>{
+ const error={category:'capacity',code:'project.terminalCapacity',message:'raw',messageParams:{requested:'41',limit:'100',available:'40'}};
+ for(const {id} of languages){
+  selectWorkbenchLanguage(id);
+  const view=diagnosticPresentation(error);
+  for(const value of Object.values(error.messageParams))assert.ok(view.message.includes(value));
+  assert.deepEqual(JSON.parse(view.detail),error);
+ }
+});

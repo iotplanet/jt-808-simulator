@@ -2,6 +2,10 @@
 
 选择与系统和 CPU 一致的发行文件。Apple Silicon 使用 macOS arm64，Intel Mac 使用 macOS x64。Windows 和 Linux 也按 x64 或 arm64 分发。请从项目官方 Release 获取发行包和 SHA256SUMS，核对校验值。只在有授权的环境中连接和压测。
 
+## 运行额度
+
+发行包最多同时模拟 100 台终端。CLI 按单次运行计算，Web 和 Desktop 按单个执行端的所有账号、项目和分组合计。空白项目默认配置 3 台，已有配置保持原样。超过额度的项目仍可编辑和导出，启动或自动恢复前请先调低数量。升级时请确认 CLI 和 Web 的 `--max-terminals` 在 1 至 100 之间，或省略该参数。
+
 ## 查看许可
 
 CLI 和 Web 压缩包、Windows 绿色版在程序旁附有 `THIRD_PARTY_LICENSES.txt`。CLI 请保留该文件，`--licenses` 会从可执行文件所在目录读取。
