@@ -7,7 +7,7 @@
 - Rust：485 个外部包版本，包含解析元数据中的平台及构建依赖。
 - JavaScript：124 个已安装的外部包版本，包含工作区的开发依赖和本机可选包；其他目标平台须重新检查。
 - `Cargo.lock` SHA-256：`86563d1a508164f2e88553580406603006dffcd852d008f8c998646f08a013dc`。
-- `pnpm-lock.yaml` SHA-256：`8577dd96e14446da9e86a6b43f95a2947477a9c20448bab447a8c21ce66803e3`。
+- `pnpm-lock.yaml` SHA-256：`70c9d31dcdfe8c17d79249b55111d95dddc6eca64caafbe2331793f9bb3b2bae`。
 
 ## 许可边界
 
@@ -639,5 +639,5 @@
 | [typescript](https://www.npmjs.com/package/typescript/v/5.9.3) | `5.9.3` | Apache-2.0 |
 | [undici-types](https://www.npmjs.com/package/undici-types/v/8.9.0) | `8.9.0` | MIT |
 | [use-sync-external-store](https://www.npmjs.com/package/use-sync-external-store/v/1.7.0) | `1.7.0` | MIT |
-| [vite](https://www.npmjs.com/package/vite/v/7.3.7) | `7.3.7` | MIT |
+| [vite](https://www.npmjs.com/package/vite/v/7.3.8) | `7.3.8` | MIT |
 | [w3c-keyname](https://www.npmjs.com/package/w3c-keyname/v/2.2.8) | `2.2.8` | MIT |
