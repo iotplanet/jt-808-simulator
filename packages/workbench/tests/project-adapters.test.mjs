@@ -3,6 +3,28 @@ import assert from 'node:assert/strict';
 import {createProjectConnection,nativeProjectTransport} from '../src/project-adapters.ts';
 import {ProjectControls,recordProjectControl} from '../src/project-state.ts';
 const user=name=>({user:{id:name,username:name,createdAt:'now'},expiresAt:'later'});
+test('桌面「关于」可在登录前打开，保存声明不传入文件路径，取消监听后不再响应',async()=>{
+ const listeners=new Map(),calls=[];
+ const connection=createProjectConnection(nativeProjectTransport({
+  listen:async(name,handler)=>{listeners.set(name,handler);return()=>listeners.delete(name);},
+  invoke:async(...args)=>{calls.push(args);},
+ }));
+ let opened=0;
+ const stop=await connection.onAboutRequested(()=>opened++);
+ listeners.get('show-about')();
+ assert.equal(opened,1);
+ const content='===== Project | JT808 Simulator | 0.1.0 | Apache-2.0 =====\n';
+ await connection.saveLicenses(content);
+ assert.deepEqual(calls,[['save_licenses',{content}]]);
+ stop();
+ assert.equal(listeners.has('show-about'),false);
+});
+test('桌面端只请求宿主打开固定的项目主页',async()=>{
+ const calls=[];
+ const connection=createProjectConnection(nativeProjectTransport({invoke:async(...args)=>{calls.push(args);}}));
+ await connection.openRepository();
+ assert.deepEqual(calls,[['open_repository',{}]]);
+});
 test('persistent UI scope survives login generations but remains endpoint and account specific',async()=>{
  let generation=0;
  const transport={kind:'web',endpoint:'https://example.test',account:async(_op,input)=>({generation:String(++generation),session:user(input.username)}),request:async()=>null,events:()=>()=>{}};

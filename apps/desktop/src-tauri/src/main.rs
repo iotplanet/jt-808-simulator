@@ -6,8 +6,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf, sync::Mutex};
 use tauri::{Emitter, Manager};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::FsExt;
 
+#[cfg(target_os = "macos")]
+mod macos_menu;
 #[cfg(any(windows, test))]
 mod portable;
 #[cfg(target_os = "macos")]
@@ -23,6 +26,50 @@ fn window_chrome(window: tauri::WebviewWindow) -> tauri::Result<Value> {
         "style": if cfg!(target_os = "macos") { "macos-overlay" } else { "standard" },
         "fullscreen": window.is_fullscreen()?
     }))
+}
+
+fn repository_opener() -> std::result::Result<std::process::Command, String> {
+    #[cfg(target_os = "macos")]
+    let mut opener = std::process::Command::new("/usr/bin/open");
+    #[cfg(target_os = "linux")]
+    let mut opener = std::process::Command::new("xdg-open");
+    #[cfg(windows)]
+    let mut opener = {
+        let system = PathBuf::from(std::env::var_os("SystemRoot").ok_or("missing SystemRoot")?)
+            .join("System32");
+        let mut command = std::process::Command::new(system.join("rundll32.exe"));
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    };
+    // Tauri 运行时不保留 bundle.homepage。只打开编译时确定的地址，前端不传 URL。
+    opener.arg(env!("CARGO_PKG_HOMEPAGE"));
+    Ok(opener)
+}
+
+#[test]
+fn repository_opener_targets_bundled_homepage() {
+    let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let homepage = config["bundle"]["homepage"].as_str().unwrap();
+    assert!(homepage.starts_with("https://"));
+    let opener = repository_opener().unwrap();
+    assert_eq!(
+        opener.get_args().last(),
+        Some(std::ffi::OsStr::new(homepage))
+    );
+}
+
+#[tauri::command]
+async fn open_repository() -> std::result::Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let status = repository_opener()?.status().map_err(|e| e.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(status.to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 struct NativeState {
@@ -179,6 +226,40 @@ async fn host_unsubscribe(
 fn file_error(message: &str) -> SimulatorError {
     SimulatorError::new(ErrorCategory::Io, message).with_code("file.operationFailed")
 }
+
+// 许可声明在登录前也可下载。路径只取自本次系统保存对话框，项目导出仍须校验会话。
+#[tauri::command]
+async fn save_licenses(window: tauri::WebviewWindow, content: String) -> Result<()> {
+    if content.len() > 10 * 1024 * 1024
+        || !content.starts_with("===== Project | JT808 Simulator | ")
+    {
+        return Err(file_error("invalid license document"));
+    }
+    let dialog = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_file_name("THIRD_PARTY_LICENSES.txt")
+        .add_filter("Text", &["txt"]);
+    // 等待用户选择文件期间不占用异步运行时的工作线程。
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    dialog.save_file(move |file| {
+        let _ = tx.send(file);
+    });
+    let Some(file) = rx
+        .await
+        .map_err(|_| file_error("save dialog interrupted"))?
+    else {
+        return Ok(());
+    };
+    let path = file
+        .into_path()
+        .map_err(|_| file_error("invalid license destination"))?;
+    tokio::fs::write(path, content)
+        .await
+        .map_err(|_| file_error("cannot save license document"))
+}
+
 #[tauri::command]
 async fn local_file_read(
     app: tauri::AppHandle,
@@ -289,7 +370,12 @@ fn setup_workspace(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std:
 fn main() {
     #[cfg(windows)]
     portable::check_runtime();
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(macos_menu::menu)
+        .on_menu_event(macos_menu::handle);
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .setup(|app| {
@@ -302,6 +388,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             window_chrome,
+            open_repository,
+            save_licenses,
             account_call,
             host_call,
             host_subscribe,

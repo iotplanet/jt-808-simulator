@@ -59,6 +59,9 @@ pre,code,.mono,.code-editor { font-family:"SFMono-Regular",Consolas,"Liberation 
 /* Content/layout constraints, deliberately independent of component skin. */
 .label:has(>.input,>.textarea,>.wb-select) { display:flex; flex-direction:column; gap:8px; min-width:0; }
 .input,.wb-select { min-width:0; }
+.wb-search-input { position:relative; }
+.wb-search-input>svg { position:absolute; z-index:1; inset-inline-start:10px; top:50%; transform:translateY(-50%); color:var(--muted); pointer-events:none; }
+.wb-search-input>.input { padding-inline-start:30px; width:100%; }
 .wb-select [data-slot=select-value] { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .wb-select-popover { max-width:min(480px,calc(100vw - 24px)); }
 .wb-details>[data-slot=disclosure-heading] { display:flex; align-items:center; justify-content:space-between; gap:8px; }

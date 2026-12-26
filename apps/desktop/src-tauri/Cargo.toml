@@ -1,5 +1,6 @@
 [package]
 name = "jt808-desktop"
+homepage = "https://github.com/iotplanet/jt-808-simulator"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

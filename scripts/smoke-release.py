@@ -128,6 +128,7 @@ def smoke(folder, target=None, strict=False):
                 with opener.open(f'http://127.0.0.1:{port}/{path}', timeout=10) as resp:
                     return resp.read()
             assert b'JT808 Simulator' in get('') and b'<svg' in get('app.svg')
+            assert b'id="delimiter"' in get('app-7e.svg')
             assert get(FILE) == (web / FILE).read_bytes()
             assert json.loads(get('api/v1/initialization'))['registrationOpen'] is False
         finally:

@@ -87,7 +87,7 @@ def package(product, system, dest, build=RELEASE):
             dist = ROOT / 'apps/web/dist'
             if (dist / FILE).read_bytes() != text.read_bytes():
                 raise ValueError('Web 前端已变化，请重新执行 build-release.py')
-            for name in ('index.html', 'app.svg', FILE):
+            for name in ('index.html', 'app.svg', 'app-7e.svg', FILE):
                 copy(dist / name, root / 'web' / name)
             assets = [p for p in (dist / 'assets').iterdir() if p.suffix in ('.js', '.css')]
             if not any(p.suffix == '.js' for p in assets):

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="apps/desktop/src-tauri/icons/app.svg" width="112" height="112" alt="JT808 Simulator 藏帧标志">
+</p>
+
 # JT808 Simulator
 
 独立的 Rust JT/T 808 客户端模拟器，支持 2011、2013、2019，提供 CLI、Tauri Desktop 与可部署 Web。三入口共用协议、终端、场景和公共 JSON；面向任意兼容的 JT/T 808 服务端，不依赖特定服务端的管理接口。
@@ -78,9 +82,22 @@ Rust 依赖为 scenario -> client -> protocol，比较契约在 testkit，三个
 
 历史验证覆盖 TCP/UDP 四组 60 秒百终端、macOS 原生运行、Linux Web 构建、HTTPS/SSE、Java 双向编解码对照及三版 TCP/UDP 交互。各项结果的环境、日期和适用范围见 [验证方法与边界](docs/verification.md)；跨物理电脑访问仍待验收，任务状态见 [OpenSpec 任务](openspec/changes/build-generic-jt808-simulator/tasks.md)。
 
+## Logo 设计
+
+<p>
+  <img src="apps/web/public/app.svg" width="80" height="80" alt="完整的 808 标志">
+  <img src="apps/web/public/app-7e.svg" width="80" height="80" alt="两侧数字里隐藏的 7 和 E">
+</p>
+
+「藏帧」的两个 `8` 里各藏着一个字符。只看亮色笔画，左边是 `7`，右边是 `E`。在 JT/T 808 协议中，每一帧都从 `0x7E` 开始，到 `0x7E` 结束。
+
+在 Web 或 Desktop 的「关于 JT808 Simulator」中，悬停或点击图标即可看到隐藏的 `7E`。也可以用 Tab 聚焦图标，按 Enter 或空格键查看。[查看两轮设计原稿](docs/brand/README.md)
+
+*Designed by IoTPlanet in collaboration with OpenAI Codex.*
+
 ## 许可与贡献
 
-本项目按 [Apache-2.0](LICENSE) 发布，维护者及第三方声明见 [NOTICE](NOTICE)。第三方依赖及素材保留各自许可，清单见 [第三方组件](THIRD_PARTY_NOTICES.md)；许可范围及构建产物的准备见 [开源与分发](docs/open-source.md)。
+[JT808 Simulator](https://github.com/iotplanet/jt-808-simulator) 是 IoTPlanet 的开源项目，按 [Apache-2.0](LICENSE) 发布。项目及第三方声明见 [NOTICE](NOTICE)。第三方依赖及素材保留各自许可，清单见 [第三方组件](THIRD_PARTY_NOTICES.md)；许可范围及构建产物的准备见 [开源与分发](docs/open-source.md)。
 
 发行包内的 `THIRD_PARTY_LICENSES.txt` 收录对应组件的许可和版权声明。CLI 使用 `jt808-simulator --licenses` 查看。Web 和 Desktop 可从账号菜单打开「关于 JT808 Simulator」，搜索组件或下载声明。
 

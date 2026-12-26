@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2=".75" y2="1">
+      <stop stop-color="#183052"/><stop offset=".42" stop-color="#0e1b33"/><stop offset="1" stop-color="#13132c"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".3" y2="1">
+      <stop stop-color="#466182"/><stop offset=".65" stop-color="#222d4a"/><stop offset="1" stop-color="#423962"/>
+    </linearGradient>
+    <linearGradient id="ice" x1=".1" x2=".9" y2=".9">
+      <stop stop-color="#91fff3"/><stop offset=".36" stop-color="#39ebe7"/><stop offset="1" stop-color="#3686ff"/>
+    </linearGradient>
+    <linearGradient id="iris" x1=".25" y1=".14" x2=".8" y2=".92">
+      <stop stop-color="#4877ff"/><stop offset=".6" stop-color="#9474ff"/><stop offset="1" stop-color="#d194ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="29" fill="url(#tile)" stroke="url(#edge)" stroke-width="1.15"/>
+  <path fill="url(#ice)" fill-rule="evenodd" d="M23 32H75L39 96H20L49 48H18Z" />
+  <path fill="url(#iris)" fill-rule="evenodd" d="M81 32H114L109 48H72Z M68 56H103L98 71H60Z M55 79H100L94 96H46Z" />
+</svg>

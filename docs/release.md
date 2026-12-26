@@ -33,7 +33,9 @@ python3 scripts/smoke-release.py artifacts/release/local
 
 在 Mac 上交叉编译另一个 Mac 架构时，先用 rustup 添加对应 target，给构建、打包、冒烟测试三个 Python 脚本都传入相同的 `--target x86_64-apple-darwin` 或 `--target aarch64-apple-darwin`，并使用不同的输出目录。执行 Intel 构建需要 Intel Mac 或可用的 Rosetta。交叉编译不替代原生验收。
 
-图标源文件是 [app.svg](../apps/desktop/src-tauri/icons/app.svg)，修改后执行 `python3 scripts/generate-icon.py` 同步生成系统图标和两个前端图标。账号菜单的「关于」页面可查看、搜索和下载随包许可。
+发行图标使用「藏帧」。修改 [app.svg](../apps/desktop/src-tauri/icons/app.svg) 后，在仓库根目录执行 `python3 scripts/generate-icon.py`，同步生成系统图标以及 Web 和 Desktop 入口的 `app.svg`、`app-7e.svg`。保留同级的 `digits` 和 `delimiter` 图层，生成脚本移除前者后得到「关于」中显示的 `7E`。两轮[设计原稿](brand/README.md)仅供查阅。
+
+账号菜单的「关于」页面可查看、搜索和下载随包许可。
 
 - [CI](../.github/workflows/ci.yml) 在分支推送和 PR 上执行版本、打包脚本、类型、格式及测试检查。
 - [Build distributions](../.github/workflows/release.yml) 手动触发时可选单个平台或 all，仅上传验收产物到 Actions。向发布仓库推送 `v*` 标签后，校验标签与源码版本，在六组独立环境编译、解压验证，复核各平台校验清单并汇总 20 个发行文件（Desktop 8 个、CLI 和 Web 各 6 个），另附 SHA256SUMS 和下载表，最后创建草稿。候选标签生成预发布草稿。请使用干净构建目录，避免带入其他版本的产物。

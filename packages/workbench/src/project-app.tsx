@@ -49,6 +49,7 @@ import {WorkbenchTitlebar} from './workbench-titlebar';
 import {WorkbenchStartup} from './workbench-startup';
 import {ProjectActions} from './project-actions';
 import {AccountMenu} from './account-menu';
+import {AboutDialog} from './about-dialog';
 import {WorkbenchDocks,useWorkbenchLayout,ProjectInspector,WorkspaceHelp,RunsTool,NotificationsTool} from './workbench-docks';
 import {WorkbenchNotificationProvider,useWorkbenchNotifications,errorNotification,type NotificationKind} from './workbench-notifications';
 import {Tabs} from '@heroui/react/tabs';
@@ -69,9 +70,22 @@ function ProjectDialog({children,onDismiss,error}:{children:ReactNode;onDismiss:
 }
 export function ProjectApp({connection}:{connection:AccountConnection}){
  useWorkbenchTranslation();
- return <WorkbenchLanguageProvider><ProjectAppContent connection={connection}/></WorkbenchLanguageProvider>;
+ const [about,setAbout]=useState(false);
+ const showAbout=useCallback(()=>setAbout(true),[]);
+ useEffect(()=>{
+  if(!connection.onAboutRequested)return;
+  let disposed=false,stop:(()=>void)|undefined;
+  void connection.onAboutRequested(()=>{if(!disposed)showAbout();}).then(unlisten=>{
+   if(disposed)unlisten();else stop=unlisten;
+  }).catch(error=>console.error('Could not listen for the About menu',error));
+  return ()=>{disposed=true;stop?.();};
+ },[connection,showAbout]);
+ return <WorkbenchLanguageProvider>
+  <ProjectAppContent connection={connection} onAbout={showAbout}/>
+  {about&&<AboutDialog save={connection.saveLicenses} openRepository={connection.openRepository} close={()=>setAbout(false)}/>}
+ </WorkbenchLanguageProvider>;
 }
-function ProjectAppContent({connection}:{connection:AccountConnection}){
+function ProjectAppContent({connection,onAbout}:{connection:AccountConnection;onAbout:()=>void}){
  const {t}=useWorkbenchTranslation();
  const [account,setAccount]=useState<AccountContext|null>();
  const [initial,setInitial]=useState<Initialization>();
@@ -95,7 +109,7 @@ function ProjectAppContent({connection}:{connection:AccountConnection}){
  const expire=useCallback(()=>{setAccount(null);setMode('login');setError({category:'authentication',code:'session.expired',message:'Session expired; existing projects keep running.'});},[]);
  const signOut=useCallback(()=>{setAccount(null);setPassword('');setMode('login');setError(undefined);},[]);
  const selectMode=(next:'login'|'register')=>{if(next===mode)return;setMode(next);setPassword('');setError(undefined);};
- if(account)return <WorkbenchNotificationProvider key={account.generation}><SignedIn {...{connection,account,initial,theme}} expired={expire} signedOut={signOut}/></WorkbenchNotificationProvider>;
+ if(account)return <WorkbenchNotificationProvider key={account.generation}><SignedIn {...{connection,account,initial,theme,onAbout}} expired={expire} signedOut={signOut}/></WorkbenchNotificationProvider>;
  return <div className="project-auth"><WorkbenchTitlebar theme={theme.theme} onThemeChange={theme.select} accent={theme.accent} onAccentChange={theme.selectAccent}/><main className="project-auth-content">{account===undefined?<WorkbenchStartup kind={connection.kind}/>:<form onSubmit={event=>void submit(event)}>
   <img src="/app.svg" width="36" height="36" alt=""/><h1>JT808 Simulator</h1><p>{t('shell:manager')} · {connection.kind==='web'?t('auth:serverExecution'):t('auth:localExecution')}</p>
    <div className="auth-tabs"><Button type="button" variant={mode==='login'?'primary':'ghost'} aria-pressed={mode==='login'} isDisabled={busy} onPress={()=>selectMode('login')}>{t('auth:login')}</Button>{initial?.registrationOpen&&<Button type="button" variant={mode==='register'?'primary':'ghost'} aria-pressed={mode==='register'} isDisabled={busy} onPress={()=>selectMode('register')}>{t('auth:register')}</Button>}</div>
@@ -108,13 +122,13 @@ function ProjectAppContent({connection}:{connection:AccountConnection}){
    <p className="hint">{t('auth:accountIsolation')}</p>
  </form>}</main></div>;
 }
-function SignedIn({connection,account,initial,theme,expired,signedOut}:{connection:AccountConnection;account:AccountContext;initial?:Initialization;theme:ReturnType<typeof useTheme>;expired:()=>void;signedOut:()=>void}){
+function SignedIn({connection,account,initial,theme,expired,signedOut,onAbout}:{connection:AccountConnection;onAbout:()=>void;account:AccountContext;initial?:Initialization;theme:ReturnType<typeof useTheme>;expired:()=>void;signedOut:()=>void}){
  const {t}=useWorkbenchTranslation();
  const adapter=useMemo(()=>connection.bind(account),[connection,account]);const [passwordOpen,setPasswordOpen]=useState(false);const [current,setCurrent]=useState('');const [next,setNext]=useState('');const [error,setError]=useState<SimulatorError>();
  const {notify,reportError}=useWorkbenchNotifications()!;
  useEffect(()=>{if(account.notice)notify('warning',message('notifications:accountNotice'),{detail:account.notice});},[account.notice,notify]);
  const onError=useCallback((e:unknown)=>{if(hostError(e).detail.category==='authentication')expired();},[expired]);
- return <><ProjectWorkbench {...{adapter,account,initial,theme,onError}} accountActions={<AccountMenu save={(name,content)=>adapter.saveFile(name,content)} username={account.session.user.username} onPassword={()=>{setError(undefined);setPasswordOpen(true);}} onLogout={()=>void connection.logout(account).then(()=>signedOut()).catch(e=>{if(hostError(e).detail.category==='authentication')signedOut();else reportError(e);})}/>}/>{passwordOpen&&<ProjectDialog error={error} onDismiss={()=>setPasswordOpen(false)}><form onSubmit={event=>{event.preventDefault();void connection.changePassword(account,current,next).then(()=>signedOut()).catch(e=>{setError(hostError(e).detail);reportError(e,{showToast:false});});}}><h2>{t('auth:changePassword')}</h2><p>{t('auth:passwordEffect')}</p><Label>{t('auth:currentPassword')}<Input type="password" autoComplete="current-password" value={current} onChange={e=>setCurrent(e.target.value)} required/></Label><Label>{t('auth:newPassword')}<Input type="password" autoComplete="new-password" value={next} onChange={e=>setNext(e.target.value)} minLength={8} required/></Label><div className="project-toolbar"><Button type="button" onPress={()=>setPasswordOpen(false)}>{t('common:cancel')}</Button><Button type="submit" className="primary">{t('auth:changeAndSignIn')}</Button></div></form></ProjectDialog>}</>;
+ return <><ProjectWorkbench {...{adapter,account,initial,theme,onError}} accountActions={<AccountMenu onAbout={onAbout} username={account.session.user.username} onPassword={()=>{setError(undefined);setPasswordOpen(true);}} onLogout={()=>void connection.logout(account).then(()=>signedOut()).catch(e=>{if(hostError(e).detail.category==='authentication')signedOut();else reportError(e);})}/>}/>{passwordOpen&&<ProjectDialog error={error} onDismiss={()=>setPasswordOpen(false)}><form onSubmit={event=>{event.preventDefault();void connection.changePassword(account,current,next).then(()=>signedOut()).catch(e=>{setError(hostError(e).detail);reportError(e,{showToast:false});});}}><h2>{t('auth:changePassword')}</h2><p>{t('auth:passwordEffect')}</p><Label>{t('auth:currentPassword')}<Input type="password" autoComplete="current-password" value={current} onChange={e=>setCurrent(e.target.value)} required/></Label><Label>{t('auth:newPassword')}<Input type="password" autoComplete="new-password" value={next} onChange={e=>setNext(e.target.value)} minLength={8} required/></Label><div className="project-toolbar"><Button type="button" onPress={()=>setPasswordOpen(false)}>{t('common:cancel')}</Button><Button type="submit" className="primary">{t('auth:changeAndSignIn')}</Button></div></form></ProjectDialog>}</>;
 }
 const nodes=[['overview',"shell:overview",FolderOpen],['config',"shell:configuration",Radio],['scenarios',"shell:scenes",Waypoints],['monitor',"shell:monitor",Activity],['history',"shell:history",Monitor],['codec',"shell:codec",Braces]] as const;
 type Node=(typeof nodes)[number][0];

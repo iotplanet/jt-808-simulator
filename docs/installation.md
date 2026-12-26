@@ -4,7 +4,9 @@
 
 ## 查看许可
 
-CLI 和 Web 压缩包、Windows 绿色版在程序旁附有 `THIRD_PARTY_LICENSES.txt`。CLI 请保留该文件，`--licenses` 会从可执行文件所在目录读取。Web 与 Desktop 登录后可从账号菜单打开「关于 JT808 Simulator」，按组件、版本或许可搜索，下载完整声明。Web 也可直接访问站点根目录下的 `/THIRD_PARTY_LICENSES.txt`。
+CLI 和 Web 压缩包、Windows 绿色版在程序旁附有 `THIRD_PARTY_LICENSES.txt`。CLI 请保留该文件，`--licenses` 会从可执行文件所在目录读取。
+
+Web 与 Desktop 登录后可从账号菜单打开「关于 JT808 Simulator」，按组件、版本或许可搜索并下载完整声明。macOS 用户也可以从系统菜单栏选择「JT808 Simulator → About JT808 Simulator」打开同一弹窗，无需登录。Web 也可直接访问站点根目录下的 `/THIRD_PARTY_LICENSES.txt`。
 
 ## Desktop
 

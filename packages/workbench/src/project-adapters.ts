@@ -1,3 +1,4 @@
+import {licenseFile} from './license-document.ts';
 import {HostError,hostError} from './contracts.ts';
 import type {ResourceDocument,SessionSummary} from './contracts.ts';
 import type {AccountConnection,AccountContext,Initialization,ProjectAdapter,ProjectEvent,ProjectOperation,ProjectOperations} from './project-contracts.ts';
@@ -14,6 +15,9 @@ export class SessionFence {
 }
 export interface ProjectTransport {
  kind:'web'|'desktop';endpoint:string;
+ openRepository?():Promise<void>;
+ onAboutRequested?(show:()=>void):Promise<()=>void>;
+ saveLicenses(content:string):Promise<void>;
  account(operation:string,input:Record<string,unknown>):Promise<unknown>;
  request(generation:string,operation:ProjectOperation,input:unknown):Promise<unknown>;
  events(generation:string,cursor:string,event:(event:ProjectEvent)=>void,error:(error:unknown)=>void):()=>void;
@@ -33,6 +37,9 @@ export function createProjectConnection(transport:ProjectTransport):AccountConne
  };
  return {
   kind:transport.kind,
+  openRepository:transport.openRepository,
+  onAboutRequested:transport.onAboutRequested,
+  saveLicenses:transport.saveLicenses,
   initialization:async()=>transport.account('initialization',{}) as Promise<Initialization>,
   current:async()=>context(await transport.account('session',{})),
   login:async(username,password,remember=false)=>context(await transport.account('login',{username,password,remember}))!,
@@ -60,6 +67,10 @@ async function jsonRequest(path:string,method='GET',input?:unknown,generation?:s
  const raw=await response.text();let data:unknown;try{data=raw?JSON.parse(raw):null;}catch{throw new HostError({category:response.status===401?'authentication':response.status===413?'capacity':'io',...(response.status===401?{code:'account.authentication'}:response.status===413?{code:'file.uploadLimit'}:{}),message:`HTTP ${response.status}: ${raw.slice(0,300)}`});}
  if(!response.ok){const error=hostError(data);if(response.status===401&&(!error.detail.code||error.detail.category!=='authentication'))throw new HostError({...error.detail,category:'authentication',code:'account.authentication'});throw error;}return data;
 }
+async function download(name:string,content:string){
+ const url=URL.createObjectURL(new Blob([content],{type:name.endsWith('.txt')?'text/plain;charset=utf-8':'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 export function browserProjectTransport():ProjectTransport {
  return {kind:'web',endpoint:window.location.origin,
   async account(op,input){
@@ -72,7 +83,8 @@ export function browserProjectTransport():ProjectTransport {
   request:(generation,operation,input)=>jsonRequest('/api/v1/rpc','POST',{operation,input},generation),
   events(generation,cursor,event,error){const stream=new EventSource(`/api/v1/events?cursor=${encodeURIComponent(cursor)}&generation=${encodeURIComponent(generation)}`);stream.onmessage=e=>{try{event(JSON.parse(e.data));}catch(e){error(e);}};stream.onerror=()=>{stream.close();error(new HostError({category:'network',code:'subscription.disconnected',message:'实时订阅已断开，正在重新附着。'}));};return()=>stream.close();},
   async openFile(){return new Promise((resolve,reject)=>{const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.oncancel=()=>resolve(null);input.onchange=async()=>{const file=input.files?.[0];if(!file){resolve(null);return;}try{resolve({name:file.name,content:await file.text(),origin:'browser'});}catch(error){reject(new HostError({category:'io',code:'file.operationFailed',message:error instanceof Error?error.message:String(error)}));}};input.click();});},
-  async saveFile(_generation,name,content){const url=URL.createObjectURL(new Blob([content],{type:name.endsWith('.txt')?'text/plain;charset=utf-8':'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
+  saveLicenses:content=>download(licenseFile,content),
+  saveFile:(_generation,name,content)=>download(name,content),
  };
 }
 export interface NativeProjectBridge {
@@ -82,6 +94,9 @@ export interface NativeProjectBridge {
 }
 export function nativeProjectTransport(bridge:NativeProjectBridge):ProjectTransport {
  return {kind:'desktop',endpoint:'desktop-local',
+  openRepository:()=>bridge.invoke<void>('open_repository',{}),
+  onAboutRequested:show=>bridge.listen<void>('show-about',show),
+  saveLicenses:content=>bridge.invoke<void>('save_licenses',{content}),
   account:(operation,input)=>bridge.invoke('account_call',{request:{operation,input}}),
   request:(generation,operation,input)=>bridge.invoke('host_call',{generation,request:{operation,input}}),
   events(generation,cursor,event,error){let stopped=false;let unlisten:(()=>void)|undefined;let invalid:(()=>void)|undefined;const subscriptionId=requestId();

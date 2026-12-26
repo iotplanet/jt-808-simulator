@@ -80,6 +80,14 @@ class SmokeCleanup(unittest.TestCase):
 
 
 class Distributions(unittest.TestCase):
+    def test_project_identity_matches_bundled_notice(self):
+        bundle = json.loads((version.ROOT / 'apps/desktop/src-tauri/tauri.conf.json').read_text(encoding='utf-8'))['bundle']
+        workbench = json.loads((version.ROOT / 'packages/workbench/package.json').read_text(encoding='utf-8'))
+        notice = (version.ROOT / 'NOTICE').read_text(encoding='utf-8')
+        self.assertEqual(bundle['homepage'], workbench['homepage'])
+        self.assertIn(bundle['homepage'], notice)
+        self.assertIn(bundle['publisher'], notice)
+
     def test_six_targets_and_download_table(self):
         current = version.check()
         names = release.matrix(current)

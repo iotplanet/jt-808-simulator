@@ -15,7 +15,8 @@
   },
   "bundle": {
     "active": true,
-    "publisher": "hylexus",
+    "publisher": "IoTPlanet",
+    "homepage": "https://github.com/iotplanet/jt-808-simulator",
     "category": "DeveloperTool",
     "shortDescription": "JT/T 808 Terminal Simulator",
     "longDescription": "Simulate JT/T 808 terminals for protocol debugging, interoperability testing and load testing.",

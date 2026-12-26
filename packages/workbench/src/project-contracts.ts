@@ -57,6 +57,9 @@ export interface ProjectAdapter {
 }
 export interface AccountConnection {
  readonly kind:HostKind;
+ openRepository?():Promise<void>;
+ onAboutRequested?(show:()=>void):Promise<()=>void>;
+ saveLicenses(content:string):Promise<void>;
  initialization():Promise<Initialization>;current():Promise<AccountContext|null>;login(username:string,password:string,remember?:boolean):Promise<AccountContext>;
  register(username:string,password:string):Promise<UserSummary>;logout(context:AccountContext):Promise<void>;changePassword(context:AccountContext,current:string,next:string):Promise<void>;
  bind(context:AccountContext):ProjectAdapter;

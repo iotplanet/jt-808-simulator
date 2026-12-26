@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2=".75" y2="1">
+      <stop stop-color="#183052"/><stop offset=".42" stop-color="#0e1b33"/><stop offset="1" stop-color="#13132c"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".3" y2="1">
+      <stop stop-color="#466182"/><stop offset=".65" stop-color="#222d4a"/><stop offset="1" stop-color="#423962"/>
+    </linearGradient>
+    <linearGradient id="ice" x1=".1" x2=".9" y2=".9">
+      <stop stop-color="#91fff3"/><stop offset=".36" stop-color="#39ebe7"/><stop offset="1" stop-color="#3686ff"/>
+    </linearGradient>
+    <linearGradient id="iris" x1=".25" y1=".14" x2=".8" y2=".92">
+      <stop stop-color="#4877ff"/><stop offset=".6" stop-color="#9474ff"/><stop offset="1" stop-color="#d194ff"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".45" y2="1">
+      <stop stop-color="#ffe58c"/><stop offset="1" stop-color="#ff9951"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="29" fill="url(#tile)" stroke="url(#edge)" stroke-width="1.15"/>
+  <path fill="url(#ice)" d="M20 30H60V54H52V66H44V78H36V94H22V74H30V62H38V50H46V44H20Z"/>
+  <path fill="url(#iris)" d="M68 30H108V44H82V55H102V68H82V80H108V94H68Z"/>
+  <path fill="url(#gold)" d="M44 83H60V94H44Z"/>
+</svg>

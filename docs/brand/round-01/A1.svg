@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2=".75" y2="1">
+      <stop stop-color="#183052"/><stop offset=".42" stop-color="#0e1b33"/><stop offset="1" stop-color="#13132c"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".3" y2="1">
+      <stop stop-color="#466182"/><stop offset=".65" stop-color="#222d4a"/><stop offset="1" stop-color="#423962"/>
+    </linearGradient>
+    <linearGradient id="spectrum" gradientUnits="userSpaceOnUse" x1="21" y1="43" x2="106" y2="85">
+      <stop stop-color="#56f7e3"/><stop offset=".44" stop-color="#42baff"/><stop offset=".7" stop-color="#728cff"/><stop offset="1" stop-color="#c188ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="29" fill="url(#tile)" stroke="url(#edge)" stroke-width="1.15"/>
+  <path fill="none" stroke="url(#spectrum)" stroke-width="10.8" stroke-linecap="round" stroke-linejoin="round" d="M64 47L49 31C39 20 22 27 22 41C22 52 31 57 40 64C31 71 22 76 22 87C22 101 39 108 49 97L64 81L79 97C89 108 106 101 106 87C106 76 97 71 88 64C97 57 106 52 106 41C106 27 89 20 79 31Z M40 64L64 47L88 64L64 81Z" />
+</svg>

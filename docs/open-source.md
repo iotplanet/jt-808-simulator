@@ -2,9 +2,9 @@
 
 ## 项目许可
 
-本项目按 [Apache License 2.0](../LICENSE) 发布，维护者及第三方声明见 [NOTICE](../NOTICE)。该许可证允许在遵守其条款的前提下使用、修改和分发，也包含明确的专利授权及终止条款。许可授权限于维护者和贡献者有权授予的权利；第三方组件保留其自己的许可证，不因根目录的许可声明而改换许可。
+[JT808 Simulator](https://github.com/iotplanet/jt-808-simulator) 是 IoTPlanet 的开源项目，按 [Apache License 2.0](../LICENSE) 发布。项目及第三方声明见 [NOTICE](../NOTICE)。该许可证允许在遵守其条款的前提下使用、修改和分发，也包含明确的专利授权及终止条款。许可授权限于维护者和贡献者有权授予的权利。第三方组件保留其自己的许可证，不因根目录的许可声明而改换许可。
 
-`hylexus` 在此署名为项目发起者和维护者。AI 生成内容能否获得著作权保护，以及保护范围，取决于具体的人类创作贡献和适用法律；维护者署名或附上开源许可证本身不能替代这一认定，也不能为依法不受著作权保护的内容创设著作权。开发方式与贡献来源见 [贡献说明](../CONTRIBUTING.md)。
+项目发起者、开发方式与贡献来源见 [贡献说明](../CONTRIBUTING.md)。AI 生成内容能否获得著作权保护，以及保护范围，取决于具体的人类创作贡献和适用法律。维护者署名或附上开源许可证本身不能替代这一认定，也不能为依法不受著作权保护的内容创设著作权。
 
 Cargo 成员继承工作区的 `license = "Apache-2.0"`，前端各包声明相同的 SPDX 标识。`publish = false` 和 `private: true` 继续保留：它们限制误发布到包注册表，不限制公开源码仓库。
 
@@ -30,7 +30,7 @@ Cargo 成员继承工作区的 `license = "Apache-2.0"`，前端各包声明相�
 
 | 资源 | 实际来源 | 许可及处理 |
 | --- | --- | --- |
-| 桌面应用图标 | [原创定位图标](../apps/desktop/src-tauri/icons/app.svg)，由[生成脚本](../scripts/generate-icon.py) 转换为各平台格式 | 按本项目许可发布；没有附带外部图片素材 |
+| 应用图标与设计原稿 | [「藏帧」图标](../apps/desktop/src-tauri/icons/app.svg)及[设计原稿](brand/README.md)，由[生成脚本](../scripts/generate-icon.py) 从正式图标生成各平台资源 | 按本项目许可发布，未引入外部图片素材 |
 | 工作台功能图标 | `lucide-react` 1.66.0 | ISC；其中部分图标继承 Feather 的 MIT 声明，完整保留在 [Lucide / Feather 许可](../LICENSES/Lucide-ISC-Feather-MIT.txt) |
 | 组件内置图标及样式 | `@heroui/react`、`@heroui/styles` 3.2.7 | 按包内 Apache-2.0 声明，完整文本及 `Copyright 2025 NextUI Inc.` 见 [HeroUI 许可](../LICENSES/HeroUI-Apache-2.0.txt) |
 | React Aria 基础组件 | `react-aria-components` 1.22.1、`react-aria` 3.53.1 | Apache-2.0，完整文本及 `Copyright 2019 Adobe` 见 [React Aria 许可](../LICENSES/React-Aria-Apache-2.0.txt) |
