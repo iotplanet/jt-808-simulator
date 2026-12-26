@@ -1,3 +1,4 @@
+use jt808_client::{OperationObserver, RequestOutcome, StructuredOperation, TerminalEvent};
 use jt808_protocol::*;
 use jt808_scenario::*;
 use std::{
@@ -153,6 +154,34 @@ async fn udp_peer(
     }
 }
 
+#[derive(Debug)]
+struct PendingPositions(tokio::sync::watch::Sender<BTreeMap<String, u8>>);
+
+impl OperationObserver for PendingPositions {
+    fn sent(&self, _: StructuredOperation<'_>) {}
+
+    fn event(&self, _: &str, event: &TerminalEvent) {
+        if let TerminalEvent::RequestFinished {
+            outcome: RequestOutcome::Success,
+            response: Some(response),
+            ..
+        } = event
+            && response.original_message_id == 0x0200
+        {
+            let phone = response.message.header.phone_number.logical();
+            self.0.send_modify(|pending| {
+                let Some(remaining) = pending.get_mut(phone) else {
+                    return;
+                };
+                *remaining -= 1;
+                if *remaining == 0 {
+                    pending.remove(phone);
+                }
+            });
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_run_mixes_fifty_tcp_and_fifty_udp_with_shared_metrics_and_cancellation() {
     let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -184,16 +213,35 @@ async fn one_run_mixes_fifty_tcp_and_fifty_udp_with_shared_metrics_and_cancellat
     });
     let (stop, receiver) = tokio::sync::watch::channel(false);
     let udp_server = tokio::spawn(udp_peer(udp, receiver));
-    let run = BatchExecution::start(prepared).unwrap();
+    let pending = prepared
+        .plan
+        .groups
+        .iter()
+        .flat_map(AllocatedGroup::phones)
+        .map(|phone| (phone.logical().to_owned(), 2))
+        .collect();
+    let (acks, mut progress) = tokio::sync::watch::channel(pending);
+    let run =
+        BatchExecution::start_observed(prepared, Some(Arc::new(PendingPositions(acks)))).unwrap();
     let control = run.control();
-    // Allow both transports to complete multiple periodic operations, then use
-    // the same cancellation signal to recover every endpoint.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // 每台终端的周期从鉴权后开始。等各自收到两次位置应答，再统一取消并检查回收。
+    let ready = tokio::time::timeout(
+        Duration::from_secs(8),
+        progress.wait_for(BTreeMap::is_empty),
+    )
+    .await
+    .is_ok_and(|result| result.is_ok());
     control.cancel();
     let report = tokio::time::timeout(Duration::from_secs(3), run.wait())
         .await
         .unwrap()
         .unwrap();
+    assert!(
+        ready,
+        "各终端仍缺少的位置应答数 {:?}，运行错误 {:?}",
+        progress.borrow(),
+        report.failures,
+    );
     assert_eq!(report.outcome, RunOutcome::Cancelled);
     assert_eq!(report.terminal_counts.online, 100);
     assert_eq!(report.terminal_counts.completed, 100);
