@@ -1,0 +1,4 @@
+# 文档独立锁定依赖，模拟器构建和发行不安装站点工具。
+packages: []
+allowBuilds:
+  esbuild: true

@@ -71,7 +71,15 @@ def package(product, system, dest, build=RELEASE):
             copy(ROOT / filename, root / filename)
         for file in (ROOT / 'LICENSES').glob('*.txt'):
             copy(file, root / 'LICENSES' / file.name)
-        copy(ROOT / 'docs/installation.md', root / 'README.md')
+        # 安装指南也用作随包说明，去掉文档站的导航元数据。
+        readme = root / 'README.md'
+        copy(ROOT / 'docs/guide/installation.md', readme)
+        guide = readme.read_text(encoding='utf-8')
+        if guide.startswith('---\n'):
+            _, end, body = guide.partition('\n---\n')
+            if not end:
+                raise ValueError('安装指南的 frontmatter 未闭合')
+            readme.write_text(body.lstrip(), encoding='utf-8')
         if product == 'portable':
             copy(build / 'jt808-desktop.exe', root / 'jt808-simulator-desktop.exe')
             (root / 'portable.marker').touch()
@@ -190,7 +198,7 @@ def notes(version, repository):
         lines.append(f'| {system} | {arch} | {desktop} | {cli} | {web} |')
     lines.extend(['', 'Windows 绿色版请解压完整 ZIP，保留 portable.marker。需要 WebView2。'
                   'Windows 包未商业签名，macOS 使用临时签名且未公证。请先核对来源及校验值。', '',
-                  f'[SHA256SUMS]({base}SHA256SUMS) · [安装和升级](https://github.com/{repository}/blob/v{version}/docs/installation.md)'
+                  f'[SHA256SUMS]({base}SHA256SUMS) · [安装和升级](https://github.com/{repository}/blob/v{version}/docs/guide/installation.md)'
                   f' · [更新日志](https://github.com/{repository}/blob/v{version}/CHANGELOG.md)'])
     return '\n'.join(lines) + '\n'
 
