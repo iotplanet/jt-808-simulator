@@ -42,8 +42,8 @@ def render(root, rust, javascript):
     pnpm_hash = hashlib.sha256((root / 'pnpm-lock.yaml').read_bytes()).hexdigest()
     lines = [
         '# 第三方组件声明', '',
-        '本项目按 [Apache-2.0](LICENSE) 发布，许可范围见 [开源与分发](docs/open-source.md)。以下组件保留各自的版权、许可及适用的 NOTICE；根目录的许可不改变第三方许可。', '',
-        '本清单由 `scripts/generate-third-party-notices.py` 根据 Cargo 与 pnpm 元数据生成，仅输出包名、版本、声明许可及公共注册表链接，不包含宿主路径或凭据。更新方法见 [开源与分发](docs/open-source.md)。', '',
+        '本项目按 [Apache-2.0](LICENSE) 发布，许可范围见 [开源与分发](docs/development/open-source.md)。以下组件保留各自的版权、许可及适用的 NOTICE；根目录的许可不改变第三方许可。', '',
+        '本清单由 `scripts/generate-third-party-notices.py` 根据 Cargo 与 pnpm 元数据生成，仅输出包名、版本、声明许可及公共注册表链接，不包含宿主路径或凭据。更新方法见 [开源与分发](docs/development/open-source.md)。', '',
         f'- Rust：{len(rust)} 个外部包版本，包含解析元数据中的平台及构建依赖。',
         f'- JavaScript：{len(javascript)} 个已安装的外部包版本，包含工作区的开发依赖和本机可选包；其他目标平台须重新检查。',
         f'- `Cargo.lock` SHA-256：`{cargo_hash}`。',
@@ -55,7 +55,7 @@ def render(root, rust, javascript):
         '- 本文件是源码仓库的依赖清单，不是完整的二进制授权材料。安装包、容器及 Web 产物仍需随附实际使用组件的完整许可证、版权和 NOTICE，并检查系统库及嵌套复用代码。',
         '- 桌面应用图标由本仓库脚本生成；界面图标由 `lucide-react` 提供，其完整许可同时含 ISC 及部分图标继承自 Feather 的 MIT 声明，见 [Lucide / Feather 许可](LICENSES/Lucide-ISC-Feather-MIT.txt)。',
         '- HeroUI 组件及样式、React Aria 基础组件按各自包内 Apache-2.0 声明使用，完整文本和版权分别见 [HeroUI 许可](LICENSES/HeroUI-Apache-2.0.txt) 与 [React Aria 许可](LICENSES/React-Aria-Apache-2.0.txt)。',
-        '- 当前字体仅使用本机字体栈，没有随源码附带字体文件或配置远程字体下载。图标与字体的来源、适用版本和分发边界见 [开源与分发](docs/open-source.md#图标与字体)。', '',
+        '- 当前字体仅使用本机字体栈，没有随源码附带字体文件或配置远程字体下载。图标与字体的来源、适用版本和分发边界见 [开源与分发](docs/development/open-source.md#图标与字体)。', '',
         '## 随源码附带的工作流模板', '',
         '`.agents/skills/openspec-*/SKILL.md` 为 OpenSpec 工作流模板，文件元数据记录生成器版本 `1.16.0`，保留 MIT 许可；它们不改标为 Apache-2.0。上游版权为 `Copyright (c) 2024 OpenSpec Contributors`，完整许可随仓库保存在 [LICENSES/OpenSpec-MIT.txt](LICENSES/OpenSpec-MIT.txt)。', '',
     ]

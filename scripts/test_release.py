@@ -162,6 +162,7 @@ class Distributions(unittest.TestCase):
                 root = 'jt808-simulator-desktop/'
                 self.assertEqual(archive.read(root + 'jt808-simulator-desktop.exe'), b'program')
                 self.assertEqual(archive.read(root + 'portable.marker'), b'')
+                self.assertTrue(archive.read(root + 'README.md').startswith(b'# JT808 Simulator'))
                 self.assertIn(root + 'NOTICE', archive.namelist())
                 self.assertNotIn(root + licenses.NSIS_NOTICE, archive.namelist())
                 self.assertEqual(archive.read(root + licenses.FILE), doc.read_bytes())

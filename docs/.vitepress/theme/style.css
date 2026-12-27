@@ -1,0 +1,25 @@
+:root {
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(112deg, #078780, #3269d8 55%, #7955ce);
+  --vp-home-hero-image-background-image: linear-gradient(130deg, #36e6da55, #7675ff5c);
+  --vp-home-hero-image-filter: blur(68px);
+}
+
+.dark {
+  --vp-home-hero-name-background: linear-gradient(112deg, #55e7da, #83baff 55%, #c2a2ff);
+}
+
+.VPHomeHero .text {
+  font-size: clamp(24px, 3.5vw, 42px);
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.VPHomeHero .image-container {
+  background: repeating-radial-gradient(circle, transparent 0 42px, var(--vp-c-divider) 43px, transparent 44px);
+  mask-image: radial-gradient(ellipse closest-side, black 74%, transparent 100%);
+}
+
+.VPHomeHero .image-src {
+  width: clamp(126px, 21vw, 246px);
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Historical shared-workspace verifier, replaced by account/project acceptance.
 
-See docs/verification.md for the recorded results of its original version.
+See docs/validation/verification.md for the recorded results of its original version.
 This guard deliberately contacts no existing user deployment.
 """
 import sys

@@ -7,7 +7,7 @@
 - `main` 是默认开发主干，保持可发布，不设常驻 `develop`。开始前确认当前分支，已有对应任务分支时继续使用，避免混入其他任务的改动。
 - 文案、局部样式和验证充分的小修复可直接在 `main` 上处理。新功能、较大重构、数据库迁移和探索性性能优化从 `main` 创建短期分支。有 OpenSpec 变更时优先复用其名称，如 `feat/limit-distribution-terminals`。
 - 提交前检查暂存差异，只纳入本次任务的文件和改动块。用户要求“提交”时默认只做本地提交。推送、打标签和发布按用户明确授权的范围执行。
-- 分支命名与合并见 [贡献说明](CONTRIBUTING.md#分支与合并)，旧版维护和标签规则见 [发行说明](docs/release.md#发行分支与标签)。
+- 分支命名与合并见 [贡献说明](CONTRIBUTING.md#分支与合并)，旧版维护和标签规则见 [发行说明](docs/development/release.md#发行分支与标签)。
 
 ## 工程结构与依赖边界
 
@@ -29,7 +29,7 @@
 - 身份从宿主认证上下文取得；项目、运行、报文、资源、报告和订阅均校验归属。项目修订、公共资源版本及已接受运行的配置快照保持不可变。
 - 新增 SQLite 结构使用后续版本迁移并保留现有升级备份流程，不重写已发布迁移。导入导出保持相对资源路径和完整内容，凭据及宿主绝对路径不进入公共文档。
 
-格式和存储细节见 [公共格式](docs/formats.md)、[项目](docs/projects.md)、[存储](docs/storage.md) 和 [迁移](docs/migration.md)。
+格式和存储细节见 [公共格式](docs/protocol/formats.md)、[项目](docs/workbench/projects.md)、[存储](docs/operations/storage.md) 和 [迁移](docs/operations/migration.md)。
 
 ## 共享界面与性能
 
@@ -76,7 +76,7 @@ git diff --check
 - `.local/`、`artifacts/`、日志、数据库及附属文件、截图、报告、会话和凭据均按 `.gitignore` 排除。示例使用回环地址、保留示例域名或占位符。
 - 可复用测试源码、确定性夹具、公共示例、迁移和使用文档应提交；原始验收产物及临时脚本留在忽略目录中。
 
-长跑和备份方法见 [实时时钟长跑](docs/project-soak.md) 与 [备份、恢复及回退](docs/backup.md)。
+长跑和备份方法见 [实时时钟长跑](docs/operations/project-soak.md) 与 [备份、恢复及回退](docs/operations/backup.md)。
 
 ## 文档与 OpenSpec
 
