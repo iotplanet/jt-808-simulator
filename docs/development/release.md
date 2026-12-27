@@ -51,7 +51,7 @@ python3 scripts/smoke-release.py artifacts/release/local
 
 账号菜单的「关于」页面可查看、搜索和下载随包许可。
 
-- [CI](../../.github/workflows/ci.yml) 在分支推送和 PR 上执行版本、打包脚本、类型、格式及测试检查。
+- [CI](../../.github/workflows/ci.yml) 在推送到 `main`、创建或重新打开 PR、向已有 PR 推送提交时检查版本、打包脚本、类型和格式，并运行测试。同一 PR 的新一轮 CI 会取消该 PR 尚未完成的上一轮 CI。主干和发行构建的 CI 各自独立运行。
 - [Build distributions](../../.github/workflows/release.yml) 手动触发时可选单个平台或 all，仅上传验收产物到 Actions。向发布仓库推送 `v*` 标签后，校验标签与源码版本，在六组独立环境编译、解压验证，复核各平台校验清单并汇总 20 个发行文件（Desktop 8 个、CLI 和 Web 各 6 个），另附 SHA256SUMS 和下载表，最后创建草稿。候选标签生成预发布草稿。请使用干净构建目录，避免带入其他版本的产物。
 - [Verify Docker images](../../.github/workflows/verify-docker.yml) 可手动构建两个原生架构的镜像并验证能力查询、首页、初始化接口和容器重建后的数据卷。用 `python3 scripts/smoke-container.py jt808-simulator-web:local` 可在本机执行相同检查。首版暂不上传镜像压缩包或推送 GHCR，Compose 默认使用本机自建镜像。
 

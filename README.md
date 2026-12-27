@@ -4,7 +4,7 @@
 
 # JT808 Simulator
 
-[快速开始](docs/guide/getting-started.md) · [连接第一台终端](docs/guide/first-terminal.md) · [文档导航](docs/README.md) · [下载模拟器](https://github.com/iotplanet/jt-808-simulator/releases)
+[在线文档](https://iotplanet.github.io/jt-808-simulator/) · [快速开始](docs/guide/getting-started.md) · [连接第一台终端](docs/guide/first-terminal.md) · [文档导航](docs/README.md) · [下载模拟器](https://github.com/iotplanet/jt-808-simulator/releases)
 
 独立的 Rust JT/T 808 客户端模拟器，支持 2011、2013、2019，提供 CLI、Tauri Desktop 与可部署 Web。三入口共用协议、终端、场景和公共 JSON；面向任意兼容的 JT/T 808 服务端，不依赖特定服务端的管理接口。
 
