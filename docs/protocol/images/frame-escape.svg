@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 300" role="img" aria-labelledby="title">
+  <title id="title">2013 心跳帧，流水号 7D 7E 转义为 7D 01 7D 02，校验仍为 39</title>
+  <rect width="520" height="300" rx="14" fill="#111824"/>
+  <g font-family="system-ui,sans-serif" font-size="19" text-anchor="middle">
+    <text x="22" y="34" text-anchor="start" fill="#f1f5ff" font-weight="600">2013 心跳 · 消息体为空</text>
+    <g fill="#25354c">
+      <rect x="20" y="51" width="54" height="48" rx="8"/>
+      <rect x="81" y="51" width="263" height="48" rx="8" fill="#163d3f"/>
+      <rect x="351" y="51" width="88" height="48" rx="8" fill="#363151"/>
+      <rect x="446" y="51" width="54" height="48" rx="8"/>
+    </g>
+    <g fill="#d4dff1">
+      <text x="47" y="82">7E</text><text x="473" y="82">7E</text>
+      <text x="212" y="82" fill="#68eed2">消息头 12 字节 → 14 字节</text>
+      <text x="395" y="82" fill="#c9baff">校验 39</text>
+    </g>
+    <path d="M25 122H495" stroke="#39485d"/>
+    <g fill="#c7d5eb">
+      <text x="68" y="166">流水号</text>
+      <text x="68" y="239">线上字节</text>
+    </g>
+    <g fill="#163d3f">
+      <rect x="167" y="140" width="84" height="38" rx="8"/>
+      <rect x="134" y="212" width="150" height="42" rx="8"/>
+    </g>
+    <g fill="#253658">
+      <rect x="362" y="140" width="84" height="38" rx="8"/>
+      <rect x="329" y="212" width="150" height="42" rx="8"/>
+    </g>
+    <g font-family="monospace" font-size="23" font-weight="600">
+      <g fill="#68eed2"><text x="209" y="167">7D</text><text x="209" y="241">7D 01</text></g>
+      <g fill="#adc8ff"><text x="404" y="167">7E</text><text x="404" y="241">7D 02</text></g>
+    </g>
+    <path stroke="#9cacc4" stroke-width="2" fill="none" d="M209 182v22m-6-6 6 6 6-6M404 182v22m-6-6 6 6 6-6"/>
+    <text x="260" y="284" fill="#d4dff1">线上总长　1 + 14 + 1 + 1 = 17 字节</text>
+  </g>
+</svg>

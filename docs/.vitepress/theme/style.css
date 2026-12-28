@@ -23,3 +23,29 @@
 .VPHomeHero .image-src {
   width: clamp(126px, 21vw, 246px);
 }
+
+/* 常用操作表让入口保持在一行，任务说明按可用宽度换行。 */
+.project-guide .vp-doc table:first-of-type {
+  display: table;
+  width: 100%;
+}
+
+.project-guide .vp-doc table:first-of-type :is(th, td):last-child {
+  width: 1%;
+  white-space: nowrap;
+}
+
+/* 平板宽度下保留全部导航入口，搜索收为图标。 */
+@media (min-width: 768px) and (max-width: 1099px) {
+  .VPNavBar .VPNavBarSearch { padding-left: 8px; }
+  .VPNavBar .DocSearch-Button :is(.DocSearch-Button-Placeholder, .DocSearch-Button-Keys) { display: none; }
+  .VPNavBar .DocSearch-Button .DocSearch-Search-Icon { margin-right: 0; }
+  .VPNavBarMenu .VPNavBarMenuLink,
+  .VPNavBarMenu .VPNavBarMenuGroup > .button { padding-inline: 6px; }
+}
+
+/* 窄幅对话框截图保持接近实际界面大小，手机端随正文缩放。 */
+.first-decode .vp-doc :is(ol, details) img {
+  width: min(100%, 410px);
+  margin-inline: auto;
+}

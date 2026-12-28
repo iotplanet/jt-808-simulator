@@ -6,7 +6,7 @@ sidebarSort: 40
 
 > 下方历史执行记录中的参考集成属于当时版本；2026-11-12 起产品已移除专用集成。自动化入口使用当前通用客户端命令。
 
-本页记录账号/项目版本的验证范围和可复现入口。详细测试文件与需求映射见 [需求与验证](requirements-verification.md)，长跑方法见 [实时时钟长跑](../operations/project-soak.md)。
+本页记录账号/项目版本的验证范围和可复现入口。详细测试文件与需求映射见 [需求与验证](requirements-verification.md)，长跑方法见 [实时时钟长跑](project-soak.md)。
 
 ## 自动化入口
 

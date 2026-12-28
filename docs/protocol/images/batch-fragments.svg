@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 258" role="img" aria-labelledby="title">
+  <title id="title">批量位置的 66 字节消息体依次分成 9 包，第 5 包同时包含两条记录的内容</title>
+  <rect width="520" height="258" rx="14" fill="#111824"/>
+  <g font-family="system-ui,sans-serif" font-size="19">
+    <text x="22" y="34" fill="#f1f5ff" font-weight="600">2019 盲区补报 · 两条位置记录</text>
+    <g fill="#cad6ea">
+      <circle cx="30" cy="68" r="6" fill="#ffce88"/><text x="44" y="75">数量与类型</text>
+      <circle cx="186" cy="68" r="6" fill="#58e3c8"/><text x="200" y="75">记录 1 含长度</text>
+      <circle cx="360" cy="68" r="6" fill="#acb9ff"/><text x="374" y="75">记录 2 含长度</text>
+    </g>
+    <g transform="translate(23 96)">
+      <rect width="21" height="35" fill="#ffce88"/>
+      <rect x="21" width="210" height="35" fill="#58e3c8"/>
+      <rect x="231" width="231" height="35" fill="#acb9ff"/>
+      <path d="M56 0v35M112 0v35M168 0v35M224 0v35M280 0v35M336 0v35M392 0v35M448 0v35" stroke="#111824" stroke-width="3"/>
+      <g fill="#cbd9f1" text-anchor="middle" font-family="monospace" font-size="21">
+        <text x="28" y="62">1</text><text x="84" y="62">2</text><text x="140" y="62">3</text>
+        <text x="196" y="62">4</text><text x="252" y="62" fill="white" font-weight="700">5</text>
+        <text x="308" y="62">6</text><text x="364" y="62">7</text><text x="420" y="62">8</text>
+        <text x="455" y="62">9</text>
+      </g>
+      <path d="M224 -5h56v74h-56Z" fill="none" stroke="#ffffff" stroke-width="2"/>
+    </g>
+    <text x="260" y="202" text-anchor="middle" fill="#f1f5ff">第 5 包横跨两条记录</text>
+    <text x="260" y="234" text-anchor="middle" fill="#cad6ea">前 8 包各 8 字节，最后一包 2 字节</text>
+  </g>
+</svg>
