@@ -27,7 +27,7 @@ HTTP POST `/api/v1/rpc` 的 JSON 是 `{operation,input}`。Desktop `host_call` �
 
 | 范围 | 操作 |
 | --- | --- |
-| 首页与工作区 | dashboard / snapshot |
+| 首页与工作区 | dashboard / dashboardActivity / snapshot |
 | 项目 | projectList / projectGet / projectCreate / projectSave / projectCopy / projectDelete / projectMove |
 | 策略与交换 | projectAutoRun / projectIntent / projectRetention / projectImport / projectExport / profileExport / projectResource |
 | 控制 | projectsPreview / projectsStart / projectsStop / requestResult / runGroup |
@@ -39,7 +39,9 @@ HTTP POST `/api/v1/rpc` 的 JSON 是 `{operation,input}`。Desktop `host_call` �
 
 列表显式携带 offset/limit；上限由服务校验。projectSave 携带 expectedRevision。projectsStart 携带 `{controlEpoch,requestId,projects:[{projectId,revision}]}`；projectsStop 携带 `{controlEpoch,requestId,projectIds}`。从 projectRetention 取得当前 controlEpoch。结果未知必须原样重试，不得自动替换为当前代次/修订；历史幂等结果过期后旧代次拒绝产生新运行。
 
-dashboard 输入 `{}`，按当前认证用户返回 `collectedAt/projects/configuration/history/resources/live/recentProjects/runStarts`。总数与配置维度聚合本人全部项目的当前已保存修订；不受项目分页限制。`recentProjects` 最多 8 项，活动优先。`runStarts` 固定 7 个 UTC 日期及按创建日期统计的保留运行段数（含恢复与导入）；`history` 为保留历史，不承诺永久累计。`live` 只采样属于本人的活动执行器：`runIds`、终端规模、在线 / 重连 / 连接失败数，以及十进制字符串 `traffic` 计数。`runIds.length` 与 `projects.active` 不同时表示启动 / 收尾期间实时数据尚未齐全；运行结束后不再并入实时累计。接口不加载历史检查点、报文正文或场景内容，也不返回项目资源原文。前端仅在首页且页面可见时串行采样，并隔离退出首页 / 切换账号后的迟到结果。
+手动热度查询 `dashboardActivity` 的时间范围和资源限制见[首页采样与热度查询](project-runtime.md#首页采样与热度查询)。
+
+`dashboard` 输入 `{}`，按当前认证用户返回 `collectedAt/projects/configuration/history/resources/live/recentProjects/runStarts`。总数与配置维度聚合本人全部项目的当前已保存修订；不受项目分页限制。`recentProjects` 最多 8 项，活动优先。`runStarts` 固定 7 个 UTC 日期及按创建日期统计的保留运行段数（含恢复与导入）；`history` 为保留历史，不承诺永久累计。`live` 只采样属于本人的活动执行器：`runIds`、终端规模、在线 / 重连 / 连接失败数，以及十进制字符串 `traffic` 计数。`runIds.length` 与 `projects.active` 不同时表示启动 / 收尾期间实时数据尚未齐全；运行结束后不再并入实时累计。接口不加载历史检查点、报文正文或场景内容，也不返回项目资源原文。前端仅在首页且页面可见时串行采样，并隔离退出首页 / 切换账号后的迟到结果。
 
 projectList 可选 `sort`：`manual`、`createdAsc`（默认）、`createdDesc`、`updatedDesc`、`nameAsc`、`nameDesc`，排序后再分页。projectMove 接收 `{projectId,targetProjectId,placement:"before"|"after",fromSort}`，来源与目标必须均归当前认证用户。`fromSort` 为 `manual` 时调整已有手动顺序，其他排序时先以该排序重建顺序，再执行锚点移动；事务提交后返回 `null` 并发布本人工作区更新。调用不修改配置修订、项目修改时间或运行状态；相同锚点请求重复提交仍保持目标相邻关系。
 

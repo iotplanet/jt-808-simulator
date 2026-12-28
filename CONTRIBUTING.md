@@ -42,9 +42,15 @@ pnpm --dir docs install --frozen-lockfile
 pnpm --dir docs dev
 ```
 
-开发地址使用 `/jt-808-simulator/` 子路径。提交前执行 `pnpm --dir docs build`，可用 `pnpm --dir docs preview` 预览构建结果。新增页面时放入对应的英文目录，在 Markdown 顶部用 `sidebarSort: 10` 等数字设置同组顺序，通常按 10 递增。侧栏自动读取首个一级标题或 frontmatter 的 `title`。调整排序后重启开发服务。新增一级目录时更新[导航配置](docs/.vitepress/config.mts)。文内优先使用指向原文件的相对链接，构建时会将跳出文档目录的源码和示例链接转换为 GitHub 地址。
+开发地址使用 `/jt-808-simulator/` 子路径。提交前执行 `pnpm --dir docs build`，可用 `pnpm --dir docs preview` 预览构建结果。
 
-首次部署在仓库 Settings → Pages → Build and deployment → Source 选择 GitHub Actions。[Documentation 工作流](.github/workflows/docs.yml) 在相关 PR 中只构建，在 `main` 更新文档、共用图标或工作流时发布到 GitHub Pages，也可以在 `main` 手动运行。只上传 `docs/.vitepress/dist/`。
+每个一级目录有独立的侧栏。「全部文档」的侧栏链接到各栏目的第一篇文章。
+
+- 新增页面时放入对应的英文目录，在 Markdown 顶部用 `sidebarSort: 10` 等数字设置栏目内的顺序。侧栏优先读取 frontmatter 的 `title`，未设置时使用首个一级标题。调整排序后重启开发服务。
+- 长栏目用[导航配置](docs/.vitepress/config.mts)中的 `groupStarts` 标记每组的起始页。新增组内文章只需设置排序。新增一级目录时同步更新 `sections` 和顶部导航。
+- 文内优先使用指向原文件的相对链接，构建时会将跳出文档目录的源码和示例链接转换为 GitHub 地址。
+
+首次部署在仓库 Settings → Pages → Build and deployment → Source 选择 GitHub Actions。[Documentation 工作流](.github/workflows/docs.yml) 在相关 PR 中只构建，在 `main` 更新文档、共用图标、消息手册使用的 `examples/fixtures/message-matrix.json` 或工作流时发布到 GitHub Pages，也可以在 `main` 手动运行。只上传 `docs/.vitepress/dist/`。
 
 ## 贡献来源与许可
 

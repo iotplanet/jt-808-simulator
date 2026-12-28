@@ -1,5 +1,5 @@
 import { posix } from 'node:path'
-import { defineConfig } from 'vitepress'
+import { defineConfig, type DefaultTheme } from 'vitepress'
 import { defineTeekConfig } from 'vitepress-theme-teek/config'
 
 const repo = 'https://github.com/iotplanet/jt-808-simulator'
@@ -12,7 +12,36 @@ const sections = {
   operations: '部署运维',
   development: '开发维护',
   validation: '验证记录',
-  brand: '品牌设计',
+  brand: '图标设计',
+}
+
+// 只标记长栏目中每组的起始页，其余页面沿用 Teek 的 sidebarSort 顺序。
+const groupStarts: Record<string, string> = {
+  '/workbench/projects': '项目与终端',
+  '/workbench/scenarios': '场景与资源',
+  '/workbench/cli': '命令行与桌面端',
+  '/protocol/messages': '消息与交互',
+  '/protocol/formats': '配置与离线对照',
+  '/operations/web': '部署工作台',
+  '/operations/access': '网络与账号',
+  '/operations/project-soak': '日常维护',
+  '/validation/verification': '验证说明',
+  '/validation/project-workbench': '项目工作台',
+  '/validation/performance': '性能与批量运行',
+}
+
+function groupPages(title: string, pages: DefaultTheme.SidebarItem[]) {
+  const groups: DefaultTheme.SidebarItem[] = []
+  let items: DefaultTheme.SidebarItem[] = []
+  for (const page of pages) {
+    const heading = page.link && groupStarts[page.link]
+    if (heading || !groups.length) {
+      items = []
+      groups.push({ text: heading || title, items })
+    }
+    items.push(page)
+  }
+  return groups
 }
 
 const teek = defineTeekConfig({
@@ -32,17 +61,23 @@ const teek = defineTeekConfig({
     permalink: false,
     mdH1: false,
     sidebarOption: {
-      type: 'array',
+      type: 'object',
+      initItems: false,
       scannerRootMd: false,
       titleFormMd: true,
-      ignoreList: [/^round-/, /\.local\.md$/, /^\./],
+      ignoreList: [/^round-/, /\.local\.md$/, /^\./, /^images$/],
       sidebarResolved(sidebar) {
-        if (!Array.isArray(sidebar)) return sidebar
-        return Object.entries(sections).map(([dir, text], index) => {
-          const group = sidebar.find(item => item.text === dir)
-          if (!group?.items?.length) throw new Error('未找到文档分组 ' + dir)
-          return { text, items: group.items, collapsed: index > 2 }
-        })
+        if (Array.isArray(sidebar)) throw new Error('文档侧栏需要按目录生成')
+        const overview: DefaultTheme.SidebarItem[] = []
+        for (const [dir, text] of Object.entries(sections)) {
+          const path = `/${dir}/`
+          const pages = sidebar[path]
+          if (!Array.isArray(pages) || !pages[0]?.link) throw new Error('未找到文档入口 ' + path)
+          overview.push({ text, link: pages[0].link })
+          sidebar[path] = groupPages(text, pages)
+        }
+        sidebar['/README'] = [{ text: '全部文档', items: overview }]
+        return sidebar
       },
     },
     fileContentLoaderIgnore: ['**/*.md'],

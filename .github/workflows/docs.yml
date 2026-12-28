@@ -2,9 +2,9 @@ name: Documentation
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'apps/web/public/**', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'apps/web/public/**', 'examples/fixtures/message-matrix.json', '.github/workflows/docs.yml']
   pull_request:
-    paths: ['docs/**', 'apps/web/public/**', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'apps/web/public/**', 'examples/fixtures/message-matrix.json', '.github/workflows/docs.yml']
   workflow_dispatch:
 
 permissions:

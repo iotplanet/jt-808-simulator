@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 434" role="img" aria-labelledby="session-title">
+  <title id="session-title">首次连接的八条收发报文，按时间从上到下排列</title>
+  <defs>
+    <marker id="up" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path fill="#58e3c8" d="M0 0 10 5 0 10Z"/></marker>
+    <marker id="down" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path fill="#acb9ff" d="M0 0 10 5 0 10Z"/></marker>
+  </defs>
+  <rect width="600" height="434" rx="14" fill="#111824"/>
+  <path stroke="#43536a" stroke-dasharray="5 4" d="M88 54V420M512 54V420"/>
+  <g font-family="system-ui,sans-serif" font-size="18" text-anchor="middle">
+    <g fill="#243248">
+      <rect x="20" y="14" width="136" height="40" rx="9"/>
+      <rect x="444" y="14" width="136" height="40" rx="9"/>
+    </g>
+    <g fill="#f1f5ff" font-weight="600"><text x="88" y="41">模拟终端</text><text x="512" y="41">测试平台</text></g>
+    <g fill="#58e3c8" stroke-width="2.5">
+      <text x="300" y="80">0x0100　终端注册</text>
+      <text x="300" y="164">0x0102　终端鉴权</text>
+      <text x="300" y="266">0x0002　心跳</text>
+      <text x="300" y="308">0x0200　位置上报</text>
+      <path stroke="#58e3c8" marker-end="url(#up)" d="M88 90H511"/>
+      <path stroke="#58e3c8" marker-end="url(#up)" d="M88 174H511"/>
+      <path stroke="#58e3c8" marker-end="url(#up)" d="M88 276H511"/>
+      <path stroke="#58e3c8" marker-end="url(#up)" d="M88 318H511"/>
+    </g>
+    <g fill="#acb9ff" stroke-width="2.5">
+      <text x="300" y="122">0x8100　注册成功，返回鉴权码</text>
+      <text x="300" y="206">0x8001　鉴权成功</text>
+      <text x="300" y="350">0x8001　确认心跳</text>
+      <text x="300" y="392">0x8001　确认位置上报</text>
+      <path stroke="#acb9ff" stroke-dasharray="7 4" d="M512 132H89" marker-end="url(#down)"/>
+      <path stroke="#acb9ff" stroke-dasharray="7 4" d="M512 216H89" marker-end="url(#down)"/>
+      <path stroke="#acb9ff" stroke-dasharray="7 4" d="M512 360H89" marker-end="url(#down)"/>
+      <path stroke="#acb9ff" stroke-dasharray="7 4" d="M512 402H89" marker-end="url(#down)"/>
+    </g>
+    <path stroke="#34445b" d="M22 235H578"/>
+  </g>
+</svg>

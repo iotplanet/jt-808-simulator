@@ -19,17 +19,29 @@ hero:
       link: /README
 features:
   - title: 连接第一台终端
-    details: 配置号码与目标平台，观察注册、鉴权和第一条位置上报。
+    details: 已有平台可直接连接，也可以用 Xtream Codec 的 Dashboard 查看位置上报。
     link: /guide/first-terminal
     linkText: 跑通一次交互
+  - title: 查看终端收发
+    details: 找到一条位置上报和平台应答，手动发心跳，回看异常前后的报文。
+    link: /workbench/observations
+    linkText: 打开监控指南
+  - title: 看懂首页仪表盘
+    details: 用两个项目试一试，看看停止运行后，哪些数字会变。
+    link: /workbench/dashboard
+    linkText: 试用统计示例
+  - title: 管理模拟项目
+    details: 保存配置、同时运行多个项目，下载报告或恢复上次运行。
+    link: /workbench/projects
+    linkText: 查看项目操作
   - title: 编排自动化场景
-    details: 从应答中提取鉴权码，设置心跳周期，复用联调流程。
+    details: 从模板开始，让终端每 5 秒上报位置，每 30 秒发送心跳。
     link: /workbench/scenarios
     linkText: 打开场景指南
   - title: 查询协议消息
-    details: 按消息 ID 核对版本支持、字段单位和报文样本。
+    details: 按消息 ID 或字段名搜索，点选字节，复制 JSON 和 Hex 示例。
     link: /protocol/messages
-    linkText: 查看消息矩阵
+    linkText: 打开消息手册
   - title: 批量模拟终端
     details: 按版本与传输方式分配号段，预检配置并解读统计结果。
     link: /workbench/load-testing

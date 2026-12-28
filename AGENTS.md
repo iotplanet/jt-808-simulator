@@ -76,7 +76,7 @@ git diff --check
 - `.local/`、`artifacts/`、日志、数据库及附属文件、截图、报告、会话和凭据均按 `.gitignore` 排除。示例使用回环地址、保留示例域名或占位符。
 - 可复用测试源码、确定性夹具、公共示例、迁移和使用文档应提交；原始验收产物及临时脚本留在忽略目录中。
 
-长跑和备份方法见 [实时时钟长跑](docs/operations/project-soak.md) 与 [备份、恢复及回退](docs/operations/backup.md)。
+长跑和备份方法见 [实时时钟长跑](docs/validation/project-soak.md) 与 [备份、恢复及回退](docs/operations/backup.md)。
 
 ## 文档与 OpenSpec
 
