@@ -80,6 +80,14 @@ class SmokeCleanup(unittest.TestCase):
 
 
 class Distributions(unittest.TestCase):
+    def test_desktop_csp_allows_bundled_license_fetch(self):
+        # “关于”通过同源 fetch 读取许可。显式 connect-src 会覆盖 default-src 的同源许可。
+        config = version.ROOT / 'apps/desktop/src-tauri/tauri.conf.json'
+        csp = json.loads(config.read_text(encoding='utf-8'))['app']['security']['csp']
+        directives = {name: sources for name, *sources in
+                      (part.split() for part in csp.split(';') if part.strip())}
+        self.assertIn("'self'", directives.get('connect-src', directives.get('default-src', [])))
+
     def test_project_identity_matches_bundled_notice(self):
         bundle = json.loads((version.ROOT / 'apps/desktop/src-tauri/tauri.conf.json').read_text(encoding='utf-8'))['bundle']
         workbench = json.loads((version.ROOT / 'packages/workbench/package.json').read_text(encoding='utf-8'))
