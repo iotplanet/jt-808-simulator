@@ -6,7 +6,7 @@
 
 - Rust：485 个外部包版本，包含解析元数据中的平台及构建依赖。
 - JavaScript：124 个已安装的外部包版本，包含工作区的开发依赖和本机可选包；其他目标平台须重新检查。
-- `Cargo.lock` SHA-256：`7d8291666aaf12cf33037d810edcd525c4a15bb7879fa3bed5fe89b08d488961`。
+- `Cargo.lock` SHA-256：`d41f28eef7a9865160a13cf1b8636ddd13a6f5deff950c89d8439aab0b6d2470`。
 - `pnpm-lock.yaml` SHA-256：`70c9d31dcdfe8c17d79249b55111d95dddc6eca64caafbe2331793f9bb3b2bae`。
 
 ## 许可边界
