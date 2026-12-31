@@ -12,7 +12,27 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot};
 
-pub(crate) const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
+
+// 启动失败时保留底层信息，并提供不依赖系统语言的诊断代码。
+pub(crate) fn workspace_sql_error(error: rusqlite::Error) -> SimulatorError {
+    use rusqlite::ErrorCode::*;
+    let code = error.sqlite_error_code();
+    let error = io_error(error);
+    match code {
+        Some(DatabaseCorrupt | NotADatabase) => error.with_code("workspace.corrupt"),
+        Some(DiskFull) => error.with_code("workspace.full"),
+        Some(ReadOnly | PermissionDenied) => error.with_code("workspace.permission"),
+        Some(CannotOpen) => error.with_code("workspace.unavailable"),
+        Some(DatabaseBusy | DatabaseLocked) => error.with_code("workspace.locked"),
+        _ => error,
+    }
+}
+
+fn startup_stage(mut error: SimulatorError, code: &str) -> SimulatorError {
+    error.code.get_or_insert_with(|| code.to_owned());
+    error.with_param("stage", code)
+}
 
 #[derive(Debug, Clone)]
 pub struct DatabaseOptions {
@@ -96,19 +116,24 @@ impl WorkspaceDatabase {
                         return Err(invalid("database files cannot be symlinks", "database"));
                     }
                 }
-                let connection = Connection::open(path).map_err(io_error)?;
+                let connection = Connection::open(path).map_err(workspace_sql_error)?;
                 // Version check precedes journal changes or migrations.
-                let version: u32 = connection.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(io_error)?;
+                let version: u32 = connection.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(workspace_sql_error)?;
                 if version > SCHEMA_VERSION {
                     return Err(SimulatorError::new(ErrorCategory::UnsupportedFormat,
-                        "workspace database is newer than this program; use a compatible version or backup"));
+                        "workspace database is newer than this program; use a compatible version or backup")
+                        .with_code("workspace.newer")
+                        .with_param("actual", version.to_string())
+                        .with_param("supported", SCHEMA_VERSION.to_string()));
                 }
                 // Finish a verified recovery bundle before any schema/journal
                 // changes. JSON originals remain untouched as well.
-                crate::backup::before_upgrade(&storage.root, version)?;
-                connection.busy_timeout(options.busy_timeout).map_err(io_error)?;
-                connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;").map_err(io_error)?;
-                migrate(&connection, version)?;
+                crate::backup::before_upgrade(&storage.root, version)
+                    .map_err(|e| startup_stage(e, "workspace.backup"))?;
+                connection.busy_timeout(options.busy_timeout).map_err(workspace_sql_error)?;
+                connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;").map_err(workspace_sql_error)?;
+                migrate(&connection, version)
+                    .map_err(|e| startup_stage(e, "workspace.migration"))?;
                 let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().map_err(io_error)?;
                 Ok((storage, connection, runtime))
             })();
@@ -386,51 +411,58 @@ fn record_work(result: Result<()>, persists: bool, health: &Mutex<DatabaseHealth
 
 fn migrate(connection: &Connection, version: u32) -> Result<()> {
     if version < SCHEMA_VERSION {
-        let transaction = connection.unchecked_transaction().map_err(io_error)?;
+        let transaction = connection
+            .unchecked_transaction()
+            .map_err(workspace_sql_error)?;
         if version == 0 {
             transaction
                 .execute_batch(include_str!("schema.sql"))
-                .map_err(io_error)?;
+                .map_err(workspace_sql_error)?;
         }
         if version < 2 {
             transaction
                 .execute_batch(include_str!("schema_v2.sql"))
-                .map_err(io_error)?;
+                .map_err(workspace_sql_error)?;
         }
         if version < 3 {
             transaction
                 .execute_batch(include_str!("schema_v3.sql"))
-                .map_err(io_error)?;
+                .map_err(workspace_sql_error)?;
         }
         if version < 4 {
             transaction
                 .execute_batch(include_str!("schema_v4.sql"))
-                .map_err(io_error)?;
+                .map_err(workspace_sql_error)?;
         }
         if version < 5 {
             transaction
                 .execute_batch(include_str!("schema_v5.sql"))
-                .map_err(io_error)?;
+                .map_err(workspace_sql_error)?;
         }
         if version < 6 {
             transaction
                 .execute_batch(include_str!("schema_v6.sql"))
-                .map_err(io_error)?;
+                .map_err(workspace_sql_error)?;
         }
         if version < 7 {
             transaction
                 .execute_batch(include_str!("schema_v7.sql"))
-                .map_err(io_error)?;
+                .map_err(workspace_sql_error)?;
         }
         if version < 8 {
             transaction
                 .execute_batch(include_str!("schema_v8.sql"))
-                .map_err(io_error)?;
+                .map_err(workspace_sql_error)?;
+        }
+        if version < 9 {
+            transaction
+                .execute_batch(include_str!("schema_v9.sql"))
+                .map_err(workspace_sql_error)?;
         }
         transaction
             .pragma_update(None, "user_version", SCHEMA_VERSION)
-            .map_err(io_error)?;
-        transaction.commit().map_err(io_error)?;
+            .map_err(workspace_sql_error)?;
+        transaction.commit().map_err(workspace_sql_error)?;
     }
     Ok(())
 }
@@ -438,6 +470,122 @@ fn migrate(connection: &Connection, version: u32) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn startup_diagnostics_preserve_the_underlying_errors() {
+        let root = directory();
+        let db = WorkspaceDatabase::open(&root, Default::default())
+            .await
+            .unwrap();
+        let locked = WorkspaceDatabase::open(&root, Default::default())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(locked.code.as_deref(), Some("workspace.locked"));
+        db.shutdown().await.unwrap();
+        std::fs::write(root.join("workspace.sqlite3"), [0xff; 4096]).unwrap();
+        let invalid = WorkspaceDatabase::open(&root, Default::default())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(invalid.code.as_deref(), Some("workspace.corrupt"));
+        assert!(!invalid.message.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn backup_and_migration_errors_keep_specific_causes() {
+        use std::io::ErrorKind;
+        for (kind, code) in [
+            (ErrorKind::StorageFull, "workspace.full"),
+            (ErrorKind::PermissionDenied, "workspace.permission"),
+        ] {
+            let error = startup_stage(
+                crate::storage::workspace_io_error(kind.into()),
+                "workspace.backup",
+            );
+            assert_eq!(error.code.as_deref(), Some(code));
+            assert_eq!(error.message_params["stage"], "workspace.backup");
+        }
+        for stage in ["workspace.migration", "workspace.backup"] {
+            assert_eq!(
+                startup_stage(io_error("failed"), stage).code.as_deref(),
+                Some(stage)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn lab_upgrade_backups_survive_interrupted_migration() {
+        let root = directory();
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("workspace.sqlite3");
+        {
+            let mut c = Connection::open(&path).unwrap();
+            c.execute_batch(concat!(
+                include_str!("schema.sql"),
+                include_str!("schema_v2.sql"),
+                include_str!("schema_v3.sql"),
+                include_str!("schema_v4.sql"),
+                include_str!("schema_v5.sql"),
+                include_str!("schema_v6.sql"),
+                include_str!("schema_v7.sql"),
+                include_str!("schema_v8.sql")
+            ))
+            .unwrap();
+            seed(&mut c).unwrap();
+            c.execute_batch("PRAGMA user_version=8; CREATE TABLE lab_recent(dummy);")
+                .unwrap();
+        }
+        // Force a DDL failure after the first tables have been created.
+        assert!(
+            WorkspaceDatabase::open(&root, Default::default())
+                .await
+                .is_err()
+        );
+        {
+            let c = Connection::open(&path).unwrap();
+            assert!(!c.table_exists(None, "lab_nodes").unwrap());
+            assert_eq!(
+                c.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
+                    .unwrap(),
+                8
+            );
+            c.execute_batch("DROP TABLE lab_recent").unwrap();
+        }
+        let db = WorkspaceDatabase::open(&root, Default::default())
+            .await
+            .unwrap();
+        db.shutdown().await.unwrap();
+        let dest = directory();
+        let backup = std::fs::read_dir(root.join(".backups"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| {
+                p.join("manifest.json").is_file()
+                    && !Connection::open(p.join("workspace.sqlite3"))
+                        .unwrap()
+                        .table_exists(None, "lab_recent")
+                        .unwrap()
+            })
+            .unwrap();
+        crate::restore_workspace(&backup, &dest).await.unwrap();
+        for (dir, version) in [(&root, 9), (&dest, 8)] {
+            let c = Connection::open(dir.join("workspace.sqlite3")).unwrap();
+            assert_eq!(
+                c.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
+                    .unwrap(),
+                version
+            );
+            assert_eq!(c.table_exists(None, "lab_nodes").unwrap(), version == 9);
+            let saved:String=c.query_row("SELECT u.username||p.name||r.frozen_json FROM runs r JOIN projects p ON p.id=r.project_id JOIN users u ON u.id=r.user_id WHERE r.id='ra'",[],|r|r.get(0)).unwrap();
+            assert_eq!(saved, "AliceA{}");
+        }
+        for dir in [root, dest] {
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
     #[test]
     fn v5_migration_bounds_segment_deletion_and_foreign_key_checks() {
         let mut c = Connection::open_in_memory().unwrap();
@@ -839,10 +987,15 @@ mod tests {
             .await
             .unwrap();
         db.shutdown().await.unwrap();
-        assert!(
-            WorkspaceDatabase::open(&root, Default::default())
-                .await
-                .is_err()
+        let error = WorkspaceDatabase::open(&root, Default::default())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.code.as_deref(), Some("workspace.newer"));
+        assert_eq!(error.message_params["actual"], "999");
+        assert_eq!(
+            error.message_params["supported"],
+            SCHEMA_VERSION.to_string()
         );
         let c = Connection::open(root.join("workspace.sqlite3")).unwrap();
         assert_eq!(

@@ -49,16 +49,26 @@ test('code editors load on demand, preserve exact drafts and formatting undo, an
 test('HEX editing and packet viewers preserve raw bytes and readonly content',async({page})=>{
   await register(page);const config=structuredClone(initialProject);config.profile.server.port=7626;config.serverDefaults={host:'127.0.0.1',tcpPort:7626,udpPort:7627};config.profile.rampUp='0s';config.profile.groups=[{...config.profile.groups[2],count:1}];config.execution.duration={mode:'continuous'};
   const project=await rpc(page,'projectCreate',{name:'HEX 与只读编辑器',description:'',config});
-  await page.getByRole('treeitem',{name:'HEX 与只读编辑器',exact:true}).click();await page.keyboard.press('Alt+6');
-  await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();const hex=page.getByRole('textbox',{name:'原始 Hex',exact:true});const raw='7E 00 7d 02\nzz 7E';await hex.fill(raw);await expect(hex).toHaveText(raw,{useInnerText:true});
+  await page.getByRole('treeitem',{name:'HEX 与只读编辑器',exact:true}).click();await page.getByRole('button',{name:'协议实验室',exact:true}).click();
+  await page.getByRole('button',{name:'新建 HEX 报文',exact:true}).click();const hex=page.getByRole('textbox',{name:'原始 Hex',exact:true});const raw='7E 00 7d 02\nzz 7E';await hex.fill(raw);await expect(hex).toHaveText(raw,{useInnerText:true});
   await expect(page.getByRole('button',{name:'原始 Hex：格式化 JSON',exact:true})).toHaveCount(0);
-  await page.keyboard.press('Alt+2');await page.keyboard.press('Alt+6');await expect(hex).toHaveText(raw,{useInnerText:true});
+  const projectTab=page.getByRole('tab',{name:'HEX 与只读编辑器 / 项目概览',exact:true});
+  await projectTab.click();await page.getByRole('tab',{name:'未命名-1.hex',exact:true}).click();await expect(hex).toHaveText(raw,{useInnerText:true});
   const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'editor-start',projects:[{projectId:project.summary.id,revision:1}]});const runId=started.members[0].runId;
   try{
-    await page.keyboard.press('Alt+4');await page.getByRole('link',{name:/^查看报文 /}).first().click();const details=page.getByRole('tablist',{name:'报文详情内容',exact:true});await expect(page.getByRole('textbox',{name:'报文消息体',exact:true})).toHaveAttribute('aria-readonly','true');await expect(page.locator('.packet-detail-content .json-view .cm-lineNumbers')).toBeVisible();await details.getByRole('tab',{name:'原始 Hex',exact:true}).click();const wire=page.getByRole('textbox',{name:'报文原始 Hex',exact:true});await expect(wire).toBeVisible();await expect(wire).toHaveAttribute('aria-readonly','true');
+    await projectTab.click();await page.keyboard.press('Alt+4');await page.getByRole('link',{name:/^查看报文 /}).first().click();const details=page.getByRole('tablist',{name:'报文详情内容',exact:true});await expect(page.getByRole('textbox',{name:'报文消息体',exact:true})).toHaveAttribute('aria-readonly','true');await expect(page.locator('.packet-detail-content .json-view .cm-lineNumbers')).toBeVisible();await details.getByRole('tab',{name:'原始 Hex',exact:true}).click();const wire=page.getByRole('textbox',{name:'报文原始 Hex',exact:true});await expect(wire).toBeVisible();await expect(wire).toHaveAttribute('aria-readonly','true');
     const original=await wire.innerText();await wire.click();await wire.press('End');await wire.pressSequentially('FF');await expect(wire).toHaveText(original);
     await page.getByRole('button',{name:'发送报文',exact:true}).click();await page.getByRole('tablist',{name:'手动交互显示方式',exact:true}).getByRole('tab',{name:'原始 JSON',exact:true}).click();const rawCheckbox=page.getByRole('checkbox',{name:'原始 Hex（保持输入字节）',exact:true});await page.locator('[data-slot=checkbox]').filter({has:rawCheckbox}).locator('[data-slot=checkbox-content]').click();
     await expect(page.getByRole('textbox',{name:'手动报文',exact:true}).locator('xpath=ancestor::section[contains(@class,"code-editor")]')).toHaveAttribute('data-language','hex');
     await page.screenshot({animations:'disabled',path:'artifacts/ui/code-editor-packet-readonly.png'});
   }finally{await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'editor-stop',projectIds:[project.summary.id]});await expect.poll(async()=>(await rpc(page,'runGet',{runId})).lifecycle).toBe('finished');}
+
+  await page.keyboard.press('Alt+5');
+  await page.getByRole('button',{name:'打开运行 '+runId+' 的终端监控',exact:true}).click();
+  await page.getByRole('link',{name:/^查看报文 /}).first().click();
+  await page.getByRole('tablist',{name:'报文详情内容'}).getByRole('tab',{name:'原始 Hex'}).click();
+  const saved=await page.getByRole('textbox',{name:'报文原始 Hex',exact:true}).innerText();
+  await page.getByRole('button',{name:'在实验室中分析',exact:true}).click();
+  await expect(hex).toHaveText(saved);await expect(page.locator('.codec-result-context')).toContainText('2019');
+  await page.getByRole('tab',{name:'未命名-1.hex',exact:true}).click();await expect(hex).toHaveText(raw,{useInnerText:true});
 });

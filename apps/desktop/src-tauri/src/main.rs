@@ -16,6 +16,7 @@ mod portable;
 #[cfg(target_os = "macos")]
 mod run_activity;
 mod startup;
+mod workspace;
 use startup::NativeStartup;
 
 // Window integration is available before the account/host finishes opening.
@@ -73,6 +74,7 @@ async fn open_repository() -> std::result::Result<(), String> {
 }
 
 struct NativeState {
+    root: PathBuf,
     native: NativeStartup,
     subscriptions: Mutex<BTreeMap<String, (String, tauri::async_runtime::JoinHandle<()>)>>,
 }
@@ -310,6 +312,31 @@ async fn local_file_save(
     std::fs::write(path, content).map_err(|_| file_error("cannot save selected file"))?;
     Ok(())
 }
+async fn open_workspace(root: PathBuf) -> Result<NativeProjectHost> {
+    let timing_diagnostics_enabled =
+        std::env::var_os("JT808_DESKTOP_TIMING_DIAGNOSTICS").is_some_and(|value| value == "1");
+    if timing_diagnostics_enabled {
+        eprintln!("诊断模式：本次 Desktop 进程每秒输出一次 TCP 分段计时汇总。");
+    }
+    let host = ProjectHost::open(
+        root,
+        ProjectHostOptions {
+            execution_location: "desktop-local".into(),
+            timing_diagnostics_enabled,
+            ..Default::default()
+        },
+    )
+    .await?;
+    #[cfg(target_os = "macos")]
+    run_activity::observe(host.runs().execution_activity());
+    Ok(NativeProjectHost::new(host))
+}
+
+#[tauri::command]
+fn retry_workspace(state: tauri::State<'_, NativeState>) {
+    state.native.retry(open_workspace(state.root.clone()));
+}
+
 fn setup_workspace(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let explicit = std::env::var_os("JT808_DESKTOP_DATA_DIR").map(PathBuf::from);
     #[cfg(windows)]
@@ -328,30 +355,22 @@ fn setup_workspace(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std:
             })?;
             (root, Some(webview))
         }
-        None => (app.path().app_data_dir()?, None),
+        None => (
+            workspace::default_root(app.path().app_data_dir()?, cfg!(debug_assertions)),
+            None,
+        ),
     };
     #[cfg(not(windows))]
-    let root = explicit.unwrap_or(app.path().app_data_dir()?);
-    let timing_diagnostics_enabled =
-        std::env::var_os("JT808_DESKTOP_TIMING_DIAGNOSTICS").is_some_and(|value| value == "1");
-    if timing_diagnostics_enabled {
-        eprintln!("诊断模式：本次 Desktop 进程每秒输出一次 TCP 分段计时汇总。");
-    }
+    let root = match explicit {
+        Some(path) if path.as_os_str().is_empty() => {
+            return Err("JT808_DESKTOP_DATA_DIR 不能为空".into());
+        }
+        Some(path) => std::path::absolute(path)?,
+        None => workspace::default_root(app.path().app_data_dir()?, cfg!(debug_assertions)),
+    };
     app.manage(NativeState {
-        native: NativeStartup::start(async move {
-            let host = ProjectHost::open(
-                root,
-                ProjectHostOptions {
-                    execution_location: "desktop-local".into(),
-                    timing_diagnostics_enabled,
-                    ..Default::default()
-                },
-            )
-            .await?;
-            #[cfg(target_os = "macos")]
-            run_activity::observe(host.runs().execution_activity());
-            Ok(NativeProjectHost::new(host))
-        }),
+        native: NativeStartup::start(open_workspace(root.clone())),
+        root,
         subscriptions: Mutex::new(BTreeMap::new()),
     });
     // Windows 在工作区就绪入口注册后手动创建窗口，避免提前写入 AppData。
@@ -388,6 +407,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             window_chrome,
+            workspace::workspace_info,
+            workspace::open_workspace_directory,
+            retry_workspace,
             open_repository,
             save_licenses,
             account_call,

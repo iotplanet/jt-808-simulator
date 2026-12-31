@@ -68,8 +68,10 @@ pub(crate) fn decode_batch(r: &mut BodyReader<'_>) -> Result<BatchLocation> {
         let len = r.u16(&format!("{path}.length"))? as usize;
         let offset = r.reader.position();
         let bytes = r.reader.take(len, &path)?;
-        let mut nested = BodyReader::with_trace(bytes, r.tracing());
+        r.check_limit()?;
+        let mut nested = BodyReader::with_trace(bytes, r.tracing(), r.remaining_fields());
         let record = decode_position(&mut nested, &path)?;
+        nested.check_limit()?;
         for mut field in nested.fields {
             field.span.range.start += offset;
             field.span.range.end += offset;

@@ -5,7 +5,7 @@ import {Chip} from '@heroui/react/chip';
 import {Download,Info,X} from 'lucide-react';
 import {Drawer} from '@heroui/react/drawer';
 import {Button} from './ui';
-import {useMemo,useState} from 'react';
+import {useMemo} from 'react';
 import type {HostAdapter,Operations,ProjectSummary} from './contracts';
 import type {ProjectAdapter} from './project-contracts';
 import {HostError} from './contracts';
@@ -23,14 +23,12 @@ import {useProjectPoll as usePoll} from './project-poll';
 import {AnomalyTool} from './project-anomaly-tool';
 import {FrozenTool} from './project-frozen-tool';
 import {HistoryRunSummary} from './project-history';
-export function projectCodecAdapter(adapter:ProjectAdapter,runId?:string):HostAdapter {
+function monitorAdapter(adapter:ProjectAdapter,runId:string):HostAdapter {
  return {kind:adapter.kind,
   async call(operation,input){let result:unknown;const data=input as Record<string,unknown>;
    switch(operation){
-    case 'codecEncode':result=await adapter.call('codecEncode',input as Operations['codecEncode']['input']);break;
     case 'codecDecode':result=await adapter.call('codecDecode',input as Operations['codecDecode']['input']);break;
     case 'event':{
-     if(!runId)throw new HostError({category:'configuration',code:'project.runRequired',message:'Select a run for the current project first.'});
      const body=await adapter.call('runPacket',{runId,eventId:String(data.eventId)});
      if(body.state==='gap')throw new HostError({category:'configuration',code:'packet.unavailable',message:`Packet unavailable: ${body.reason}`});result=body.entry;break;
     }
@@ -50,12 +48,12 @@ export function ProjectMonitor({adapter,runId,project,controlResult,perform,onEr
 function RunningMonitor({adapter,runId,project,controlResult,perform,onError}:{adapter:ProjectAdapter;runId:string;project:ProjectSummary;controlResult?:ProjectControlReceipt;perform:Perform;onError:(e:unknown)=>void}){
  useWorkbenchTranslation();
  const monitor=usePoll(()=>adapter.call('runMonitor',{runId,summaryOnly:true}),[adapter,runId],onError,1000,'monitor');
- const [open,setOpen]=useState(false),[tool,setTool]=useViewState<RunTool>('runTool','summary');
+ const [open,setOpen]=useViewState('runDetailsOpen',false),[tool,setTool]=useViewState<RunTool>('runTool','summary');
  const [focus,setFocus]=useViewState<MonitorFocus>('anomalyFocus');
  const show=(value:RunTool)=>{setTool(value);setOpen(true);};
  const run=monitor?.run,state=object(monitor?.snapshot),connections=terminalConnectionSummary(state);
  const traffic=object(object(object(state.metrics).total).traffic);
- const codec=useMemo(()=>projectCodecAdapter(adapter,runId),[adapter,runId]);
+ const codec=useMemo(()=>monitorAdapter(adapter,runId),[adapter,runId]);
  const metrics=[
   [t('monitor:run.online'),`${formatNumber(connections?.online??0)} / ${formatNumber(connections?.total??0)}`,'live','success'],
   [t('monitor:run.successful'),formatCount(traffic.successfulOperations),'cumulative','accent'],

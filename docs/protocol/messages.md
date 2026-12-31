@@ -16,7 +16,7 @@ import MessageHandbook from '../.vitepress/theme/MessageHandbook.vue'
 
 1. **先看数值。** 选 `0x0200`，点「速度」。`00 7B` 是十进制 123，换算后是 **12.3 km/h**。切换到 2019 版，速度不变，前面的报文头多了 5 字节。
 2. **再看长度。** 选 `0x0704`，点「第 2 条位置」。记录长度 `00 1F` 表示 **31 字节**，其中 28 字节是位置基本信息，末尾的 `31 01 05` 表示有 5 颗卫星。
-3. **自己试一次。** 复制「Hex 示例」到[报文工作台](../guide/getting-started.md#解开第一帧)解码。也可以复制「JSON 示例」保存为 `message.json`，用 [CLI](../workbench/cli.md) 编码，比较输出的 `wire` 和手册中的完整 Hex。
+3. **自己试一次。** 复制「Hex 示例」到[协议实验室](../guide/getting-started.md#解开第一帧)解码。也可以复制「JSON 示例」保存为 `message.json`，用 [CLI](../workbench/cli.md) 编码，比较输出的 `wire` 和手册中的完整 Hex。
 
 手册采用[固定样本](fixtures.md)。每条样本的帧头流水号都特意选了 `7D 7E`，线上会变成 `7D 01 7D 02`。**高亮和偏移按转义后的整帧计算**，消息体和记录的长度按转义前计算。样本中的鉴权码、设备标识和参数值仅供离线练习。
 

@@ -17,6 +17,14 @@ pnpm check
 pnpm dev:desktop
 ```
 
+默认情况下，调试构建使用 `io.jt808.simulator.dev`，发行构建继续使用 `io.jt808.simulator`。Windows 绿色版仍使用同级的 `data/`。需要指定工作区时，给 `JT808_DESKTOP_DATA_DIR` 传入绝对路径，例如在仓库根目录执行以下命令使用独立的测试数据。
+
+```sh
+JT808_DESKTOP_DATA_DIR="$PWD/.local/desktop-test" pnpm dev:desktop
+```
+
+不要用开发版直接打开仍需被旧发行版使用的工作区。较新的数据库迁移可能导致旧版本无法再打开它。详见[数据目录与工作区](../operations/storage.md)。
+
 ## 构建与窗口适配
 
 macOS 开发需要 Xcode Command Line Tools，其他平台使用对应的 Tauri SDK 和 WebView。单独构建并运行原生调试程序时使用以下命令。

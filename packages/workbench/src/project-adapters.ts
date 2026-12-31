@@ -14,6 +14,8 @@ export class SessionFence {
  clear(generation:string){if(this.active===generation)this.active='';}
 }
 export interface ProjectTransport {
+ workspace?:AccountConnection['workspace'];
+ guardClose?:ProjectAdapter['guardClose'];
  kind:'web'|'desktop';endpoint:string;
  openRepository?():Promise<void>;
  onAboutRequested?(show:()=>void):Promise<()=>void>;
@@ -36,7 +38,7 @@ export function createProjectConnection(transport:ProjectTransport):AccountConne
   current={generation,session,...typeof raw.notice==='string'?{notice:raw.notice}:{}};fence.replace(generation);return current;
  };
  return {
-  kind:transport.kind,
+  kind:transport.kind,workspace:transport.workspace,
   openRepository:transport.openRepository,
   onAboutRequested:transport.onAboutRequested,
   saveLicenses:transport.saveLicenses,
@@ -48,7 +50,7 @@ export function createProjectConnection(transport:ProjectTransport):AccountConne
   async changePassword(ctx,password,next){fence.assert(ctx.generation);await transport.account('changePassword',{generation:ctx.generation,currentPassword:password,newPassword:next});clearPrivate(ctx);fence.clear(ctx.generation);if(current?.generation===ctx.generation)current=null;},
   bind(ctx):ProjectAdapter {
    const generation=ctx.generation;const scope=`${transport.endpoint}/${ctx.session.user.id}/${generation}`;
-   return {kind:transport.kind,scope,preferenceScope:JSON.stringify([transport.endpoint,ctx.session.user.id]),
+   return {kind:transport.kind,scope,guardClose:transport.guardClose,preferenceScope:JSON.stringify([transport.endpoint,ctx.session.user.id]),
     async call<K extends ProjectOperation>(operation:K,input:ProjectOperations[K]['input']):Promise<ProjectOperations[K]['output']>{
      fence.assert(generation);try{const result=await transport.request(generation,operation,input);fence.assert(generation);return result as ProjectOperations[K]['output'];}catch(error){fence.assert(generation);throw hostError(error);}
     },
@@ -88,12 +90,18 @@ export function browserProjectTransport():ProjectTransport {
  };
 }
 export interface NativeProjectBridge {
+ guardClose?:ProjectAdapter['guardClose'];
  invoke<T>(command:string,args:Record<string,unknown>):Promise<T>;
  listen<T>(event:string,callback:(payload:T)=>void):Promise<()=>void>;
  openFile(generation:string):Promise<ResourceDocument|null>;saveFile(generation:string,name:string,content:string):Promise<void>;
 }
 export function nativeProjectTransport(bridge:NativeProjectBridge):ProjectTransport {
- return {kind:'desktop',endpoint:'desktop-local',
+ return {kind:'desktop',endpoint:'desktop-local',guardClose:bridge.guardClose,
+  workspace:{
+   info:()=>bridge.invoke('workspace_info',{}),
+   openDirectory:()=>bridge.invoke<void>('open_workspace_directory',{}),
+   retry:()=>bridge.invoke<void>('retry_workspace',{}),
+  },
   openRepository:()=>bridge.invoke<void>('open_repository',{}),
   onAboutRequested:show=>bridge.listen<void>('show-about',show),
   saveLicenses:content=>bridge.invoke<void>('save_licenses',{content}),

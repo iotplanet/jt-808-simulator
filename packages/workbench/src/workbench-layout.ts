@@ -1,6 +1,6 @@
 export type RightTool='inspector'|'help';
 export type BottomTool='runs'|'notifications';
-export interface WorkbenchLayout {projects:boolean;right:RightTool|null;bottom:BottomTool|null;leftWidth:number;rightWidth:number;bottomHeight:number}
+export interface WorkbenchLayout {projects:boolean;leftTool?:'lab';right:RightTool|null;bottom:BottomTool|null;leftWidth:number;rightWidth:number;bottomHeight:number}
 export const defaultWorkbenchLayout:WorkbenchLayout={projects:true,right:null,bottom:null,leftWidth:252,rightWidth:292,bottomHeight:218};
 type Storage=Pick<globalThis.Storage,'getItem'|'setItem'>;
 const key=(scope:string)=>`jt808.workbench-layout.v1:${scope}`;
@@ -9,12 +9,12 @@ export function readWorkbenchLayout(scope:string,storage?:Storage):WorkbenchLayo
  try{
   const raw=JSON.parse((storage??localStorage).getItem(key(scope))??'null');
   if(!raw||raw.version!==1)return {...defaultWorkbenchLayout};
-  return {projects:typeof raw.projects==='boolean'?raw.projects:true,right:['inspector','help'].includes(raw.right)?raw.right:null,bottom:['runs','notifications'].includes(raw.bottom)?raw.bottom:null,
+  return {...(raw.leftTool==='lab'?{leftTool:'lab' as const}:{}),projects:typeof raw.projects==='boolean'?raw.projects:true,right:['inspector','help'].includes(raw.right)?raw.right:null,bottom:['runs','notifications'].includes(raw.bottom)?raw.bottom:null,
    leftWidth:size(raw.leftWidth,252,200,480),rightWidth:size(raw.rightWidth,292,240,480),bottomHeight:size(raw.bottomHeight,218,120,600)};
  }catch{return {...defaultWorkbenchLayout};}
 }
 export function writeWorkbenchLayout(scope:string,layout:WorkbenchLayout,storage?:Storage){
- try{(storage??localStorage).setItem(key(scope),JSON.stringify({version:1,projects:layout.projects,right:layout.right,bottom:layout.bottom,leftWidth:layout.leftWidth,rightWidth:layout.rightWidth,bottomHeight:layout.bottomHeight}));}catch{/* A blocked/full preference store must not prevent using tools. */}
+ try{(storage??localStorage).setItem(key(scope),JSON.stringify({version:1,leftTool:layout.leftTool,projects:layout.projects,right:layout.right,bottom:layout.bottom,leftWidth:layout.leftWidth,rightWidth:layout.rightWidth,bottomHeight:layout.bottomHeight}));}catch{/* A blocked/full preference store must not prevent using tools. */}
 }
 export function toggleTool<T extends string>(current:T|null,next:T):T|null{return current===next?null:next;}
 /** Keep a useful editor on smaller windows without overwriting the preferred sizes. */

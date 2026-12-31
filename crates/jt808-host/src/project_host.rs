@@ -61,6 +61,8 @@ pub struct ProjectHost {
     deny_unknown_fields
 )]
 pub enum ProjectCall {
+    LabLibrary(LabLibrary),
+    LabInspect(crate::lab::Source),
     ServerProbe {
         host: String,
         port: u16,
@@ -382,6 +384,8 @@ impl ProjectHost {
                 | ProjectCall::LegacyClaim { .. }
         );
         let result = match request {
+            ProjectCall::LabInspect(source) => crate::lab::inspect(source).await,
+            ProjectCall::LabLibrary(op) => op.run(&self.database, user.id().to_owned()).await,
             ProjectCall::ServerProbe {
                 host,
                 port,

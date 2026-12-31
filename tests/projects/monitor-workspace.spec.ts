@@ -169,6 +169,8 @@ test('packet inspector has one scrolling editor and retains detail tabs and scro
     await page.setViewportSize({width,height});const projects=page.getByRole('button',{name:'项目窗口',exact:true});if(width<1000&&await projects.getAttribute('aria-pressed')==='true')await projects.click();
     await expect(scroller).toHaveCount(1);expect(await scroller.evaluate(el=>el.clientHeight)).toBeGreaterThan(24);
     for(const selector of ['.monitor-dock-content','.packet-detail-content','.packet-detail-panel:not([hidden])'])await expect.poll(()=>dock.locator(selector).evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1);
+    await expect(dock.getByRole('button',{name:'在实验室中分析'})).toBeVisible();
+    await expect.poll(()=>dock.locator('.packet-context').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
     const toolbarY=(await dock.locator('.packet-detail-toolbar').boundingBox())!.y;await scroller.evaluate(el=>{el.scrollTop=0;});await scroller.hover();await page.mouse.wheel(0,420);await expect.poll(()=>scroller.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
     const saved=await scroller.evaluate(el=>el.scrollTop);expect((await dock.locator('.packet-detail-toolbar').boundingBox())!.y).toBe(toolbarY);
     await hex.click();await expect(dock.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toHaveAttribute('aria-readonly','true');await expect(scroller).toHaveCount(1);

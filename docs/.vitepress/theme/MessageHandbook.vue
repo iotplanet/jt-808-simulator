@@ -153,7 +153,7 @@ async function copy() {
         </div>
         <pre tabindex="0" :aria-label="tab">{{ example }}</pre>
         <div v-if="tab === 'JSON 示例'" class="tip"><code>./jt808-simulator codec encode --input message.json</code></div>
-        <div v-else class="tip">在报文工作台选 {{ current.sample.version }}，粘贴到「原始 HEX」，点击「解码 Hex」。</div>
+        <div v-else class="tip">在协议实验室新建 HEX 报文，选 {{ current.sample.version }}，粘贴后点击「解码 Hex」。</div>
         <div v-if="current.id === '0001'" class="tip">此样本只检验编码。实际回复请把应答消息 ID 和流水号换成收到的平台指令值。</div>
       </template>
     </template>

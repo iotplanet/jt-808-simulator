@@ -105,7 +105,9 @@ test('language switching preserves the mounted JSON editor, selection and undo h
  const response=await page.request.post('/api/v1/rpc',{headers:{Origin:'http://127.0.0.1:1426'},data:{operation:'projectCreate',input:{name:'语言切换项目',description:'',config:initialProject}}});
  expect(response.ok(),await response.text()).toBeTruthy();
  await page.getByRole('treeitem',{name:'语言切换项目',exact:true}).click();
- await page.locator('.current-project').getByRole('button',{name:'报文工作台',exact:true}).click();
+ await page.getByRole('button',{name:'协议实验室',exact:true}).click();
+ await page.getByRole('button',{name:'新建 JSON 报文',exact:true}).click();
+ await page.getByRole('textbox',{name:'结构化消息',exact:true}).fill('{"header":{}}');
  const editor=page.locator('.codec-input-pane .cm-content');await expect(editor).toBeVisible();
  await editor.click();await page.keyboard.press('ControlOrMeta+Home');await page.keyboard.type(' ');
  const original=await editor.textContent();

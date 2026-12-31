@@ -1,3 +1,4 @@
+import {AnalyzePacketButton} from './packet-analysis';
 import {DiagnosticDetails} from './diagnostic-details';
 import {HostError,hostError,type SimulatorError} from './contracts';
 import {useWorkbenchTranslation} from './localization-react';
@@ -39,7 +40,7 @@ function usePacket(adapter:HostAdapter,entry:TimelineEntry|undefined,version:Edi
             const full=await adapter.call("event",{eventId:selected.id});
             if(full.id!==selected.id||full.taskId!==selected.taskId||full.terminalId!==selected.terminalId||full.source!=="terminal")throw new HostError({category:'configuration',code:'packet.terminalMismatch',message:'Packet does not belong to the selected terminal.'});
             const packet=packetContent(full);
-            if(alive&&desired.current?.id===selected.id&&full.direction==="send"&&packet.frames.length&&!packet.omitted) {
+            if(alive&&desired.current?.id===selected.id&&full.direction==="send"&&packet.hasWire) {
               try {
                 const decoded=await adapter.call("codecDecode",{hex:packet.frames.join("\n"),version});
                 packet.header=decoded.header;packet.body=decoded.body;packet.error=decoded.error?.message;packet.diagnostic=decoded.error??undefined;
@@ -59,7 +60,7 @@ function usePacket(adapter:HostAdapter,entry:TimelineEntry|undefined,version:Edi
   return result?.id===entry?.id?result:undefined;
 }
 
-export function PacketDetails({adapter,entry,version}:{adapter:HostAdapter;entry?:TimelineEntry;version:Edition}) {
+export function PacketDetails({adapter,entry,version,phoneNumber}:{adapter:HostAdapter;entry?:TimelineEntry;version:Edition;phoneNumber?:string}) {
  useWorkbenchTranslation();
   const result=usePacket(adapter,entry,version);
   const [view,setView]=useViewState<'body'|'hex'|'header'>('packetDetailView','body');
@@ -69,6 +70,7 @@ export function PacketDetails({adapter,entry,version}:{adapter:HostAdapter;entry
       {!entry?<Empty>{t('monitor:packet.waiting')}</Empty>:!result?<p className="hint" role="status">{t('monitor:packet.loading')}</p>:result.error?<div role="status"><p>{t('monitor:packet.readFailed')}</p><DiagnosticDetails error={result.error} stateId="packet-read-diagnostic"/></div>:result.packet&&<Tabs className="packet-detail-tabs" selectedKey={view} onSelectionChange={key=>setView(key as typeof view)}>
         <div className="packet-detail-toolbar"><Tabs.ListContainer><Tabs.List aria-label={t('monitor:packet.contents')}><Tabs.Tab id="body"><Tabs.Indicator/>{t('monitor:packet.body')}</Tabs.Tab><Tabs.Tab id="hex"><Tabs.Separator/><Tabs.Indicator/>{t('monitor:packet.hex')}</Tabs.Tab><Tabs.Tab id="header"><Tabs.Separator/><Tabs.Indicator/>{t('monitor:packet.header')}</Tabs.Tab></Tabs.List></Tabs.ListContainer>
          <div className="packet-context"><span className={entry.direction==="send"?"send":"receive"}>{entry.direction==="send"?t('monitor:packet.toServer'):t('monitor:packet.toTerminal')}</span><time dateTime={entry.timestamp} title={formatDateTime(entry.timestamp)}>{formatDateTime(entry.timestamp)}</time>{result.packet.serial!==undefined&&<span>{t('monitor:packet.serial',{serial:result.packet.serial})}</span>}{!result.packet.omitted&&<span>{t('monitor:packet.frames',{count:result.packet.frames.length})}</span>}</div>
+         {phoneNumber&&<AnalyzePacketButton {...{entry,version,phoneNumber}} packet={result.packet}/>}
         </div>
         {result.packet.error&&<div className="warning packet-detail-notice"><DiagnosticDetails error={result.packet.diagnostic??{category:'decoding',message:result.packet.error}} stateId="packet-decode-diagnostic"/></div>}
         <Tabs.Panel id="body" className="packet-detail-panel">{view==='body'&&(result.packet.body!==null?<JsonView stateId="workspace-terminal-monitor:jsonview:1" label={t('monitor:packet.bodyLabel')} value={result.packet.body} fill/>:<p className="hint">{result.packet.omitted?t('monitor:packet.omitted'):t('monitor:packet.noBody')}</p>)}</Tabs.Panel>

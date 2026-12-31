@@ -1,4 +1,115 @@
 {
+  "startup": {
+    "info": "Workspace information",
+    "schema": "Database version",
+    "supported": "Supported version",
+    "directory": "Data directory",
+    "copy": "Copy path",
+    "copied": "Path copied",
+    "open": "Open directory",
+    "finder": "Open in Finder",
+    "openFailed": "Cannot open the directory. Check the path and permissions.",
+    "copyFailed": "Copy failed. Select the path manually.",
+    "infoFailed": "Cannot read workspace information.",
+    "details": "Technical details",
+    "failed": "Workspace initialization failed",
+    "retry": "Retry",
+    "newer": {
+      "title": "Workspace database is too new",
+      "hint": "Open this workspace with a compatible app version, or restore a pre-upgrade backup to a new directory. Keep the original workspace."
+    },
+    "locked": {
+      "title": "Workspace is in use",
+      "hint": "Close the other instance using this directory and retry, or start with a separate data directory."
+    },
+    "permission": {
+      "title": "Cannot read or write workspace data",
+      "hint": "Check the permissions on the directory and database file and make sure the volume is writable."
+    },
+    "full": {
+      "title": "Insufficient disk space",
+      "hint": "Free up space on the workspace volume or check your available quota and retry."
+    },
+    "corrupt": {
+      "title": "Unrecognized database file",
+      "hint": "The database may be damaged or in an invalid format. Keep the original file and restore a backup to a new directory."
+    },
+    "unavailable": {
+      "title": "Cannot open the database",
+      "hint": "Check the directory, volume mount and read/write permissions."
+    },
+    "backup": {
+      "title": "Pre-upgrade backup failed",
+      "hint": "Check free space, directory permissions and hard link support. The upgrade requires a successful backup."
+    },
+    "migration": {
+      "title": "Database upgrade failed",
+      "hint": "Keep the original workspace and its backup. Review the technical details and resolve the issue before retrying."
+    },
+    "web": {
+      "title": "Cannot connect to the workspace",
+      "hint": "Check your network connection and Web service availability, then retry."
+    },
+    "unknown": {
+      "title": "Cannot open the workspace",
+      "hint": "Review the technical details and check the data directory and file permissions before retrying."
+    }
+  },
+  "lab": {
+    "title": "Protocol Lab",
+    "hide": "Hide Protocol Lab",
+    "width": "Lab sidebar width",
+    "analyze": "Analyze in lab",
+    "children": "My messages",
+    "favorites": "Favorites",
+    "examples": "Examples",
+    "recent": "Recent",
+    "favorite": "Add to favorites",
+    "unfavorite": "Remove from favorites",
+    "newHex": "New HEX message",
+    "newJson": "New JSON message",
+    "folder": "New folder",
+    "search": "Search name or ID",
+    "group": "Collection",
+    "filter": "Filter by edition",
+    "all": "All",
+    "empty": "Create a message or start with an example.",
+    "actions": "Manage {{name}}",
+    "rename": "Rename",
+    "copy": "Duplicate",
+    "copyName": "{{name}} copy",
+    "move": "Move to…",
+    "moveHere": "Move here",
+    "up": "Move up",
+    "down": "Move down",
+    "delete": "Delete “{{name}}”?",
+    "name": "Name",
+    "nameRequired": "Enter a name",
+    "untitled": "Untitled-{{n}}",
+    "temporary": "Temporary",
+    "saveAs": "Save as",
+    "saving": "Saving…",
+    "discard": "Discard",
+    "unsaved": "Save changes to “{{name}}”?",
+    "unsavedHint": "Unsaved changes cannot be recovered.",
+    "reload": "Reload",
+    "reloadHint": "Discard local changes and load the saved version?",
+    "conflict": "This item changed or was deleted. Save a copy or reload.",
+    "invalidFolder": "Folders can be up to 16 levels deep. Check the destination and empty the folder before deleting it.",
+    "labelLimit": "Names and searches must be 1–256 bytes. Avoid control characters.",
+    "upload": "The request exceeds this Web host’s upload limit. Reduce the input and try again.",
+    "capacity": "Limit per check is 256 frames, 16,384 fields and 4 MiB of output. Reduce the input or wait for other checks to finish.",
+    "tabsFull": "Close a message first. Up to 16 can be open.",
+    "tooLarge": "Reduce the source to 1 MiB or less.",
+    "web": "Inspecting or saving sends the source to this Web host.",
+    "local": "Processed locally without connecting to a JT/T 808 server.",
+    "ready": "Ready to inspect",
+    "hint": "Enter one logical message and select an edition to inspect its fields and bytes.",
+    "evicted": "Result evicted. Inspect again.",
+    "derive": "Create {{format}} copy",
+    "stale": "Result out of date. Inspect again to locate fields.",
+    "lossy": "No lossless copy is available. Original data retained."
+  },
   "common": {
     "cancel": "Cancel",
     "confirm": "Confirm",
@@ -90,7 +201,6 @@
     "configuration": "Terminal configuration",
     "monitor": "Terminal monitor",
     "history": "Run history",
-    "codec": "Message workbench",
     "scenes": "Scenario resources",
     "save": "Save",
     "saved": "Saved",
@@ -2813,7 +2923,7 @@
     "message": "Encoded / decoded message",
     "rawFrames": "Codec raw frames",
     "supportMatrix": "Message support matrix",
-    "supportDescription": "Protocol capabilities of the current execution host, independent of the selected template.",
+    "supportDescription": "Message support by protocol edition on this host.",
     "closeSupport": "Close message support matrix",
     "template": "Message template",
     "searchPlaceholder": "Search message ID / name",

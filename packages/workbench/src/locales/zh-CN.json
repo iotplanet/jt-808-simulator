@@ -1,4 +1,115 @@
 {
+  "startup": {
+    "info": "工作区信息",
+    "schema": "数据库版本",
+    "supported": "程序支持版本",
+    "directory": "数据目录",
+    "copy": "复制路径",
+    "copied": "已复制路径",
+    "open": "打开数据目录",
+    "finder": "在 Finder 中打开",
+    "openFailed": "无法打开目录，请检查路径和访问权限。",
+    "copyFailed": "复制失败，请手动选择路径。",
+    "infoFailed": "无法读取工作区信息。",
+    "details": "技术详情",
+    "failed": "工作区初始化失败",
+    "retry": "重试",
+    "newer": {
+      "title": "工作区数据库版本过高",
+      "hint": "请使用支持当前数据库版本的应用打开，或将升级前的备份恢复到新目录。请保留原工作区。"
+    },
+    "locked": {
+      "title": "工作区正在使用中",
+      "hint": "请先退出使用此目录的其他实例，再重试。也可以为当前实例指定独立的数据目录。"
+    },
+    "permission": {
+      "title": "数据目录无法读写",
+      "hint": "请检查当前用户对目录和数据库文件的读写权限，并确认磁盘可写。"
+    },
+    "full": {
+      "title": "磁盘空间不足",
+      "hint": "请释放数据目录所在磁盘的空间，或检查可用配额后重试。"
+    },
+    "corrupt": {
+      "title": "无法识别数据库文件",
+      "hint": "文件可能已损坏或格式不正确。请保留原文件，将可用备份恢复到新目录。"
+    },
+    "unavailable": {
+      "title": "无法打开数据库",
+      "hint": "请检查目录是否存在、磁盘是否已挂载，以及当前用户是否有读写权限。"
+    },
+    "backup": {
+      "title": "升级前备份失败",
+      "hint": "请检查剩余空间、目录权限和文件系统是否支持硬链接。备份成功后才能继续升级。"
+    },
+    "migration": {
+      "title": "数据库升级失败",
+      "hint": "请保留原工作区和升级前的备份。查看技术详情，排除问题后重试。"
+    },
+    "web": {
+      "title": "无法连接工作区",
+      "hint": "请检查网络连接和 Web 服务是否可用，然后重试。"
+    },
+    "unknown": {
+      "title": "无法打开工作区",
+      "hint": "请查看技术详情，检查数据目录和文件权限后重试。"
+    }
+  },
+  "lab": {
+    "title": "协议实验室",
+    "hide": "收起协议实验室",
+    "width": "实验室侧栏宽度",
+    "analyze": "在实验室中分析",
+    "children": "我的报文",
+    "favorites": "收藏夹",
+    "examples": "内置示例",
+    "recent": "最近打开",
+    "favorite": "收藏",
+    "unfavorite": "取消收藏",
+    "newHex": "新建 HEX 报文",
+    "newJson": "新建 JSON 报文",
+    "folder": "新建文件夹",
+    "search": "搜索名称或消息 ID",
+    "group": "报文来源",
+    "filter": "筛选协议版本",
+    "all": "全部",
+    "empty": "新建一份报文，或从内置示例开始。",
+    "actions": "管理 {{name}}",
+    "rename": "重命名",
+    "copy": "复制到当前目录",
+    "copyName": "{{name}} 副本",
+    "move": "移动到…",
+    "moveHere": "移动到这里",
+    "up": "上移",
+    "down": "下移",
+    "delete": "删除「{{name}}」？",
+    "name": "名称",
+    "nameRequired": "请填写名称",
+    "untitled": "未命名-{{n}}",
+    "temporary": "临时文档",
+    "saveAs": "另存为",
+    "saving": "正在保存…",
+    "discard": "放弃修改",
+    "unsaved": "保存对「{{name}}」的修改？",
+    "unsavedHint": "放弃后将无法恢复未保存的内容。",
+    "reload": "重新加载",
+    "reloadHint": "放弃本地修改，打开最近保存的版本？",
+    "conflict": "条目已更新或已删除。请另存副本或重新加载。",
+    "invalidFolder": "目录最多 16 层，不能移入自身或子目录。只能删除空文件夹。",
+    "labelLimit": "名称和搜索词最多 256 字节，请勿使用控制字符。",
+    "upload": "请求超过当前 Web 执行端的上传限制，请缩小输入后重试。",
+    "capacity": "每次最多检查 256 帧、16,384 个字段，结果不超过 4 MiB。请缩小输入或等待其他检查完成后重试。",
+    "tabsFull": "已打开 16 份报文，请先关闭一个标签。",
+    "tooLarge": "原文最多 1 MiB，请缩小输入。",
+    "web": "检查和保存会将原文传到当前 Web 执行端。",
+    "local": "在本机计算，不连接协议平台。",
+    "ready": "等待检查报文",
+    "hint": "输入一条逻辑消息并选择版本，查看字段和原始字节。",
+    "evicted": "缓存已释放，请重新检查",
+    "derive": "新建 {{format}} 副本",
+    "stale": "输入已改变，请重新检查后再定位字段。",
+    "lossy": "无法无损生成副本，已保留原始数据。"
+  },
   "common": {
     "cancel": "取消",
     "confirm": "确认",
@@ -90,7 +201,6 @@
     "configuration": "终端配置",
     "monitor": "终端监控",
     "history": "运行历史",
-    "codec": "报文工作台",
     "scenes": "场景资源",
     "save": "保存",
     "saved": "已保存",
@@ -2813,7 +2923,7 @@
     "message": "编解码消息",
     "rawFrames": "编解码原始帧",
     "supportMatrix": "消息支持矩阵",
-    "supportDescription": "当前执行端的协议能力，与所选模板分别展示。",
+    "supportDescription": "当前执行端在各协议版本下支持的消息。",
     "closeSupport": "关闭消息支持矩阵",
     "template": "消息模板",
     "searchPlaceholder": "搜索消息 ID / 名称",

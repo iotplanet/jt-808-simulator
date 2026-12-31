@@ -154,3 +154,12 @@ test('Web and Desktop error bridges preserve optional diagnostic metadata and un
   await assert.rejects(adapter.call('projectGet',{projectId:'example'}),error=>{assert.deepEqual(error.detail,original);assert.equal(error.message,original.message);return true;});
  }
 });
+test('工作区操作不接收外部路径，Web 不提供本机目录接口',async()=>{
+ const calls=[];
+ const {workspace}=createProjectConnection(nativeProjectTransport({invoke:async(...args)=>{calls.push(args);}}));
+ await workspace.info();
+ await workspace.openDirectory();
+ await workspace.retry();
+ assert.deepEqual(calls,[['workspace_info',{}],['open_workspace_directory',{}],['retry_workspace',{}]]);
+ assert.equal(createProjectConnection({kind:'web',endpoint:'https://example.test'}).workspace,undefined);
+});

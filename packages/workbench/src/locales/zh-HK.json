@@ -1,4 +1,115 @@
 {
+  "startup": {
+    "info": "工作區資料",
+    "schema": "資料庫版本",
+    "supported": "程式支援版本",
+    "directory": "資料目錄",
+    "copy": "複製路徑",
+    "copied": "已複製路徑",
+    "open": "開啟資料目錄",
+    "finder": "在 Finder 中開啟",
+    "openFailed": "無法開啟目錄，請檢查路徑和存取權限。",
+    "copyFailed": "複製失敗，請手動選取路徑。",
+    "infoFailed": "無法讀取工作區資料。",
+    "details": "技術詳情",
+    "failed": "工作區初始化失敗",
+    "retry": "重試",
+    "newer": {
+      "title": "工作區資料庫版本過高",
+      "hint": "請使用支援目前資料庫版本的應用程式開啟，或將升級前的備份還原至新目錄。請保留原工作區。"
+    },
+    "locked": {
+      "title": "工作區使用中",
+      "hint": "請先結束使用此目錄的其他程式，再重試。也可以指定獨立的資料目錄。"
+    },
+    "permission": {
+      "title": "無法讀寫資料目錄",
+      "hint": "請檢查目前用戶對目錄和資料庫檔案的讀寫權限，並確認磁碟可寫入。"
+    },
+    "full": {
+      "title": "磁碟空間不足",
+      "hint": "請釋放資料目錄所在磁碟的空間，或檢查可用配額後重試。"
+    },
+    "corrupt": {
+      "title": "無法辨識資料庫檔案",
+      "hint": "檔案可能已損毀或格式不正確。請保留原檔案，將可用備份還原至新目錄。"
+    },
+    "unavailable": {
+      "title": "無法開啟資料庫",
+      "hint": "請檢查目錄是否存在、磁碟是否已掛載，以及目前用戶是否有讀寫權限。"
+    },
+    "backup": {
+      "title": "升級前備份失敗",
+      "hint": "請檢查剩餘空間、目錄權限和檔案系統是否支援硬連結。備份成功後才能繼續升級。"
+    },
+    "migration": {
+      "title": "資料庫升級失敗",
+      "hint": "請保留原工作區和升級前的備份。查看技術詳情，排除問題後重試。"
+    },
+    "web": {
+      "title": "無法連接至工作區",
+      "hint": "請檢查網絡連接和 Web 服務是否可用，然後重試。"
+    },
+    "unknown": {
+      "title": "無法開啟工作區",
+      "hint": "請查看技術詳情，檢查資料目錄和檔案權限後重試。"
+    }
+  },
+  "lab": {
+    "title": "協議實驗室",
+    "hide": "收起協議實驗室",
+    "width": "實驗室側欄寬度",
+    "analyze": "在實驗室中分析",
+    "children": "我的報文",
+    "favorites": "收藏夾",
+    "examples": "內置範例",
+    "recent": "最近開啟",
+    "favorite": "收藏",
+    "unfavorite": "取消收藏",
+    "newHex": "新增 HEX 報文",
+    "newJson": "新增 JSON 報文",
+    "folder": "新增資料夾",
+    "search": "搜尋名稱或訊息 ID",
+    "group": "報文來源",
+    "filter": "篩選協議版本",
+    "all": "全部",
+    "empty": "新增報文，或從內置範例開始。",
+    "actions": "管理 {{name}}",
+    "rename": "重新命名",
+    "copy": "複製至目前資料夾",
+    "copyName": "{{name}} 副本",
+    "move": "移動到…",
+    "moveHere": "移動到這裡",
+    "up": "上移",
+    "down": "下移",
+    "delete": "刪除「{{name}}」？",
+    "name": "名稱",
+    "nameRequired": "請填寫名稱",
+    "untitled": "未命名-{{n}}",
+    "temporary": "暫存文件",
+    "saveAs": "另存為",
+    "saving": "正在儲存…",
+    "discard": "放棄修改",
+    "unsaved": "儲存「{{name}}」的變更？",
+    "unsavedHint": "放棄後將無法復原未儲存的內容。",
+    "reload": "重新載入",
+    "reloadHint": "放棄本機變更，開啟最近儲存的版本？",
+    "conflict": "項目已更新或已刪除。請另存副本或重新載入。",
+    "invalidFolder": "目錄最多 16 層，不能移入自身或子目錄。只能刪除空資料夾。",
+    "labelLimit": "名稱和搜尋詞最多 256 位元組，請勿使用控制字元。",
+    "upload": "請求超過目前 Web 執行端的上傳限制，請縮小輸入後重試。",
+    "capacity": "每次最多檢查 256 幀、16,384 個欄位，結果不超過 4 MiB。請縮小輸入或等待其他檢查完成後重試。",
+    "tabsFull": "已開啟 16 份報文，請先關閉一個分頁。",
+    "tooLarge": "原文最多 1 MiB，請縮小輸入。",
+    "web": "檢查及儲存會將原文傳至目前 Web 執行端。",
+    "local": "在本機計算，不連線至協議平台。",
+    "ready": "等待檢查報文",
+    "hint": "輸入一條邏輯訊息並選擇版本，查看欄位及原始字節。",
+    "evicted": "快取已釋放，請重新檢查",
+    "derive": "新增 {{format}} 副本",
+    "stale": "輸入已變更，請重新檢查再定位欄位。",
+    "lossy": "無法無損產生副本，已保留原始資料。"
+  },
   "common": {
     "cancel": "取消",
     "confirm": "確認",
@@ -90,7 +201,6 @@
     "configuration": "終端配置",
     "monitor": "終端監控",
     "history": "運行歷史",
-    "codec": "報文工作台",
     "scenes": "場景資源",
     "save": "儲存",
     "saved": "已儲存",
@@ -2813,7 +2923,7 @@
     "message": "編解碼訊息",
     "rawFrames": "編解碼原始幀",
     "supportMatrix": "訊息支援矩陣",
-    "supportDescription": "目前執行端的協議能力，與所選模板分別展示。",
+    "supportDescription": "目前執行端在各協議版本下支援的訊息。",
     "closeSupport": "關閉訊息支援矩陣",
     "template": "訊息模板",
     "searchPlaceholder": "搜索訊息 ID / 名稱",

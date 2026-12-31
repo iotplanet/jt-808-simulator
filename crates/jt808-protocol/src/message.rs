@@ -138,8 +138,17 @@ pub fn decode_body_with_trace(
     bytes: &[u8],
     tracing: bool,
 ) -> Result<DecodedBody> {
+    decode_limited(message_id, version, bytes, tracing, usize::MAX)
+}
+pub(crate) fn decode_limited(
+    message_id: u16,
+    version: Option<ProtocolVersion>,
+    bytes: &[u8],
+    tracing: bool,
+    limit: usize,
+) -> Result<DecodedBody> {
     ensure_applicable(message_id, version)?;
-    let mut r = BodyReader::with_trace(bytes, tracing);
+    let mut r = BodyReader::with_trace(bytes, tracing, limit);
     let body = match message_id {
         0x0001 | 0x8001 => {
             let ack = CommonAck {
@@ -198,6 +207,7 @@ pub fn decode_body_with_trace(
             .with_raw(bytes));
         }
     };
+    r.check_limit()?;
     r.reader.finish("body")?;
     Ok(DecodedBody {
         body,
@@ -211,6 +221,8 @@ pub(crate) struct BodyReader<'a> {
     source: &'a [u8],
     pub(crate) fields: Vec<FieldTrace>,
     tracing: bool,
+    limit: usize,
+    exceeded: bool,
 }
 
 impl<'a> BodyReader<'a> {
@@ -220,16 +232,35 @@ impl<'a> BodyReader<'a> {
     pub(crate) fn tracing(&self) -> bool {
         self.tracing
     }
-    pub(crate) fn with_trace(source: &'a [u8], tracing: bool) -> Self {
+    pub(crate) fn remaining_fields(&self) -> usize {
+        self.limit.saturating_sub(self.fields.len())
+    }
+    pub(crate) fn check_limit(&self) -> Result<()> {
+        if self.exceeded {
+            Err(SimulatorError::new(
+                ErrorCategory::Capacity,
+                "trace field limit exceeded",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+    pub(crate) fn with_trace(source: &'a [u8], tracing: bool, limit: usize) -> Self {
         Self {
             reader: ByteReader::new(source),
             source,
             fields: Vec::new(),
+            limit,
+            exceeded: false,
             tracing,
         }
     }
     fn record(&mut self, path: &str, start: usize, value: serde_json::Value) {
         if !self.tracing {
+            return;
+        }
+        if self.remaining_fields() == 0 {
+            self.exceeded = true;
             return;
         }
         let end = self.reader.position();

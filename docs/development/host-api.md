@@ -6,6 +6,12 @@ sidebarSort: 10
 
 Web 和 Desktop 的公共执行入口均为 `jt808-host::ProjectHost`。旧的共享 `HostRegistry` 只供旧格式测试和迁移读取，不接收 HTTP/IPC 调用。公开操作使用严格的 `ProjectCall` 枚举；未知操作、owner/userId 等额外字段被拒绝。调用身份由 cookie 或原生窗口会话产生，不能由请求 JSON 构造。
 
+## 协议实验室 RPC
+
+两端共用 `labLibrary`。例如 `{"action":"list","scope":"children","limit":50,"offset":0}` 分页返回 `{entries,total}`，不含正文。范围还可选 `search`、`favorites`、`recent`。用 `get` 和条目 ID 读取正文，已打开的文档用 `visit` 更新最近访问顺序，无需重读正文。创建目录用 `create` 和名称，创建报文再加 `source`（`format` 为 `hex` 或 `json`，`version` 为协议年份字符串，`text` 保存原文）。`save`、`rename`、`move`、`delete` 携带预期 `revision`，冲突时保留草稿。移动指定目标 `parent` 和可选的同级 `before`。另有 `copy` 与 `favorite`。目录深度上限 16，每页最多 100 条，最近打开保留 20 条。
+
+`labInspect` 只接收上述源对象，返回 `inspection` 和可空的 `derived` 文本。单份原文最多 1 MiB UTF-8，Web 请求含封装后还受上传上限约束。单次最多 256 帧、16,384 个字段和 4 MiB 结果，每个宿主最多并行两次检查。超限可缩小输入后重试，失败不覆盖输入。该接口不连接协议平台。
+
 ## 账号与会话
 
 | 操作 | HTTP | Desktop `account_call` |

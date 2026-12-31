@@ -1,6 +1,6 @@
 use crate::{
     DecodedBody, ErrorCategory, FrameHeader, HexBytes, LogicalMessage, MessageBody, Result,
-    SimulatorError, decode_body_with_trace, encode_message, message_capabilities,
+    SimulatorError, encode_message, message_capabilities,
 };
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +33,10 @@ pub enum BodyInterpretation {
 impl LogicalMessage {
     /// A valid frame may still contain an invalid body. Preserve that distinction.
     pub fn interpret_body(&self, tracing: bool) -> BodyInterpretation {
+        self.interpret_body_limited(tracing, usize::MAX)
+    }
+    /// Limit optional trace collection without changing ordinary protocol decoding.
+    pub fn interpret_body_limited(&self, tracing: bool, limit: usize) -> BodyInterpretation {
         let result = if self.header.encryption != 0 {
             Err(SimulatorError::new(
                 ErrorCategory::UnsupportedMessage,
@@ -41,11 +45,12 @@ impl LogicalMessage {
             .at("header.encryption")
             .with_raw(self.body.as_bytes()))
         } else {
-            decode_body_with_trace(
+            crate::message::decode_limited(
                 self.header.message_id,
                 self.header.version,
                 self.body.as_bytes(),
                 tracing,
+                limit,
             )
         };
         match result {

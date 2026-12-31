@@ -25,13 +25,14 @@ const hexLanguage=StreamLanguage.define({
 });
 
 interface Props {
+  maxBytes?:number;onOverflow?:()=>void;
   value:string;label:string;stateId:string;language:CodeLanguage;readOnly:boolean;wrap:boolean;
   onChange:(value:string)=>void;
   onReady:(view:EditorView|null)=>void;
   onPosition:(line:number,column:number)=>void;
   onFormat:()=>void;
 }
-export default memo(function CodeEditorEngine({value,label,stateId,language,readOnly,wrap,onChange,onReady,onPosition,onFormat}:Props){
+export default memo(function CodeEditorEngine({value,label,stateId,maxBytes,onOverflow,language,readOnly,wrap,onChange,onReady,onPosition,onFormat}:Props){
   const context=useViewContext(),viewRef=useRef<EditorView|null>(null),restoreFrame=useRef(0);
   const stateKey=`editor:${language}:${stateId}`;
   const {language:locale}=useWorkbenchTranslation();
@@ -39,9 +40,15 @@ export default memo(function CodeEditorEngine({value,label,stateId,language,read
   const fields=useMemo(()=>({history:historyField,fold:foldState}),[]);
   const initialState=useMemo(()=>saved?.json.doc===value?{json:saved.json,fields}:undefined,[]);
   const created=useCallback((view:EditorView)=>{viewRef.current=view;onReady(view);if(initialState&&saved){view.scrollDOM.scrollTop=saved.top;view.scrollDOM.scrollLeft=saved.left;restoreFrame.current=requestAnimationFrame(()=>{restoreFrame.current=0;view.scrollDOM.scrollTop=saved.top;view.scrollDOM.scrollLeft=saved.left;});}},[onReady,initialState,saved]);
-  useLayoutEffect(()=>()=>{cancelAnimationFrame(restoreFrame.current);const view=viewRef.current;if(view&&context)context.store.write(context.scope,stateKey,{json:view.state.toJSON(fields),top:view.scrollDOM.scrollTop,left:view.scrollDOM.scrollLeft},'data');},[context,stateKey,fields]);
+  useLayoutEffect(()=>()=>{cancelAnimationFrame(restoreFrame.current);const view=viewRef.current;if(view&&context)context.store.write(context.scope,stateKey,{json:view.state.toJSON(fields),top:view.scrollDOM.scrollTop,left:view.scrollDOM.scrollLeft},maxBytes?'state':'data');},[context,stateKey,fields,maxBytes]);
   const theme=useResolvedTheme();
+  const overflow=useRef(onOverflow);overflow.current=onOverflow;
   const extensions=useMemo(()=>[
+    ...(maxBytes?[EditorState.changeFilter.of(tr=>{
+      if(!tr.docChanged||new TextEncoder().encode(tr.newDoc.toString()).length<=maxBytes)return true;
+      queueMicrotask(()=>overflow.current?.());
+      return false;
+    })]:[]),
     codeEditorTheme(theme==='dark'),
     codeHighlight,
     EditorState.tabSize.of(2),
@@ -52,7 +59,7 @@ export default memo(function CodeEditorEngine({value,label,stateId,language,read
     ...(wrap?[EditorView.lineWrapping]:[]),
     ...(language==='json'?[json(),...(!readOnly?[linter(view=>{const errors:ParseError[]=[];parseTree(view.state.doc.toString(),errors,{allowTrailingComma:false,disallowComments:true});return errors.map(error=>({from:error.offset,to:Math.min(view.state.doc.length,error.offset+error.length),severity:'error' as const,message:translate('editors:jsonSyntax',{code:printParseErrorCode(error.error)})}));},{delay:500})]:[])]:language==='hex'?[hexLanguage]:[]),
     ...(!readOnly&&language==='json'?[keymap.of([{key:'Mod-Shift-f',run:()=>{onFormat();return true;}}])]:[]),
-  ],[theme,label,language,locale,readOnly,wrap,onFormat]);
+  ],[maxBytes,theme,label,language,locale,readOnly,wrap,onFormat]);
   const basicSetup=useMemo<BasicSetupOptions>(()=>({
     lineNumbers:true,foldGutter:language==='json',highlightActiveLine:!readOnly,highlightActiveLineGutter:!readOnly,
     bracketMatching:language==='json',closeBrackets:!readOnly&&language==='json',autocompletion:false,
