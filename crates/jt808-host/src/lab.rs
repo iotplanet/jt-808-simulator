@@ -10,7 +10,10 @@ use serde_json::{Value, json};
 
 #[path = "lab_inspect.rs"]
 mod inspector;
-pub(crate) use inspector::inspect;
+pub(crate) use inspector::{diagnose, inspect};
+#[path = "lab_bits.rs"]
+mod bits;
+pub(crate) use bits::preview;
 pub const SOURCE_LIMIT: usize = 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

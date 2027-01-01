@@ -1,6 +1,6 @@
 # 协议实验室（Protocol Lab）设计备忘
 
-2026-12-29 更新。第一阶段已形成[工作区与报文库提案](../openspec/changes/add-protocol-lab-workspace/proposal.md)，尚未实现。本文记录三个阶段的整体交互，第一阶段的验收范围以提案下的规格为准，不承诺发行版本。
+2027-01-01 更新。第一阶段已实现[工作区与报文库](../openspec/changes/add-protocol-lab-workspace/proposal.md)。第二阶段已实现 [HEX 网格、字段树、只读位域分析与数据解释器](../openspec/changes/add-protocol-lab-inspector/proposal.md)。第三阶段已实现[位域编辑、逐帧对比与单帧诊断修复](../openspec/changes/add-protocol-lab-composer/proposal.md)。自动解析和自由布局仍在规划中。本文记录三个阶段的整体交互，不承诺发行版本。
 
 ## 解决什么问题
 

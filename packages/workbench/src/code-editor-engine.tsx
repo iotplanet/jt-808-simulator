@@ -2,7 +2,7 @@ import {memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef} from 'react';
 import CodeMirror,{EditorState,type BasicSetupOptions} from '@uiw/react-codemirror';
 import {EditorView,keymap,type ViewUpdate} from '@codemirror/view';
 import {json} from '@codemirror/lang-json';
-import {StreamLanguage,foldState} from '@codemirror/language';
+import {foldState} from '@codemirror/language';
 import {historyField} from '@codemirror/commands';
 import {useViewContext} from './view-state';
 import {linter} from '@codemirror/lint';
@@ -15,14 +15,7 @@ import type {CodeLanguage} from './code-editor-utils';
 import {useWorkbenchTranslation} from './localization-react';
 import {editorPhrases,refreshSearchPanelLanguage} from './code-editor-phrases';
 
-const hexLanguage=StreamLanguage.define({
-  token(stream){
-    if(stream.eatSpace())return null;
-    if(stream.match(/(?:7[eEdD])/))return 'keyword';
-    if(stream.match(/[0-9a-fA-F]{2}/))return 'number';
-    stream.next();return 'invalid';
-  },
-});
+import {hexLanguage} from './hex-language';
 
 interface Props {
   maxBytes?:number;onOverflow?:()=>void;

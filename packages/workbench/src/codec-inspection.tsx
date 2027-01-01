@@ -1,15 +1,22 @@
-import {useLayoutEffect,useRef,useState} from 'react';
+import {useMemo,useState} from 'react';
 import {Chip} from '@heroui/react/chip';
 import {Drawer} from '@heroui/react/drawer';
 import {Table} from '@heroui/react/table';
-import {ArrowRight,Binary,BookOpen,Layers,X} from 'lucide-react';
+import {ArrowRight,Binary,BookOpen,X} from 'lucide-react';
 import type {Capabilities,CodecInspection,TraceField} from './contracts';
 import {Button,Select,SelectOption} from './ui';
-import {PageNavigation} from './page-navigation';
+import {BitInspector} from './bit-inspector';
+import {bitLocation,bitWord,type BitWord,type BitGroup} from './bit-inspector-model';
+import {FieldTree} from './field-tree';
+import {DataInspector} from './data-inspector';
+import {useViewState} from './view-state';
+import {buildFieldTree,type FieldNode} from './field-tree-model';
 import {InlineAlert} from './inline-alert';
 import {useWorkbenchTranslation} from './localization-react';
 import {translate as t} from './localization.ts';
 import {codecTemplate} from './codec-templates';
+import {gridSelection,offsetHex,traceGrid} from './hex-grid-model';
+import {HexGrid,type Cursor} from './hex-grid';
 import './workspace-codec.css';
 
 export const resultTools=[['trace','codec:trace'],['message','codec:messageJson'],['frames','codec:frames']] as const;
@@ -24,38 +31,82 @@ export function CodecSupportButton({capabilities}:{capabilities?:Capabilities}){
  </>;
 }
 
-export function CodecTrace({inspection,selected,frame,view,onSelect,onFrame,onView}:{inspection:CodecInspection;selected?:TraceField;frame:number;view:string;onSelect:(field:TraceField|undefined)=>void;onFrame:(frame:number)=>void;onView:(view:string)=>void}){
+export function CodecTrace({edit,inspection,selected,frame,view,cursor,setCursor,onSelect,onFrame,onView}:{edit?:(word:BitWord)=>void;cursor?:Cursor;setCursor:(cursor:Cursor|undefined)=>void;inspection:CodecInspection;selected?:TraceField;frame:number;view:string;onSelect:(field:TraceField|undefined)=>void;onFrame:(frame:number)=>void;onView:(view:string)=>void}){
  useWorkbenchTranslation();
- const byteRoot=useRef<HTMLDivElement>(null),fieldRoot=useRef<HTMLDivElement>(null);
- const [bytePage,setBytePage]=useState(0),[fieldPage,setFieldPage]=useState(0);
- const currentHex=view==='reassembled'?inspection.bodyHex:view==='unescaped'?inspection.unescapedFrames[frame]:inspection.frames[frame];
- const bytes=currentHex?.match(/../g)??[],wireMap:{start:number;end:number}[]=[],wire=inspection.frames[frame]?.match(/../g)??[];
- for(let index=1;index<wire.length-1;index++){const start=index;if(wire[index]==='7D')index++;wireMap.push({start,end:index+1});}
- const contains=(field:TraceField,index:number)=>view==='reassembled'?field.span.view==='reassembled'&&index>=field.span.range.start&&index<field.span.range.end:field.wireRanges.some(mapping=>mapping.frame===frame&&(view==='wire'?index>=mapping.range.start&&index<mapping.range.end:(wireMap[index]?.start??-1)>=mapping.range.start&&(wireMap[index]?.start??-1)<mapping.range.end));
- // Keep large reassembled payloads out of the DOM while retaining absolute offsets.
- const byteSize=128,fieldSize=128;
- const pages=Math.ceil(bytes.length/byteSize),fieldPages=Math.ceil(inspection.fields.length/fieldSize);
- const byteStart=Math.max(0,Math.min(bytePage,pages-1))*byteSize;
- const fieldStart=Math.max(0,Math.min(fieldPage,fieldPages-1))*fieldSize;
- useLayoutEffect(()=>{
-  const mapping=selected?.wireRanges.find(m=>m.frame===frame);
-  const index=view==='reassembled'?selected?.span.view==='reassembled'?selected.span.range.start:0
-   :view==='unescaped'?wireMap.findIndex(range=>range.start===mapping?.range.start):mapping?.range.start;
-  setBytePage(Math.floor(Math.max(0,index??0)/byteSize));
-  setFieldPage(Math.floor(Math.max(0,selected?inspection.fields.indexOf(selected):0)/fieldSize));
- },[inspection,selected,view,frame]);
- useLayoutEffect(()=>{
-  for(const [element,selector] of [[byteRoot.current,'.highlight'],[fieldRoot.current,'.active']] as const){if(!element)continue;const target=element.querySelector<HTMLElement>(selector);if(!target)continue;const outer=element.getBoundingClientRect(),inner=target.getBoundingClientRect();if(inner.top<outer.top)element.scrollTop-=outer.top-inner.top;else if(inner.bottom>outer.bottom)element.scrollTop+=inner.bottom-outer.bottom;}
- },[selected,frame,view,byteStart,fieldStart]);
+ const model=useMemo(()=>traceGrid(inspection,view,frame),[inspection,view,frame]);
+ const tree=useMemo(()=>buildFieldTree(inspection,model,view,frame),[inspection,model,view,frame]);
+ const active=selected?tree.byField.get(selected):cursor?.branch?tree.nodes.get(cursor.branch):undefined;
+ const word=useMemo(()=>bitWord(active,tree,inspection,frame),[active,tree,inspection,frame]);
+ const bit=word?.groups.find(group=>group.low===cursor?.bit);
+ const gridCursor=useMemo(()=>{
+  if(cursor?.branch)return;
+  if(!bit||!word)return cursor;
+  const target=bitLocation(word.field,bit,inspection.frames,view==='reassembled');
+  if(!target||target.frame!==undefined&&target.frame!==frame)return;
+  return {head:model.wireIndex(target.start),anchor:model.wireIndex(target.end)-1,exact:true};
+ },[cursor,bit,word,inspection,model,frame,view]);
+ const [panel,setPanel]=useViewState<'auto'|'fields'|'data'>('hex-panel','auto');
+ const showData=panel==='auto'?!!cursor?.exact&&cursor.anchor!==cursor.head:panel==='data';
+ const ranges=useMemo(()=>gridSelection(gridCursor,active?.ranges??[]),[gridCursor,active]);
+ function pickBit(group:BitGroup){
+  if(!word)return;
+  const target=bitLocation(word.field,group,inspection.frames,view==='reassembled');
+  const child=tree.byField.get(word.field)?.children.find(node=>node.key===group.key);
+  onSelect(child?.field??word.field);
+  if(target?.frame!==undefined&&target.frame!==frame)onFrame(target.frame);
+  setCursor({anchor:0,head:0,exact:false,bit:group.low});
+ }
+ const index=cursor&&!cursor.branch?cursor.head:active?.ranges[0]?.start;
+ const byte=index===undefined?undefined:model.hex.slice(index*2,index*2+2);
+ function pick(node:FieldNode){
+  if(node.field){setCursor(undefined);onSelect(node.field);return;}
+  onSelect(undefined);
+  setCursor({anchor:0,head:0,exact:false,branch:node.id});
+  if(view!=='reassembled'&&!node.ranges.length&&node.frame!==undefined)onFrame(node.frame);
+ }
+ function selectView(next:string){
+  const branch=active&&!active.field&&active.region==='body'?active.id:undefined;
+  if(bit&&word&&(next!=='reassembled'||word.kind!=='properties')){
+   const target=bitLocation(word.field,bit,inspection.frames,next==='reassembled');
+   if(target?.frame!==undefined)onFrame(target.frame);
+   onView(next);
+   return;
+  }
+  setCursor(branch?{anchor:0,head:0,exact:false,branch}:undefined);
+  if(next==='reassembled'&&selected?.span.view!=='reassembled')onSelect(undefined);
+  if(next!=='reassembled'&&selected?.wireRanges.length&&!selected.wireRanges.some(m=>m.frame===frame))onFrame(selected.wireRanges[0].frame);
+  onView(next);
+ }
+ function selectFrame(index:number){
+  setCursor(undefined);
+  if(!selected?.wireRanges.some(range=>range.frame===index))onSelect(undefined);
+  onFrame(index);
+ }
  return <div className="codec-trace">
-  <div className="codec-byte-inspector"><div className="codec-byte-toolbar"><Binary size={14}/><Select variant="secondary" aria-label={t('codec:byteView')} value={view} onValueChange={onView}><SelectOption value="wire">{t('codec:wire')}</SelectOption><SelectOption value="unescaped">{t('codec:unescaped')}</SelectOption><SelectOption value="reassembled">{t('codec:reassembled')}</SelectOption></Select>{inspection.frames.length>1&&<Select variant="secondary" aria-label={t('codec:fragment')} value={frame} disabled={view==='reassembled'} onValueChange={value=>onFrame(Number(value))}>{inspection.frames.map((_,index)=><SelectOption key={index} value={index}>{t('codec:frameNumber',{index:index+1})}</SelectOption>)}</Select>}</div>
-   {pages>1&&<PageNavigation compact label={t('codec:byteMap')} page={byteStart/byteSize} pageCount={pages} onPageChange={page=>{setBytePage(page);byteRoot.current?.scrollTo(0,0);}}/>}
-   <div ref={byteRoot} className="hex-grid codec-hex-grid" role="group" aria-label={t('codec:byteMap')}><div className="codec-byte-columns" aria-hidden="true"><span>{t('codec:offset')}</span>{Array.from({length:8},(_,i)=><span key={i}>{i.toString(16).padStart(2,'0').toUpperCase()}</span>)}</div>{Array.from({length:Math.ceil(Math.min(byteSize,bytes.length-byteStart)/8)},(_,row)=>row+byteStart/8).map(row=><div key={row} className="codec-byte-row"><code aria-hidden="true">{(row*8).toString(16).toUpperCase().padStart(4,'0')}</code>{bytes.slice(row*8,row*8+8).map((byte,column)=>{const index=row*8+column,highlight=Boolean(selected&&contains(selected,index));return <Button key={index} variant={highlight?'secondary':'ghost'} tone={highlight?'accent':byte==='7E'?'warning':undefined} size="sm" isIconOnly className={`hex-byte${byte==='7E'?' boundary':''}${highlight?' highlight':''}`} aria-label={t('codec:byteLabel',{index:index,byte:byte})} aria-pressed={highlight} title={t('codec:offsetLabel',{index:index})} onPress={()=>{const matches=inspection.fields.filter(field=>contains(field,index));onSelect(matches.sort((a,b)=>(a.span.range.end-a.span.range.start)-(b.span.range.end-b.span.range.start))[0]);}}>{byte}</Button>;})}</div>)}</div>
-  </div>
-  <div className="codec-field-inspector"><header><strong><Layers size={14}/>{t('codec:fieldMap')}</strong><span>{t('codec:fieldCount',{count:inspection.fields.length})}</span></header>
-   {fieldPages>1&&<PageNavigation compact label={t('codec:fieldMap')} page={fieldStart/fieldSize} pageCount={fieldPages} onPageChange={page=>{setFieldPage(page);fieldRoot.current?.scrollTo(0,0);}}/>}
-   <div ref={fieldRoot} className="field-list">{inspection.fields.slice(fieldStart,fieldStart+fieldSize).map((field,index)=><Button key={index} variant={selected?.path===field.path?'secondary':'ghost'} tone={selected?.path===field.path?'accent':undefined} className={`field-row${selected?.path===field.path?' active':''}`} onPress={()=>onSelect(field)}><span className="field-path">{field.path}</span><span className="field-value"><span title={JSON.stringify(field.value)}>{JSON.stringify(field.value)}</span><code>[{field.span.range.start}, {field.span.range.end})</code></span></Button>)}</div></div>
-  <footer className="hex-caption">{selected?<><span><ArrowRight size={12}/><code>{selected.path}</code></span><code>{selected.rawHex}</code></>:t('codec:selectHint')}</footer>
+  <HexGrid model={model} sizes={showData} selected={selected} onSelect={onSelect} cursor={gridCursor} branchRanges={cursor?.branch?active?.ranges:undefined} setCursor={next=>{
+   if(showData&&next?.exact&&next.head===next.anchor)setPanel('data');
+   setCursor(next);
+  }} controls={<>
+   <Binary size={14}/><Select variant="secondary" aria-label={t('codec:byteView')} value={view} onValueChange={selectView}><SelectOption value="wire">{t('codec:wire')}</SelectOption><SelectOption value="unescaped">{t('codec:unescaped')}</SelectOption><SelectOption value="reassembled">{t('codec:reassembled')}</SelectOption></Select>{inspection.frames.length>1&&<Select variant="secondary" aria-label={t('codec:fragment')} value={frame} disabled={view==='reassembled'} onValueChange={value=>selectFrame(Number(value))}>{inspection.frames.map((_,index)=><SelectOption key={index} value={index}>{t('codec:frameNumber',{index:index+1})}</SelectOption>)}</Select>}
+  </>}/>
+  <FieldTree tree={tree} active={active} byteSelection={cursor} title={codecTemplate(inspection.header.messageId)?.title??''} onPick={pick} onPanel={setPanel}>
+   {showData&&<DataInspector model={model} ranges={ranges} field={gridCursor?.exact?undefined:active}/>}
+  </FieldTree>
+  {!showData&&(word?<BitInspector key={word.field.path} word={word} edit={edit?()=>edit(word):undefined} selected={bit??word.groups.find(group=>group.key===active?.key)} onPick={pickBit}/>:<footer className="hex-caption">
+   {index!==undefined&&byte?<div className="hex-focus">
+    <code>0x{offsetHex(index)}</code>
+    <span>HEX <b>{byte}</b></span>
+    <span>DEC <b>{parseInt(byte,16)}</b></span>
+    <span>BIN <code className="hex-bits">{[...parseInt(byte,16).toString(2).padStart(8,'0')].map((bit,i)=>
+     <b key={i} data-on={bit==='1'}>{bit}</b>)}</code></span>
+   </div>:!active&&t('codec:selectHint')}
+   {active?<span><ArrowRight size={12}/><code>{selected?.path??active.path}</code><code title={selected?.rawHex}>{selected?.rawHex}</code></span>:
+    index!==undefined&&cursor&&<span><ArrowRight size={12}/>
+     {cursor.anchor===index?t('codec:grid.'+model.region(index)):
+      <code>0x{offsetHex(Math.min(cursor.anchor,index))} – 0x{offsetHex(Math.max(cursor.anchor,index))}</code>}
+     {model.escapeAt(index)}
+    </span>}
+  </footer>)}
  </div>;
 }
 function CodecSupport({capabilities}:{capabilities?:Capabilities}){

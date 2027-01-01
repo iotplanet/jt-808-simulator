@@ -24,9 +24,12 @@ export interface CodeEditorProps {
   filename?:string;
   className?:string;
   fill?:boolean;
+  actions?:React.ReactNode;
+  editorRef?:React.RefObject<EditorView|null>;
+  hidden?:boolean;
 }
 
-export const CodeEditor=memo(function CodeEditor({value,label,stateId,autoFocus,maxBytes,onOverflow,language='json',onChange,readOnly=false,rows=14,filename,className='',fill=false}:CodeEditorProps){
+export const CodeEditor=memo(function CodeEditor({value,label,actions,editorRef,hidden,stateId,autoFocus,maxBytes,onOverflow,language='json',onChange,readOnly=false,rows=14,filename,className='',fill=false}:CodeEditorProps){
   const generated=useId(),identity=stateId??generated;
   const {t}=useWorkbenchTranslation();
   const editor=useRef<EditorView|null>(null);
@@ -37,7 +40,7 @@ export const CodeEditor=memo(function CodeEditor({value,label,stateId,autoFocus,
   const [copied,setCopied]=useState(false);
   const Icon=language==='json'?Braces:language==='hex'?Binary:FileCode2;
   const changed=useCallback((text:string)=>{setMessage(undefined);setCopied(false);current.current.onChange?.(text);},[]);
-  const ready=useCallback((view:EditorView|null)=>{editor.current=view;if(view){if(autoFocus)view.focus();const head=view.state.selection.main.head,line=view.state.doc.lineAt(head);setPosition({line:line.number,column:head-line.from+1});}},[]);
+  const ready=useCallback((view:EditorView|null)=>{editor.current=view;if(editorRef)editorRef.current=view;if(view){if(autoFocus&&!hidden)view.focus();const head=view.state.selection.main.head,line=view.state.doc.lineAt(head);setPosition({line:line.number,column:head-line.from+1});}},[]);
   const moved=useCallback((line:number,column:number)=>setPosition(previous=>previous.line===line&&previous.column===column?previous:{line,column}),[]);
   const formatJson=useCallback(()=>{
     const view=editor.current;if(!view)return;
@@ -62,9 +65,9 @@ export const CodeEditor=memo(function CodeEditor({value,label,stateId,autoFocus,
       setCopied(true);setMessage(undefined);
     }catch{setMessage({key:'editors:copyFailed'});}
   };
-  return <section className={`code-editor ${fill?'code-editor-fill':''} ${className}`} data-language={language} data-readonly={readOnly} aria-label={t('editors:title',{label})}>
+  return <section hidden={hidden} className={`code-editor ${fill?'code-editor-fill':''} ${className}`} data-language={language} data-readonly={readOnly} aria-label={t('editors:title',{label})}>
     <header className="code-editor-heading"><span className="code-editor-title" title={filename??label}><Icon size={14}/><span>{filename??label}</span></span><div className="code-editor-actions">
-      <span className="code-editor-language">{languageNames[language]}</span>{readOnly&&<span className="code-editor-readonly"><LockKeyhole size={11}/>{t('common:readOnly')}</span>}
+      {actions}<span className="code-editor-language">{languageNames[language]}</span>{readOnly&&<span className="code-editor-readonly"><LockKeyhole size={11}/>{t('common:readOnly')}</span>}
       <Button variant="ghost" size="sm" isIconOnly aria-label={t('editors:namedSearch',{label})} title={t('editors:searchShortcut')} onPress={()=>void search()}><Search size={13}/></Button>
       <Button variant="ghost" size="sm" isIconOnly aria-label={t('editors:namedWrap',{label})} aria-pressed={wrap} title={t('editors:wrap')} onPress={()=>setWrap(previous=>!previous)}><WrapText size={13}/></Button>
       {!readOnly&&language==='json'&&<Button variant="ghost" size="sm" isIconOnly aria-label={t('editors:namedFormat',{label})} title={t('editors:formatShortcut')} onPress={formatJson}><TextQuote size={13}/></Button>}

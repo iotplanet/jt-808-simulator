@@ -1,0 +1,72 @@
+.bit-inspector {
+ flex:none; min-width:0; container-type:inline-size; border-top:1px solid var(--separator);
+ padding:6px 12px 9px; font-size:11px;
+}
+.codec-trace:has(.bit-strip) .codec-byte-inspector { max-height:43%; flex-shrink:1; }
+.bit-inspector header,.bit-filters,.bit-detail,.bit-detail span,.bit-labels,.bit-labels button {
+ display:flex; align-items:center;
+}
+.bit-inspector header { gap:7px; flex-wrap:wrap; }
+.bit-inspector header svg:first-child,.bit-inspector header code { color:var(--accent); }
+.bit-inspector header strong { font-weight:550; font-size:12px; }
+.bit-inspector header code { font:600 12px var(--editor-font); }
+.bit-inspector header span { color:var(--muted); }
+.bit-inspector header code.bit-path {
+ flex:1; font:10px var(--editor-font); color:var(--muted); white-space:nowrap;
+ overflow:hidden; text-overflow:ellipsis; min-width:0;
+}
+.bit-inspector header>.bit-edit-start { height:24px; min-width:0; font-size:11px; padding-inline:8px; gap:4px; }
+.bit-inspector header>.wb-button:not(.bit-edit-start) { min-width:24px; width:24px; height:24px; }
+.bit-filters .wb-button { min-width:0; height:24px; padding:0 9px; font-size:11px; }
+.bit-filters .wb-button[aria-pressed=true] { color:var(--accent); }
+.bit-inspector [data-tone=body] { --bit:var(--hex-body); }
+.bit-inspector [data-tone=header] { --bit:var(--hex-header); }
+.bit-inspector [data-tone=flag] { --bit:var(--hex-flag); }
+.bit-inspector [data-tone=check] { --bit:var(--hex-check); }
+.bit-inspector [data-tone=escape] { --bit:var(--hex-escape); }
+.bit-inspector [data-tone=muted] { --bit:var(--muted); }
+.bit-strip {
+ display:grid; grid-template-columns:repeat(32,minmax(0,1fr)); gap:4px 2px; margin:6px 0;
+}
+.bit-inspector[data-kind=properties] .bit-strip { grid-template-columns:repeat(16,minmax(0,1fr)); gap:4px; }
+.bit-strip button,.bit-labels button {
+ color:var(--bit); background:color-mix(in srgb,var(--bit) 8%,transparent);
+ border-radius:5px; padding:0; min-width:0; cursor:pointer;
+}
+.bit-strip button { display:flex; font:12px/1 var(--editor-font); }
+.bit-strip button:disabled { opacity:.35; cursor:default; }
+.bit-strip button span { flex:1; min-width:0; display:grid; gap:3px; text-align:center; padding:4px 0; }
+.bit-strip small { font-size:9px; color:var(--muted); }
+.bit-strip b { font-size:13px; font-weight:450; }
+.bit-strip span[data-on=true] { border-radius:4px; background:color-mix(in srgb,var(--bit) 18%,transparent); }
+.bit-strip span[data-on=true] b { font-weight:750; color:var(--foreground); }
+.bit-inspector button[data-active=true] { box-shadow:inset 0 0 0 1px var(--bit); }
+.bit-inspector button[data-tone]:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.bit-labels { position:relative; gap:4px; flex-wrap:wrap; max-height:48px; overflow:auto; }
+.bit-labels button {
+ flex:none; gap:5px; padding:0 7px; height:22px; font-size:11px; white-space:nowrap;
+}
+.bit-labels code { font:10px var(--editor-font); }
+.bit-labels b { font-weight:550; color:var(--foreground); }
+.bit-detail { min-height:22px; margin-top:6px; flex-wrap:wrap; gap:3px 9px; color:var(--muted); }
+.bit-detail span { gap:7px; flex-wrap:wrap; }
+.bit-detail span+span { margin-left:auto; }
+.bit-detail strong { color:var(--foreground); font-weight:550; }
+.bit-detail code { font:11px/1.6 var(--editor-font); }
+.bit-detail code:first-child { color:var(--bit); }
+@container (width < 570px) {
+ .bit-strip { grid-template-columns:repeat(16,minmax(0,1fr)); }
+ .bit-strip button span { padding:3px 0; }
+ .bit-inspector:not([data-kind=properties]) .bit-path { visibility:hidden; }
+ .bit-filters .wb-button { padding-inline:6px; }
+}
+@container (width < 505px) {
+ .bit-inspector header { gap:4px; }
+ .bit-filters { order:1; width:100%; }
+ .bit-inspector[data-kind=properties] .bit-strip { gap:2px; }
+}
+@media (max-height:850px) {
+ .bit-inspector:not([data-kind=properties]) .bit-labels { max-height:22px; }
+ .codec-trace:has(.bit-strip) .codec-field-inspector>header { padding-block:3px; }
+ .codec-trace:has(.bit-strip) .field-head { padding-block:1px; }
+}

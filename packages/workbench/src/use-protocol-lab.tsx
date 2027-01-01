@@ -52,7 +52,17 @@ export function useProtocolLab(adapter:ProjectAdapter,store:ViewStateStore,activ
   return next;
  }
  async function inspect(d:LabDocument){
-  const pending=d.inspect(source=>adapter.call('labInspect',source),failure);
+  const pending=d.inspect(source=>adapter.call('labInspect',source),failure,async(source,error)=>{
+   const {category,path}=hostError(error).detail;
+   if(!['invalidEscape','invalidChecksum','invalidLength','incompleteFrame','versionConflict','invalidField','unsupportedMessage','invalidEncoding'].includes(category)
+    ||path?.startsWith('hex')||source.text.replace(/\s/g,'').length>8192)return null;
+   try{return await adapter.call('labDiagnose',source);}
+   catch(e){
+    // Supplemental diagnostics must not displace the strict decoder error.
+    if(hostError(e).detail.category==='authentication')onError(e);
+    return null;
+   }
+  });
   update();
   await pending;
   if(d.active)update();

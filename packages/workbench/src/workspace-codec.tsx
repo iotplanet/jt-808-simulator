@@ -1,3 +1,4 @@
+import type {Cursor} from './hex-grid';
 import {DiagnosticDetails} from './diagnostic-details';
 import {useWorkbenchTranslation} from './localization-react';
 import {formatNumber,translate as t} from './localization.ts';
@@ -29,6 +30,7 @@ export function CodecWorkspace({adapter,capabilities,perform,busy}:{adapter:Host
  const [version,setVersion]=useViewState<Edition>('version','2019'),[id,setId]=useViewState('messageId',0x0200);
  const [structured,setStructured]=useViewState('structured',JSON.stringify(createCodecTemplate('2019',0x0200),null,2)),[hex,setHex]=useViewState('hex',''),[inputTab,setInputTab]=useViewState('inputTab','structured');
  const [inspection,setInspection]=useViewState<CodecInspection|undefined>('inspection',undefined,'data'),[selected,setSelected]=useViewState<TraceField>('field'),[frame,setFrame]=useViewState('frame',0),[view,setView]=useViewState('byteView','wire'),[dirty,setDirty]=useViewState('dirty',true);
+ const [cursor,setCursor]=useViewState<Cursor>('hex-cursor');
  const [resultTool,setResultTool]=useViewState<ResultTool>('resultTool','trace'),[area,setArea]=useViewState('area','input'),[paneWidth,setPaneWidth]=useViewState('inputWidth',460);
  const root=useRef<HTMLDivElement>(null),latest=useRef({structured,hex,version}),mounted=useRef(true);latest.current={structured,hex,version};
  const [width,setWidth]=useState(0);
@@ -39,12 +41,12 @@ export function CodecWorkspace({adapter,capabilities,perform,busy}:{adapter:Host
  const encode=()=>perform(async()=>{
   const result=await adapter.call('codecEncode',{message:JSON.parse(structured) as CodecMessage});if(!mounted.current)return;
   const changed=latest.current.structured!==structured||latest.current.hex!==hex||latest.current.version!==version;
-  setInspection(result);if(!changed)setHex(result.frames.join('\n'));setSelected(undefined);setFrame(0);setDirty(changed);if(narrow)setArea('result');
+  setInspection(result);if(!changed)setHex(result.frames.join('\n'));setSelected(undefined);setCursor(undefined);setFrame(0);setDirty(changed);if(narrow)setArea('result');
  });
  const decode=()=>perform(async()=>{
   const result=await adapter.call('codecDecode',{hex,version});if(!mounted.current)return;
   const changed=latest.current.structured!==structured||latest.current.hex!==hex||latest.current.version!==version;
-  setInspection(result);if(result.body&&!changed)setStructured(JSON.stringify({header:result.header,body:result.body,maxBodyBytesPerFrame:1023},null,2));setSelected(undefined);setFrame(0);setDirty(changed);if(narrow)setArea('result');
+  setInspection(result);if(result.body&&!changed)setStructured(JSON.stringify({header:result.header,body:result.body,maxBodyBytesPerFrame:1023},null,2));setSelected(undefined);setCursor(undefined);setFrame(0);setDirty(changed);if(narrow)setArea('result');
  });
  return <section className={`codec-workspace${narrow?' is-narrow':''}`} aria-label={t('codec:workspace')}>
   <header className="codec-heading"><div className="codec-heading-title"><Braces size={20}/><div><h2>{t('codec:title')}</h2><p>{t('codec:subtitle')}</p></div></div><div className="codec-heading-actions"><Chip size="sm" variant="soft" color="accent">{t('codec:offline')}</Chip><CodecSupportButton capabilities={capabilities}/></div></header>
@@ -68,7 +70,7 @@ export function CodecWorkspace({adapter,capabilities,perform,busy}:{adapter:Host
      {!inspection?<div className="codec-result-empty"><InlineAlert status="accent" role="status" title={t('codec:waiting')}>{t('codec:waitingHint')}</InlineAlert></div>:<>
       <div className="codec-result-context"><Chip size="sm" variant="soft" color="accent">0x{inspection.header.messageId.toString(16).toUpperCase().padStart(4,'0')}</Chip><Chip size="sm" variant="soft">{inspection.header.version??t('codec:unspecifiedVersion')}</Chip><span>{t('codec:resultSummary',{frames:formatNumber(inspection.frames.length),bytes:formatNumber(inspection.bodyHex.length/2)})}</span>{dirty&&<Chip size="sm" variant="soft" color="warning">{t('codec:previousResult')}</Chip>}</div>
       {inspection.error&&<InlineAlert className="codec-result-notice" status="warning" role="status" title={t('codec:incompleteBody')}><DiagnosticDetails error={inspection.error} stateId="codec-diagnostic"/></InlineAlert>}
-      {resultTool==='trace'?<CodecTrace {...{inspection,selected,frame,view}} onSelect={field=>{setSelected(field);if(field?.wireRanges[0])setFrame(field.wireRanges[0].frame);}} onFrame={setFrame} onView={setView}/>:resultTool==='message'?<JsonView stateId="workspace-codec:jsonview:3" label={t('codec:message')} value={{header:inspection.header,body:inspection.body}} fill/>:<CodeEditor stateId="workspace-codec:codeeditor:4" label={t('codec:rawFrames')} language="hex" readOnly value={inspection.frames.join('\n')} fill/>}
+      {resultTool==='trace'?<CodecTrace cursor={cursor} setCursor={setCursor} {...{inspection,selected,frame,view}} onSelect={field=>{setSelected(field);if(field?.wireRanges[0]&&!field.wireRanges.some(m=>m.frame===frame))setFrame(field.wireRanges[0].frame);}} onFrame={setFrame} onView={setView}/>:resultTool==='message'?<JsonView stateId="workspace-codec:jsonview:3" label={t('codec:message')} value={{header:inspection.header,body:inspection.body}} fill/>:<CodeEditor stateId="workspace-codec:codeeditor:4" label={t('codec:rawFrames')} language="hex" readOnly value={inspection.frames.join('\n')} fill/>}
      </>}
     </ProjectToolTabs>
    </section>

@@ -66,3 +66,21 @@ test('a burst of retries only schedules the latest explicitly checked input',asy
  await Promise.all([first,older,last]);
  assert.deepEqual(calls,['7e','02']);assert.equal(d.result.derived,'02');
 });
+
+test('diagnostic repair previews never survive source changes, retries or closed documents',async()=>{
+ const doc=new LabDocument(new ViewStateStore(),'diag','sample',source);
+ const inspect=async()=>{throw Error('strict');};
+ let finish;
+ const run=doc.inspect(inspect,String,()=>new Promise(resolve=>finish=resolve));
+ await Promise.resolve();
+ doc.edit({text:'7E 01 7E'});
+ finish({repair:'late'});await run;
+ assert.equal(doc.diagnosis,undefined);
+ await doc.inspect(inspect,String,async()=>({repair:'copy'}));
+ assert.equal(doc.state,'stale');assert.match(doc.error,/strict/);
+ assert.equal(doc.diagnosis.repair,'copy');
+ const retry=doc.inspect(inspect,String,()=>new Promise(resolve=>finish=resolve));
+ await Promise.resolve();assert.equal(doc.diagnosis,undefined);
+ doc.close();finish({repair:'closed'});await retry;
+ assert.equal(doc.diagnosis,undefined);
+});

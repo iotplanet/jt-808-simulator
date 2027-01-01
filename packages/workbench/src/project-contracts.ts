@@ -2,7 +2,7 @@ import type {DashboardSnapshot} from './dashboard-model.ts';
 import type {ActivityData} from './dashboard-activity-model.ts';
 import type {AnomalyBody,AnomalyPage,Capabilities,CodecInspection,CodecMessage,Edition,HostKind,Json,MetricHistory,PacketBody,PacketPage,PacketQuery,Profile,ProjectConfig,ProjectDetails,ProjectDocument,ProjectIntentState,ProjectRunMonitor,ProjectRunSummary,ProjectSummary,ResourceDocument,RetentionStatus,RunGroupSummary,ScenarioPage,SessionSummary,TimelineEntry,UserSummary,SharedResourceData,SharedResourceKind,SharedResourceDetails,SharedResourcePage,SharedResourceUsagePage,SharedResourceUpdatePreview,ResourceTarget} from './contracts.ts';
 import type {ProjectSort} from './project-tree-preferences.ts';
-import type {ServerProbeResult} from './contracts.ts';
+import type {ByteRange,ServerProbeResult} from './contracts.ts';
 import type {TerminalPage,TerminalQuery} from './contracts.ts';
 export interface ProjectSelection {projectId:string;revision:number}
 export interface StartProjects {controlEpoch:string;requestId:string;projects:ProjectSelection[]}
@@ -20,7 +20,21 @@ export interface LabPage {entries:LabNode[];total:number}
 export type LabOp=LabList|{action:'get'|'visit';id:string}|{action:'create';name:string;source?:LabSource;parent?:string|null}
  |{action:'copy';name:string;parent?:string|null;id:string}|{action:'favorite';id:string;favorite:boolean}
  |({id:string;revision:number}&({action:'delete'}|{action:'move';parent?:string|null;before?:string|null}|{action:'save';source:LabSource}|{action:'rename';name:string}));
+export interface BitPreview {
+ hex:string;
+ changes:{frame:number;wire:string;checksum:number;expected:number}[];
+}
+export interface FrameCheck {
+ ok:boolean;ranges:ByteRange[];
+ kind:{type:'boundary'}|{type:'escape';count:number}|{type:'header';version:Edition;error:string|null}
+  |{type:'length';declared:number;actual:number}|{type:'checksum';received:number;expected:number};
+}
+export interface FrameDiagnosis {
+ wire:string;checks:FrameCheck[];repair:string|null;repairedChecksum:number|null;
+}
 export interface ProjectOperations {
+  labDiagnose:{input:LabSource;output:FrameDiagnosis|null};
+  labPreviewBits:{input:{source:LabSource;path:string;rawHex:string;recalculate:boolean};output:BitPreview};
   labInspect:{input:LabSource;output:{inspection:CodecInspection;derived:string|null}};
   labLibrary:{input:LabOp;output:LabPage|LabEntry|LabNode|null};
   serverProbe:{input:{host:string;port:number;transport:'tcp'|'udp'};output:ServerProbeResult};

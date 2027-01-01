@@ -2,7 +2,23 @@ use super::*;
 use jt808_testkit::CodecMessage;
 use std::io::Write;
 
-static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+pub(super) static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+pub(crate) async fn diagnose(source: Source) -> Result<Value> {
+    source.validate()?;
+    if !matches!(source.format, Format::Hex) {
+        return Err(invalid("expected a HEX document", "format"));
+    }
+    let permit = SLOTS.try_acquire().map_err(|_| capacity())?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let wire = source_wire(&source)?;
+        let report = jt808_protocol::diagnose_frame(wire.as_bytes(), source.version)?;
+        Ok(json!(report))
+    })
+    .await
+    .map_err(|_| capacity())?
+}
 
 pub(crate) async fn inspect(source: Source) -> Result<Value> {
     source.validate()?;
@@ -29,7 +45,7 @@ impl Write for Limited {
         Ok(())
     }
 }
-fn analyze(source: Source) -> Result<Value> {
+pub(super) fn source_wire(source: &Source) -> Result<HexBytes> {
     let wire = match source.format {
         Format::Hex => source.text.parse::<HexBytes>()?,
         Format::Json => {
@@ -59,7 +75,11 @@ fn analyze(source: Source) -> Result<Value> {
     if wire.as_bytes().iter().filter(|&&b| b == 0x7e).count() > 512 {
         return Err(capacity());
     }
-    let inspection = crate::codec::inspect_limited(&wire, Some(source.version), 16384)?;
+    Ok(wire)
+}
+
+pub(super) fn checked(wire: &HexBytes, version: ProtocolVersion) -> Result<crate::CodecInspection> {
+    let inspection = crate::codec::inspect_limited(wire, Some(version), 16384)?;
     if inspection
         .error
         .as_ref()
@@ -67,6 +87,12 @@ fn analyze(source: Source) -> Result<Value> {
     {
         return Err(capacity());
     }
+    Ok(inspection)
+}
+
+fn analyze(source: Source) -> Result<Value> {
+    let wire = source_wire(&source)?;
+    let inspection = checked(&wire, source.version)?;
     let derived = match source.format {
         Format::Json => Some(
             inspection

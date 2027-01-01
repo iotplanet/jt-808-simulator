@@ -12,6 +12,20 @@ Web 和 Desktop 的公共执行入口均为 `jt808-host::ProjectHost`。旧的�
 
 `labInspect` 只接收上述源对象，返回 `inspection` 和可空的 `derived` 文本。单份原文最多 1 MiB UTF-8，Web 请求含封装后还受上传上限约束。单次最多 256 帧、16,384 个字段和 4 MiB 结果，每个宿主最多并行两次检查。超限可缩小输入后重试，失败不覆盖输入。该接口不连接协议平台。
 
+`labPreviewBits` 接收 `{source,path,rawHex,recalculate}`，与 `labInspect` 共用输入限制和两个并发名额。宿主用原文和显式版本重新定位完整字段，不接受客户端指定的字节偏移。`rawHex` 是替换后的整个字段值，按大端顺序保留前导零，不带 `0x`。
+
+| 字段路径示例 | 宽度 | 示例值 |
+| --- | --- | --- |
+| `frames[0].header.properties` | 16 位 | `403B` |
+| `body.status`、`body.position.status`、`body.records[0].status` | 32 位 | `0000000F` |
+| 同一位置记录的 `alarm` | 32 位 | `80000001` |
+
+返回 `{hex,changes:[{frame,wire,checksum,expected}]}`。`hex` 是保留输入顺序和重复帧的完整副本，`changes` 只列出有修改的分包。`frame` 是从零开始的重组帧索引，与 `inspection.frames` 对应。`wire` 是修改后含帧界的单帧 HEX。`checksum` 和 `expected` 分别是实际写入和根据修改后内容计算的校验字节，均为整数。`recalculate` 为 `false` 时保留原校验码。预览不会修正报文结构、写入报文库或发送报文。
+
+`labDiagnose` 接收 HEX 源对象，与 `labInspect` 共用并发名额。工作台只在严格检查遇到帧相关错误时补充调用。单帧上限为 4096 字节，空输入或中间出现帧界时返回 `null`。报告中的 `wire` 保留帧字节，`checks` 按边界、转义、消息头、长度和校验列出可确认的结果。每项包含 `kind`、`ok` 和原始帧中零起点、左闭右开的 `ranges`。
+
+校验项的 `expected` 按收到的原始内容计算。`repair` 和 `repairedChecksum` 分别是修正长度后重新转义的完整帧和最终校验字节。无法确定修复方案时两者均为 `null`。候选帧通过严格的帧解码后才会返回，消息体语义仍需另行验证。报告不会替代严格检查的错误。
+
 ## 账号与会话
 
 | 操作 | HTTP | Desktop `account_call` |
