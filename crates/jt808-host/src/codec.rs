@@ -32,6 +32,13 @@ pub fn inspect_encode(message: &CodecMessage) -> Result<CodecInspection> {
     inspect_decode(&encoded.wire(), message.header.version)
 }
 pub fn inspect_decode(hex: &HexBytes, version: Option<ProtocolVersion>) -> Result<CodecInspection> {
+    inspect_limited(hex, version, usize::MAX)
+}
+pub(crate) fn inspect_limited(
+    hex: &HexBytes,
+    version: Option<ProtocolVersion>,
+    limit: usize,
+) -> Result<CodecInspection> {
     let mut assembler = Reassembler::new(ReassemblyLimits::default())?;
     let mut complete = None;
     for frame in decode_datagram(
@@ -67,6 +74,12 @@ pub fn inspect_decode(hex: &HexBytes, version: Option<ProtocolVersion>) -> Resul
     for (index, frame) in message.frames.iter().enumerate() {
         if let Some(trace) = &frame.trace {
             for field in &trace.fields {
+                if fields.len() >= limit {
+                    return Err(SimulatorError::new(
+                        ErrorCategory::Capacity,
+                        "trace field limit exceeded",
+                    ));
+                }
                 let mut output = field.clone();
                 output.path = format!("frames[{index}].{}", field.path);
                 fields.push(InspectionField {
@@ -83,7 +96,7 @@ pub fn inspect_decode(hex: &HexBytes, version: Option<ProtocolVersion>) -> Resul
             }
         }
     }
-    let (body, error) = match message.interpret_body(true) {
+    let (body, error) = match message.interpret_body_limited(true, limit - fields.len()) {
         BodyInterpretation::Structured { decoded } => {
             for field in decoded.fields {
                 fields.push(InspectionField {

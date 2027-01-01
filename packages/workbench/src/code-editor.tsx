@@ -18,12 +18,18 @@ export interface CodeEditorProps {
   onChange?:(value:string)=>void;
   readOnly?:boolean;
   rows?:number;
+  autoFocus?:boolean;
+  maxBytes?:number;
+  onOverflow?:()=>void;
   filename?:string;
   className?:string;
   fill?:boolean;
+  actions?:React.ReactNode;
+  editorRef?:React.RefObject<EditorView|null>;
+  hidden?:boolean;
 }
 
-export const CodeEditor=memo(function CodeEditor({value,label,stateId,language='json',onChange,readOnly=false,rows=14,filename,className='',fill=false}:CodeEditorProps){
+export const CodeEditor=memo(function CodeEditor({value,label,actions,editorRef,hidden,stateId,autoFocus,maxBytes,onOverflow,language='json',onChange,readOnly=false,rows=14,filename,className='',fill=false}:CodeEditorProps){
   const generated=useId(),identity=stateId??generated;
   const {t}=useWorkbenchTranslation();
   const editor=useRef<EditorView|null>(null);
@@ -34,7 +40,7 @@ export const CodeEditor=memo(function CodeEditor({value,label,stateId,language='
   const [copied,setCopied]=useState(false);
   const Icon=language==='json'?Braces:language==='hex'?Binary:FileCode2;
   const changed=useCallback((text:string)=>{setMessage(undefined);setCopied(false);current.current.onChange?.(text);},[]);
-  const ready=useCallback((view:EditorView|null)=>{editor.current=view;if(view){const head=view.state.selection.main.head,line=view.state.doc.lineAt(head);setPosition({line:line.number,column:head-line.from+1});}},[]);
+  const ready=useCallback((view:EditorView|null)=>{editor.current=view;if(editorRef)editorRef.current=view;if(view){if(autoFocus&&!hidden)view.focus();const head=view.state.selection.main.head,line=view.state.doc.lineAt(head);setPosition({line:line.number,column:head-line.from+1});}},[]);
   const moved=useCallback((line:number,column:number)=>setPosition(previous=>previous.line===line&&previous.column===column?previous:{line,column}),[]);
   const formatJson=useCallback(()=>{
     const view=editor.current;if(!view)return;
@@ -59,9 +65,9 @@ export const CodeEditor=memo(function CodeEditor({value,label,stateId,language='
       setCopied(true);setMessage(undefined);
     }catch{setMessage({key:'editors:copyFailed'});}
   };
-  return <section className={`code-editor ${fill?'code-editor-fill':''} ${className}`} data-language={language} data-readonly={readOnly} aria-label={t('editors:title',{label})}>
+  return <section hidden={hidden} className={`code-editor ${fill?'code-editor-fill':''} ${className}`} data-language={language} data-readonly={readOnly} aria-label={t('editors:title',{label})}>
     <header className="code-editor-heading"><span className="code-editor-title" title={filename??label}><Icon size={14}/><span>{filename??label}</span></span><div className="code-editor-actions">
-      <span className="code-editor-language">{languageNames[language]}</span>{readOnly&&<span className="code-editor-readonly"><LockKeyhole size={11}/>{t('common:readOnly')}</span>}
+      {actions}<span className="code-editor-language">{languageNames[language]}</span>{readOnly&&<span className="code-editor-readonly"><LockKeyhole size={11}/>{t('common:readOnly')}</span>}
       <Button variant="ghost" size="sm" isIconOnly aria-label={t('editors:namedSearch',{label})} title={t('editors:searchShortcut')} onPress={()=>void search()}><Search size={13}/></Button>
       <Button variant="ghost" size="sm" isIconOnly aria-label={t('editors:namedWrap',{label})} aria-pressed={wrap} title={t('editors:wrap')} onPress={()=>setWrap(previous=>!previous)}><WrapText size={13}/></Button>
       {!readOnly&&language==='json'&&<Button variant="ghost" size="sm" isIconOnly aria-label={t('editors:namedFormat',{label})} title={t('editors:formatShortcut')} onPress={formatJson}><TextQuote size={13}/></Button>}
@@ -69,7 +75,7 @@ export const CodeEditor=memo(function CodeEditor({value,label,stateId,language='
     </div></header>
     <div className="code-editor-body" style={fill?undefined:{height:`${Math.max(readOnly?2:5,Math.min(rows,28))*21+16}px`}}>
       <Suspense fallback={<pre className="code-editor-loading" aria-busy="true">{value.slice(0,65536)||t('editors:loading')}</pre>}>
-        <EditorEngine key={`${language}:${identity}`} stateId={identity} {...{value,label,language,readOnly,wrap}} onChange={changed} onReady={ready} onPosition={moved} onFormat={formatJson}/>
+        <EditorEngine key={`${language}:${identity}`} stateId={identity} {...{value,label,language,readOnly,wrap,maxBytes,onOverflow}} onChange={changed} onReady={ready} onPosition={moved} onFormat={formatJson}/>
       </Suspense>
     </div>
     <footer className="code-editor-status"><span>{readOnly?t('editors:preview'):t('editors:position',position)}</span><span>{t('editors:characters',{count:value.length})}</span><span className="code-editor-status-end">{language==='hex'?t('editors:rawBytes'):'UTF-8'}{!readOnly&&language==='json'?t('editors:indentation'):''}</span></footer>

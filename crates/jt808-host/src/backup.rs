@@ -2,8 +2,8 @@
 //! pin immutable artifact inodes before copying. Manifest publication is last.
 use crate::{
     WorkspaceDatabase,
-    database::SCHEMA_VERSION,
-    storage::{Storage, atomic_write, identity, invalid, io_error, timestamp},
+    database::{SCHEMA_VERSION, workspace_sql_error},
+    storage::{Storage, atomic_write, identity, invalid, io_error, timestamp, workspace_io_error},
 };
 use jt808_protocol::{ErrorCategory, Result, SimulatorError};
 use rusqlite::{
@@ -88,11 +88,11 @@ impl Drop for Pins {
 }
 
 fn private_directory(path: &Path) -> Result<()> {
-    fs::create_dir(path).map_err(io_error)?;
+    fs::create_dir(path).map_err(workspace_io_error)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(io_error)?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(workspace_io_error)?;
     }
     Ok(())
 }
@@ -228,11 +228,12 @@ fn pin_snapshot(root: &Path, destination: &Path) -> Result<(Pins, BackupManifest
         ));
     }
     let snapshot_at = timestamp();
-    let mut target = Connection::open(pins.0.join("workspace.sqlite3")).map_err(io_error)?;
+    let mut target =
+        Connection::open(pins.0.join("workspace.sqlite3")).map_err(workspace_sql_error)?;
     {
-        let backup = Backup::new(&source, &mut target).map_err(io_error)?;
+        let backup = Backup::new(&source, &mut target).map_err(workspace_sql_error)?;
         loop {
-            match backup.step(128).map_err(io_error)? {
+            match backup.step(128).map_err(workspace_sql_error)? {
                 StepResult::Done => break,
                 StepResult::More => {}
                 _ => {
@@ -287,7 +288,7 @@ fn pin_snapshot(root: &Path, destination: &Path) -> Result<(Pins, BackupManifest
                 ));
             }
             let pin = pins.0.join(&file.relative_path);
-            fs::create_dir_all(pin.parent().unwrap()).map_err(io_error)?;
+            fs::create_dir_all(pin.parent().unwrap()).map_err(workspace_io_error)?;
             fs::hard_link(source,pin).map_err(|_|io_error("could not pin an immutable artifact; backup requires hard links in the source filesystem"))?;
         } else {
             file.gap = Some(
@@ -314,7 +315,7 @@ fn pin_snapshot(root: &Path, destination: &Path) -> Result<(Pins, BackupManifest
     Ok((pins,BackupManifest {format_version:1,id:identity(),schema_version:version,snapshot_at,completed_at:String::new(),boundary:"Contains the committed SQLite snapshot and its indexed immutable artifacts only. Unsealed tails, in-flight observations and all changes after snapshotAt are outside this recovery point. Restoration disables automatic running and revokes sessions.".into(),files}))
 }
 fn hash_file(path: &Path) -> Result<(u64, String)> {
-    let mut file = File::open(path).map_err(io_error)?;
+    let mut file = File::open(path).map_err(workspace_io_error)?;
     let mut digest = Sha256::new();
     let mut size = 0u64;
     let mut bytes = [0u8; 65536];
@@ -341,8 +342,9 @@ fn pin_legacy_files(root: &Path, pins: &Pins, files: &mut Vec<BackupFile>) -> Re
             ));
         }
         let target = pins.0.join(&source.relative_path);
-        fs::create_dir_all(target.parent().unwrap()).map_err(io_error)?;
-        fs::hard_link(source_path(root, &source.relative_path)?, target).map_err(io_error)?;
+        fs::create_dir_all(target.parent().unwrap()).map_err(workspace_io_error)?;
+        fs::hard_link(source_path(root, &source.relative_path)?, target)
+            .map_err(workspace_io_error)?;
         files.push(BackupFile {
             relative_path: source.relative_path,
             size_bytes: source.size_bytes,
@@ -357,7 +359,7 @@ fn pin_legacy_files(root: &Path, pins: &Pins, files: &mut Vec<BackupFile>) -> Re
         if !fs::metadata(&path).map_err(io_error)?.is_file() {
             return Err(invalid("preferences must be a regular file", "backup"));
         }
-        fs::hard_link(path, pins.0.join("preferences.json")).map_err(io_error)?;
+        fs::hard_link(path, pins.0.join("preferences.json")).map_err(workspace_io_error)?;
         let (size, hash) = hash_file(&pins.0.join("preferences.json"))?;
         files.push(BackupFile {
             relative_path: "preferences.json".into(),
@@ -408,19 +410,19 @@ fn copy_verified(source: &Path, target: &Path, expected: &BackupFile) -> Result<
         return Err(invalid("backup source must be a regular file", "backup"));
     }
     if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(io_error)?;
+        fs::create_dir_all(parent).map_err(workspace_io_error)?;
     }
-    let mut input = File::open(source).map_err(io_error)?;
+    let mut input = File::open(source).map_err(workspace_io_error)?;
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(target)
-        .map_err(io_error)?;
+        .map_err(workspace_io_error)?;
     let mut hash = Sha256::new();
     let mut size = 0u64;
     let mut bytes = [0u8; 65536];
     loop {
-        let n = input.read(&mut bytes).map_err(io_error)?;
+        let n = input.read(&mut bytes).map_err(workspace_io_error)?;
         if n == 0 {
             break;
         }
@@ -429,7 +431,7 @@ fn copy_verified(source: &Path, target: &Path, expected: &BackupFile) -> Result<
             return Err(io_error("backup file grew beyond the snapshot size"));
         }
         hash.update(&bytes[..n]);
-        output.write_all(&bytes[..n]).map_err(io_error)?;
+        output.write_all(&bytes[..n]).map_err(workspace_io_error)?;
     }
     let hash = format!("{:x}", hash.finalize());
     if size != expected.size_bytes || expected.checksum.as_deref() != Some(&hash) {
@@ -437,7 +439,7 @@ fn copy_verified(source: &Path, target: &Path, expected: &BackupFile) -> Result<
             "backup file checksum/size mismatch; no complete backup was published",
         ));
     }
-    output.sync_all().map_err(io_error)
+    output.sync_all().map_err(workspace_io_error)
 }
 fn sync_directories(root: &Path) -> Result<()> {
     for entry in fs::read_dir(root).map_err(io_error)? {

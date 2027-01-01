@@ -6,6 +6,26 @@ sidebarSort: 10
 
 Web 和 Desktop 的公共执行入口均为 `jt808-host::ProjectHost`。旧的共享 `HostRegistry` 只供旧格式测试和迁移读取，不接收 HTTP/IPC 调用。公开操作使用严格的 `ProjectCall` 枚举；未知操作、owner/userId 等额外字段被拒绝。调用身份由 cookie 或原生窗口会话产生，不能由请求 JSON 构造。
 
+## 协议实验室 RPC
+
+两端共用 `labLibrary`。例如 `{"action":"list","scope":"children","limit":50,"offset":0}` 分页返回 `{entries,total}`，不含正文。范围还可选 `search`、`favorites`、`recent`。用 `get` 和条目 ID 读取正文，已打开的文档用 `visit` 更新最近访问顺序，无需重读正文。创建目录用 `create` 和名称，创建报文再加 `source`（`format` 为 `hex` 或 `json`，`version` 为协议年份字符串，`text` 保存原文）。`save`、`rename`、`move`、`delete` 携带预期 `revision`，冲突时保留草稿。移动指定目标 `parent` 和可选的同级 `before`。另有 `copy` 与 `favorite`。目录深度上限 16，每页最多 100 条，最近打开保留 20 条。
+
+`labInspect` 只接收上述源对象，返回 `inspection` 和可空的 `derived` 文本。单份原文最多 1 MiB UTF-8，Web 请求含封装后还受上传上限约束。单次最多 256 帧、16,384 个字段和 4 MiB 结果，每个宿主最多并行两次检查。超限可缩小输入后重试，失败不覆盖输入。该接口不连接协议平台。
+
+`labPreviewBits` 接收 `{source,path,rawHex,recalculate}`，与 `labInspect` 共用输入限制和两个并发名额。宿主用原文和显式版本重新定位完整字段，不接受客户端指定的字节偏移。`rawHex` 是替换后的整个字段值，按大端顺序保留前导零，不带 `0x`。
+
+| 字段路径示例 | 宽度 | 示例值 |
+| --- | --- | --- |
+| `frames[0].header.properties` | 16 位 | `403B` |
+| `body.status`、`body.position.status`、`body.records[0].status` | 32 位 | `0000000F` |
+| 同一位置记录的 `alarm` | 32 位 | `80000001` |
+
+返回 `{hex,changes:[{frame,wire,checksum,expected}]}`。`hex` 是保留输入顺序和重复帧的完整副本，`changes` 只列出有修改的分包。`frame` 是从零开始的重组帧索引，与 `inspection.frames` 对应。`wire` 是修改后含帧界的单帧 HEX。`checksum` 和 `expected` 分别是实际写入和根据修改后内容计算的校验字节，均为整数。`recalculate` 为 `false` 时保留原校验码。预览不会修正报文结构、写入报文库或发送报文。
+
+`labDiagnose` 接收 HEX 源对象，与 `labInspect` 共用并发名额。工作台只在严格检查遇到帧相关错误时补充调用。单帧上限为 4096 字节，空输入或中间出现帧界时返回 `null`。报告中的 `wire` 保留帧字节，`checks` 按边界、转义、消息头、长度和校验列出可确认的结果。每项包含 `kind`、`ok` 和原始帧中零起点、左闭右开的 `ranges`。
+
+校验项的 `expected` 按收到的原始内容计算。`repair` 和 `repairedChecksum` 分别是修正长度后重新转义的完整帧和最终校验字节。无法确定修复方案时两者均为 `null`。候选帧通过严格的帧解码后才会返回，消息体语义仍需另行验证。报告不会替代严格检查的错误。
+
 ## 账号与会话
 
 | 操作 | HTTP | Desktop `account_call` |

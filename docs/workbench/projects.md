@@ -19,7 +19,7 @@ pageClass: project-guide
 | 给几个项目用同一台服务器 | [公共资源](shared-resources.md) |
 | 查看某台终端的收发，手动发一条心跳 | [终端监控](observations.md) |
 | 下载上次的报告、查当时用了哪个端口 | [运行历史](reports.md) |
-| 手里只有一段 Hex，想看看内容 | [报文工作台](../guide/getting-started.md#解开第一帧) |
+| 手里只有一段 Hex，想看看内容 | [协议实验室](../guide/getting-started.md#解开第一帧) |
 
 ## 创建和启动项目
 

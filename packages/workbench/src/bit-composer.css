@@ -1,0 +1,74 @@
+.bit-compose-container .bit-compose {
+ width:min(898px,95vw); max-width:95vw; max-height:90dvh;
+ gap:10px; overflow:hidden; padding:20px;
+}
+.bit-compose .bit-compose-title { display:flex; flex-direction:row; flex-wrap:wrap; align-items:center; gap:5px 12px; }
+.bit-compose .bit-compose-title code { color:var(--muted); font:11px var(--editor-font); }
+.bit-compose h2,.bit-word-change,.bit-checksum,.bit-frames,.bit-deltas,.bit-deltas button,
+.bit-preview-heading,.bit-preview-heading code { display:flex; align-items:center; gap:8px; }
+.bit-compose h2 svg { color:var(--accent); }
+.bit-compose-body { min-height:0; overflow:auto; display:flex; flex-direction:column; gap:11px; padding:2px; }
+.bit-compose-body>* { flex:none; }
+.bit-compose .bit-inspector,.bit-wire {
+ border-radius:12px; border:1px solid var(--separator); background:var(--background);
+}
+.bit-compose .bit-inspector { padding:11px 14px; }
+.bit-word-change { font:600 15px var(--editor-font); color:var(--muted); }
+.bit-word-change code:last-of-type { color:var(--foreground); }
+.bit-word-change code[data-changed=true] { color:var(--hex-body); }
+.bit-word-change .wb-button { margin-left:auto; }
+.bit-compose .bit-strip { margin:10px 0 6px; }
+.bit-compose .bit-strip button { position:relative; padding:4px 0; }
+.bit-compose .bit-strip button:hover { background:color-mix(in srgb,var(--bit) 16%,transparent); }
+.bit-compose .bit-strip button[data-changed=true]::after {
+ content:""; position:absolute; inset:auto 15% 0; height:3px; border-radius:3px; background:var(--hex-body);
+}
+.bit-compose .bit-strip button span { gap:6px; }
+.bit-compose .bit-strip b { font-size:15px; }
+.bit-compose .bit-strip small { font-size:10px; }
+.bit-compose .bit-detail { justify-content:space-between; font-size:12px; }
+.bit-deltas {
+ margin-top:9px; padding:9px 0 0; min-height:35px; max-height:98px; overflow:auto; flex-wrap:wrap;
+ border-top:1px solid var(--separator); font-size:12px; color:var(--muted); gap:5px;
+}
+.bit-deltas button { border-radius:6px; background:var(--surface); padding:4px 8px; gap:5px; color:var(--foreground); cursor:pointer; }
+.bit-deltas button:hover { background:var(--surface-secondary); }
+.bit-deltas del { color:var(--hex-escape); }
+.bit-deltas ins { color:var(--hex-body); text-decoration:none; }
+.bit-checksum { justify-content:space-between; flex-wrap:wrap; font-size:12px; padding:0 3px; }
+.bit-checksum .wb-checkbox [data-slot=label] { font-size:12px; }
+.bit-frames { font:12px var(--editor-font); flex-wrap:wrap; }
+.bit-frames .wb-button { height:24px; min-width:28px; padding-inline:6px; }
+.bit-frames strong { color:var(--warning); }
+.bit-wire { overflow:hidden; }
+.bit-preview-heading { padding:6px 12px; border-bottom:1px solid var(--separator); font-size:12px; gap:4px; }
+.bit-preview-heading code { margin-right:auto; color:var(--muted); font:11px var(--editor-font); margin-left:6px; }
+.bit-preview-heading .wb-button { font-size:11px; padding-inline:10px; min-width:0; height:26px; }
+.bit-wire .code-diff { border:none; margin:0; }
+.bit-wire .codec-workspace { padding:0; }
+.bit-wire .codec-byte-inspector { max-height:min(318px,42vh); border-bottom:none; }
+.bit-wire .codec-byte-toolbar>.wb-button { font-size:11px; height:26px; min-width:0; padding-inline:6px; }
+.bit-wire .codec-hex-grid .hex-data [data-byte].highlight {
+ color:var(--hex-body); background:color-mix(in srgb,var(--hex-body) 16%,transparent);
+ box-shadow:inset 0 -2px var(--hex-body);
+}
+.bit-wire .codec-hex-grid .hex-data .highlight[data-region=checksum] {
+ color:var(--hex-check); background:color-mix(in srgb,var(--hex-check) 16%,transparent);
+ box-shadow:inset 0 -2px var(--hex-check);
+}
+@media(max-width:680px) {
+ .bit-compose-container .bit-compose { padding:14px; gap:8px; }
+ .bit-word-change { font-size:13px; }
+ .bit-preview-heading { flex-wrap:wrap; }
+ .bit-compose .bit-inspector { padding-inline:8px; }
+}
+
+.bit-compose .bit-labels { margin-top:6px; }
+.bit-compose .bit-labels button[aria-pressed=false] { color:var(--muted); }
+.bit-compose .bit-labels button:hover { color:var(--bit); box-shadow:inset 0 0 0 1px var(--bit); }
+.bit-preview-wrap { position:relative; }
+.bit-preview-wrap>span { position:absolute; z-index:3; top:46%; left:50%; transform:translateX(-50%); padding:6px 12px; border-radius:12px; background:var(--surface); font-size:12px; }
+/* Avoid flashing the overlay for previews completed during a quick edit. */
+.bit-preview-wrap>span { animation:bit-preview-wait 0s 180ms backwards; }
+@keyframes bit-preview-wait { from { opacity:0; } }
+.bit-preview-wrap[aria-busy=true]>div { opacity:.48; transition:opacity 0s 180ms; }

@@ -1,3 +1,4 @@
+import {AnalyzePacketButton} from './packet-analysis';
 import {useWorkbenchTranslation} from './localization-react';
 import {formatNumber,translate as t} from './localization.ts';
 import {Alert} from '@heroui/react/alert';
@@ -5,7 +6,7 @@ import {InlineAlert} from './inline-alert';
 import {useViewState} from './view-state';
 import {useEffect,useRef,useState} from 'react';
 import {Chip} from '@heroui/react/chip';
-import type {AnomalyBody,PacketCursor} from './contracts';
+import type {AnomalyBody,PacketCursor,ProjectTerminal} from './contracts';
 import type {ProjectAdapter} from './project-contracts';
 import {Button} from './ui';
 import {Empty,JsonView} from './components';
@@ -35,9 +36,22 @@ export function AnomalyTool({adapter,runId,onFocus,onError}:{adapter:ProjectAdap
  const context=body?.state==='available'?body.context:undefined;
  const selected=context?.events.find(event=>event.id===eventId);
  const packet=selected?packetContent(selected):undefined;
+ // The preview may be clipped. Only use the original event and its own run's terminal edition.
+ const terminalId=packet?.hasWire&&selected?.taskId===runId?selected.terminalId:null;
+ const [terminal,setTerminal]=useState<ProjectTerminal>();
+ useEffect(()=>{
+  if(!terminalId)return;
+  let active=true;
+  void adapter.call('runTerminals',{runId,query:{offset:0,limit:1,selectedId:terminalId}})
+   .then(({selected})=>{if(active&&selected?.id===terminalId)setTerminal(selected);})
+   .catch(e=>{if(active)error.current(e);});
+  return()=>{active=false;};
+ },[adapter,runId,terminalId]);
  const [eventPage,setEventPage]=useViewState('eventPage',0);
 
- const eventDetail=selected&&<div className="monitor-step-detail"><div className="monitor-data-heading"><h3>{t('monitor:anomaly.selected')}</h3><StatusChip value={selected.direction}/><span className="hint">{recordingTime(selected.timestamp)}</span></div>
+ const eventDetail=selected&&<div className="monitor-step-detail"><div className="monitor-data-heading"><h3>{t('monitor:anomaly.selected')}</h3><StatusChip value={selected.direction}/><span className="hint">{recordingTime(selected.timestamp)}</span>
+    {packet&&terminal&&terminal.id===terminalId&&<AnalyzePacketButton entry={selected} packet={packet} version={terminal.version} phoneNumber={terminal.phoneNumber}/>}
+   </div>
     {packet?.omitted&&<InlineAlert status="default" className="monitor-data-notice" title={t('monitor:anomaly.omitted')}>{t('monitor:anomaly.omittedHint')}</InlineAlert>}
     {packet?.error&&<InlineAlert status="warning" title={t('monitor:anomaly.decode')}>{packet.error}</InlineAlert>}
     {packet?.frames.slice(0,4).map((frame,i)=><div className="monitor-wire" key={i}><span className="hint">{t('monitor:anomaly.frame',{index:i+1})}</span><code>{frame.slice(0,4096)}{frame.length>4096?t('monitor:anomaly.fullBytes'):''}</code></div>)}

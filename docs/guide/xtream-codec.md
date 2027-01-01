@@ -90,7 +90,7 @@ docker run -d --rm --name jt808-demo-server `
 
 ![模拟器收到的 0x8001 原始 Hex 与 Dashboard 发出的响应一致](./images/xtream-hex.webp)
 
-下面是两张图中相同的那一帧。也可以复制到[报文工作台](getting-started.md#解开第一帧)，选 **2019** 解码。
+下面是两张图中相同的那一帧。也可以复制到[协议实验室](getting-started.md#解开第一帧)，选 **2019** 解码。
 
 ```text
 7E800140050100000000000000000001000F000E020000C77E

@@ -899,3 +899,47 @@ async fn closed_registration_and_legacy_claim_have_distinct_authentication_bound
     );
     service.close().await;
 }
+
+#[tokio::test]
+async fn lab_library_is_private_and_revision_checked() {
+    let service = Service::new(Duration::from_secs(300)).await;
+    service.register("alice").await;
+    service.register("bob").await;
+    let a = service.login("alice").await;
+    let b = service.login("bob").await;
+    assert_eq!(
+        service
+            .rpc(
+                &a,
+                "labInspect",
+                json!({"format":"hex","version":"2013","text":"a".repeat(65536)})
+            )
+            .await
+            .status(),
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    let op = "labLibrary";
+    let n=service.value(&a,op,json!({"action":"create","name":"draft","source":{"text":"7E 1","format":"hex","version":"2013"}})).await;
+    let get = json!({"action":"get","id":n["id"]});
+    assert_eq!(service.value(&a, op, get.clone()).await["text"], "7E 1");
+    assert_eq!(
+        service.rpc(&b, op, get).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        service
+            .rpc(&a, op, json!({"action":"delete","id":n["id"],"revision":2}))
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    let page = service
+        .value(
+            &a,
+            op,
+            json!({"action":"list","scope":"children","limit":25,"offset":0}),
+        )
+        .await;
+    assert_eq!(page["entries"][0], n);
+    service.close().await;
+}

@@ -1,7 +1,7 @@
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {initialProject} from '../../packages/workbench/src/project-state';
-import {codecTemplates} from '../../packages/workbench/src/codec-templates';
+import {codecTemplates,createCodecTemplate} from '../../packages/workbench/src/codec-templates';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createServer} from 'node:net';
@@ -125,7 +125,7 @@ test('closed registration uses the common login layout and a foreign tab cannot 
  await expect(page.getByRole('button',{name:'登录工作台',exact:true})).toBeVisible();await expect(page.getByRole('treeitem')).toHaveCount(0);await tab.close();
 });
 
-test('project editors retain invalid inputs, codec drafts and frozen revisions; keyboard and narrow layout work',async({page})=>{
+test('project editors retain invalid inputs and frozen revisions; keyboard and narrow layout work',async({page})=>{
  await register(page,`editors-${Date.now()}`);
  const c=config();c.profile.groups=[{...c.profile.groups[2],count:1}];c.resources={'scenarios/main.json':await readFile('examples/scenarios/register-location.json','utf8')};c.profile.scenario='scenarios/main.json';
  const a=await rpc(page,'projectCreate',{name:'编辑器 A',description:'',config:c});
@@ -136,9 +136,10 @@ test('project editors retain invalid inputs, codec drafts and frozen revisions; 
  await page.getByRole('treeitem',{name:'编辑器 B'}).click();await page.getByRole('treeitem',{name:'编辑器 A'}).click();await page.keyboard.press('Alt+2');await page.getByRole('tab',{name:'连接与生成',exact:true}).click();await expect(page.getByLabel('连接限制 JSON',{exact:true})).toHaveText('{ invalid draft');
  await page.keyboard.press('ControlOrMeta+s');await expect(page.getByRole('alert')).toContainText('连接与生成有未完成或无效的输入');await page.getByLabel('连接限制 JSON',{exact:true}).fill('{}');
  await page.keyboard.press('Alt+3');await (await sceneSource(page)).fill('{ incomplete scene');await page.keyboard.press('Alt+6');
- await page.getByLabel('结构化消息',{exact:true}).fill('{ unfinished message');await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();await page.getByLabel('原始 Hex',{exact:true}).fill('7E 01 7D');
- await page.getByRole('treeitem',{name:'编辑器 B'}).click();await page.keyboard.press('Alt+6');await expect(page.getByLabel('结构化消息',{exact:true})).not.toHaveText('{ unfinished message');
- await page.getByRole('treeitem',{name:'编辑器 A'}).click();await page.keyboard.press('Alt+6');await expect(page.getByLabel('原始 Hex',{exact:true})).toHaveText('7E 01 7D');await page.getByRole('tab',{name:'结构化 JSON',exact:true}).click();await expect(page.getByLabel('结构化消息',{exact:true})).toHaveText('{ unfinished message');
+ await expect(page.locator('.current-project').getByRole('button',{name:'报文工作台'})).toHaveCount(0);
+ await expect((await sceneSource(page))).toHaveText('{ incomplete scene');
+ await page.getByRole('treeitem',{name:'编辑器 B'}).click();
+ await page.getByRole('treeitem',{name:'编辑器 A'}).click();
  await page.keyboard.press('Alt+3');await expect((await sceneSource(page))).toHaveText('{ incomplete scene');
  await page.getByLabel('新建项目',{exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();await expect(page.getByLabel('项目名称',{exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
  // Save through another window/API; the current run must retain revision 1.
@@ -234,9 +235,43 @@ test('anomaly navigation uses its terminal and time; retained gaps never invent 
  // corruption and actual anomaly capture have separate Rust integration tests.
  await page.route('**/api/v1/rpc',async route=>{const call=route.request().postDataJSON();switch(call.operation){case 'runAnomalies':await route.fulfill({json:{entries:[{id:'retained-anomaly',terminalId,kind:'timeout',firstAt:'2026-11-04T01:02:03Z',lastAt:'2026-11-04T01:02:04Z',occurrences:2,retainedEvents:0,omittedEvents:4,truncated:true}],next:null,gaps:[]}});break;case 'runAnomaly':await route.fulfill({json:{state:'gap',reason:'anomalyRetention'}});break;case 'runPacket':await route.fulfill({json:{state:'gap',reason:'retention'}});break;default:await route.continue();}});
  await page.getByRole('treeitem',{name:'异常定位'}).click();await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await packetDetails(page);await expect(page.getByRole('status').filter({hasText:'无法读取报文详情'})).toBeVisible();await expect(page.getByRole('textbox',{name:'报文原始 Hex',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'在实验室中分析'})).toHaveCount(0);
  await runDetails(page,'异常上下文');await page.getByRole('button',{name:terminalId,exact:true}).click();await expect(page.getByRole('heading',{name:'00000000015800000002',exact:true})).toBeVisible();await expect(page.locator('.monitor-date-picker').first().locator('[data-type="year"]')).toHaveAttribute('aria-valuenow','2026');await expect(page.getByRole('dialog',{name:'运行详情',exact:true})).toHaveCount(0);
  await runDetails(page,'异常上下文');await page.getByRole('button',{name:'查看前后文',exact:true}).click();await expect(page.locator('.monitor-data-notice[title="anomalyRetention"]')).toContainText('异常证据已按保留策略清理');await expect(page.getByText('已保留上下文',{exact:true})).toHaveCount(0);await closeRunDetails(page);
  }finally{await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'stop-anomaly',projectIds:[p.summary.id]});}
+});
+
+test('protocol lab opens all frames from a clipped anomaly preview with the matching terminal edition',async({page})=>{
+ await register(page,'lab-anomaly-'+Date.now());
+ const c=config([1,1,1]);
+ const p=await rpc(page,'projectCreate',{name:'分包证据',description:'',config:c});
+ const start=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'lab-evidence',projects:[{projectId:p.summary.id,revision:1}]});
+ const runId=start.members[0].runId;
+ try{
+  await expect.poll(async()=>(await rpc(page,'runTerminals',{runId,query:{offset:0,limit:3}})).entries.length).toBe(3);
+  const terminal=(await rpc(page,'runTerminals',{runId,query:{offset:0,limit:3}})).entries.find((t:any)=>t.version==='2013');
+  const message={...createCodecTemplate('2013',0x0200),maxBodyBytesPerFrame:5};
+  const {frames}=await rpc(page,'codecEncode',{message});expect(frames.length).toBeGreaterThan(4);
+  const timestamp='2026-11-04T01:02:03Z';
+  const summary={id:'anomaly',terminalId:terminal.id,kind:'timeout',firstAt:timestamp,lastAt:timestamp,occurrences:1,retainedEvents:1,omittedEvents:0,truncated:false};
+  const event={id:'evidence',taskId:runId,source:'terminal',terminalId:terminal.id,direction:'send',status:'sent',messageId:512,timestamp,detail:{frames}};
+  await page.route('**/api/v1/rpc',route=>{
+   const {operation}=route.request().postDataJSON();
+   if(operation==='runAnomalies')return route.fulfill({json:{entries:[summary],next:null,gaps:[]}});
+   if(operation==='runAnomaly')return route.fulfill({json:{state:'available',context:{summary,events:[event]}}});
+   return route.continue();
+  });
+  await page.getByRole('treeitem',{name:'分包证据'}).click();await page.keyboard.press('Alt+4');
+  const drawer=await runDetails(page,'异常上下文');
+  await drawer.getByRole('button',{name:'查看前后文'}).click();
+  await drawer.getByRole('button',{name:'查看事件'}).click();
+  await expect(drawer.locator('.monitor-wire')).toHaveCount(4);
+  await drawer.getByRole('button',{name:'在实验室中分析'}).click();
+  await expect(page.getByRole('textbox',{name:'原始 Hex',exact:true})).toHaveText(frames.join('\n'),{useInnerText:true});
+  await expect(page.locator('.codec-result-context')).toContainText('2013');
+  await page.getByRole('tab',{name:'分包证据 / 终端监控'}).click();
+  await expect(drawer.locator('.monitor-wire')).toHaveCount(4);
+ }finally{await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'lab-evidence-stop',projectIds:[p.summary.id]});}
 });
 
 test('file picker imports a second self-contained project while another project is selected',async({page})=>{
@@ -496,7 +531,7 @@ test('project view tabs deduplicate, preserve drafts and runs, close independent
  expect((await rpc(page,'runGet',{runId:start.members[0].runId})).lifecycle).toBe('running');
  await page.getByRole('treeitem',{name:'联调项目 A',exact:true}).click();await page.locator('.current-project').getByRole('button',{name:'终端配置',exact:true}).click();await expect(page.getByLabel('公共主机')).toHaveValue('a-draft.example.test');
  await page.setViewportSize({width:1000,height:800});
- for(const view of ['场景资源','终端监控','运行历史','报文工作台'])await page.locator('.current-project').getByRole('button',{name:view,exact:true}).click();
+ for(const view of ['场景资源','终端监控','运行历史'])await page.locator('.current-project').getByRole('button',{name:view,exact:true}).click();
  await expect.poll(()=>page.locator('.project-tab.selected .project-tab-close').evaluate(button=>{const close=button.getBoundingClientRect(),list=button.closest('[role="tablist"]')!.parentElement!.getBoundingClientRect();return close.left>=list.left&&close.right<=list.right+1;})).toBe(true);
  await page.setViewportSize({width:1440,height:1000});
  await aTab.click();await expect(page.getByLabel('公共主机')).toHaveValue('a-draft.example.test');
@@ -2095,44 +2130,42 @@ test('public resource tabs preserve loaded historical version separately from un
  await expect(page.getByLabel('查看版本',{exact:true})).toHaveValue('3');await expect(page.locator('.shared-resource-facts')).toContainText('draft.example.test');
 });
 
-test('codec tabs retain inspection, selected field and byte view independently per project',async({page})=>{
- await register(page,`view-codec-${Date.now()}`);for(const name of ['结果 A','结果 B'])await rpc(page,'projectCreate',{name,description:'',config:config()});
- await page.getByRole('treeitem',{name:'结果 A',exact:true}).click();await page.keyboard.press('Alt+6');
- await page.getByRole('button',{name:'编码',exact:true}).click();await expect(page.locator('.field-row').first()).toBeVisible();
- const field=page.locator('.field-row').nth(2);await field.click();const path=await field.locator('.field-path').innerText();await choose(page,'字节视图','reassembled');
- await page.getByRole('treeitem',{name:'结果 B',exact:true}).click();await page.keyboard.press('Alt+6');await expect(page.locator('.field-row')).toHaveCount(0);
- await page.getByRole('tab',{name:'结果 A / 报文工作台',exact:true}).click();await expect(page.locator('.field-row.active .field-path')).toHaveText(path);
- await expect(page.getByRole('button',{name:/重组消息体 · Reassembled\s*字节视图$/})).toBeVisible();
- await page.getByRole('button',{name:'关闭标签：结果 A / 报文工作台',exact:true}).click();await page.getByRole('treeitem',{name:'结果 A',exact:true}).click();await page.keyboard.press('Alt+6');await expect(page.locator('.field-row')).toHaveCount(0);
- for(const version of ['2011','2013','2019']){await choose(page,'编辑器协议版本',version);await page.getByRole('button',{name:'编码',exact:true}).click();await expect(page.locator('.codec-result-context .chip').nth(1)).toHaveText(version);}
-});
-
-test('codec workspace maps escaped bytes, keeps editors bounded and adapts its result tools',async({page})=>{
- await register(page,`codec-layout-${Date.now()}`);await rpc(page,'projectCreate',{name:'编解码工作区',description:'',config:config()});await page.getByRole('treeitem',{name:'编解码工作区',exact:true}).click();await page.keyboard.press('Alt+6');
- const workspace=page.getByRole('region',{name:'离线编解码工作区',exact:true}),input=workspace.getByRole('region',{name:'报文输入',exact:true}),result=workspace.getByRole('region',{name:'编解码结果',exact:true}),resultTabs=workspace.getByRole('tablist',{name:'编解码结果视图',exact:true});
- await expect(result.getByRole('status')).toContainText('等待编解码');await expect(page.getByRole('button',{name:'解码 Hex',exact:true})).toBeDisabled();
+test('protocol lab codec tabs isolate fields and byte views, including multipart and escaped bytes',async({page})=>{
+ await register(page,'codec-layout-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 JSON 报文');
+ const workspace=page.locator('.lab-editor'),input=workspace.locator('.codec-input-pane'),result=workspace.locator('.codec-result-pane');
+ const resultTabs=result.getByRole('tablist',{name:'编解码结果视图',exact:true});
  const message={header:{version:'2019',messageId:2,phoneNumber:'00000000013800000001',serialNumber:32126,encryption:0,reserved:false},body:{type:'heartbeat'},maxBodyBytesPerFrame:1023};
  await input.getByRole('textbox',{name:'结构化消息',exact:true}).fill(JSON.stringify(message,null,2));await page.getByRole('button',{name:'编码',exact:true}).click();
  const serial=result.locator('.field-row').filter({hasText:'serialNumber'}).first();await serial.click();await expect.poll(()=>result.locator('.hex-byte.highlight').allTextContents()).toEqual(['7D','01','7D','02']);
  await choose(page,'字节视图','unescaped');await expect.poll(()=>result.locator('.hex-byte.highlight').allTextContents()).toEqual(['7D','7E']);await result.locator('.hex-byte.highlight').first().click();await expect(result.locator('.field-row.active .field-path')).toHaveText(/serialNumber$/);
- await resultTabs.getByRole('tab',{name:'原始帧',exact:true}).click();const raw=await result.getByRole('textbox',{name:'编解码原始帧',exact:true}).innerText();expect(raw).toMatch(/^7E.*7E$/);await page.getByRole('button',{name:'解码 Hex',exact:true}).click();await resultTabs.getByRole('tab',{name:'消息 JSON',exact:true}).click();await expect(result.getByRole('textbox',{name:'编解码消息',exact:true})).toContainText('00000000013800000001');
- await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();await expect(input.getByRole('textbox',{name:'原始 Hex',exact:true})).toHaveText(raw);await page.getByRole('tab',{name:'结构化 JSON',exact:true}).click();
+ await resultTabs.getByRole('tab',{name:'原始帧',exact:true}).click();
+ const raw=await result.getByRole('textbox',{name:'编解码原始帧',exact:true}).innerText();
+ expect(raw).toMatch(/^7E.*7E$/);
+ await resultTabs.getByRole('tab',{name:'字段与字节',exact:true}).click();
+ await click('新建 HEX 副本');await expect(input.getByRole('textbox',{name:'原始 Hex',exact:true})).toHaveText(raw);
+ await expect(result.locator('.field-row')).toHaveCount(0);await click('解码 Hex');await expect(result.locator('.field-row').first()).toBeVisible();
+ await page.getByRole('tab',{name:'未命名-1.json',exact:true}).click();
+ await expect(result.locator('.field-row.active .field-path')).toHaveText(/serialNumber$/);
+ await expect.poll(()=>result.locator('.hex-byte.highlight').allTextContents()).toEqual(['7D','7E']);
  const separator=workspace.getByRole('separator',{name:'报文输入区宽度',exact:true}),before=await input.boundingBox();await separator.focus();await separator.press('ArrowRight');await expect.poll(async()=>(await input.boundingBox())!.width).toBe(before!.width+10);await separator.dblclick();
  // A small frame body exercises real multipart controls and reassembled offsets.
- await input.getByRole('textbox',{name:'结构化消息',exact:true}).fill(JSON.stringify({...message,body:{type:'position',data:{alarm:0,status:3,latitude:31230400,longitude:121473700,altitude:10,speed:123,direction:90,time:{year:2026,month:11,day:1,hour:12,minute:0,second:0},extras:[]}},header:{...message.header,messageId:512},maxBodyBytesPerFrame:5},null,2));await page.getByRole('button',{name:'编码',exact:true}).click();await resultTabs.getByRole('tab',{name:'字段与字节',exact:true}).click();await choose(page,'子包','1');await choose(page,'字节视图','reassembled');await expect(page.getByRole('button',{name:/帧 \/ 子包 2.*子包$/})).toBeDisabled();
+ await input.getByRole('textbox',{name:'结构化消息',exact:true}).fill(JSON.stringify({...message,body:{type:'position',data:{alarm:0,status:3,latitude:31230400,longitude:121473700,altitude:10,speed:123,direction:90,time:{year:2026,month:11,day:1,hour:12,minute:0,second:0},extras:[]}},header:{...message.header,messageId:512},maxBodyBytesPerFrame:5},null,2));await page.getByRole('button',{name:'编码',exact:true}).click();await choose(page,'子包','1');await choose(page,'字节视图','reassembled');await expect(page.getByRole('button',{name:/帧 \/ 子包 2.*子包$/})).toBeDisabled();
  const latitude=result.locator('.field-row').filter({hasText:'latitude'}).first();await latitude.click();await expect(result.locator('.hex-byte.highlight')).toHaveCount(4);await expect(page.getByRole('button',{name:/帧 \/ 子包/})).toBeDisabled();
- await page.getByRole('button',{name:'消息支持',exact:true}).click();const support=page.getByRole('dialog',{name:'消息支持矩阵',exact:true});await expect(support.getByRole('grid',{name:'消息支持矩阵',exact:true})).toBeVisible();await expect(support.locator('tbody tr')).not.toHaveCount(0);await support.getByRole('button',{name:'关闭消息支持矩阵',exact:true}).click();await expect(support).toHaveCount(0);
- const layouts=[];
  for(const theme of ['dark','light']){
   await choose(page,'主题',theme);
   for(const width of [1440,800,640]){
-   await page.setViewportSize({width,height:1000});const projects=page.getByRole('button',{name:'项目窗口',exact:true});if(width<1000&&await projects.getAttribute('aria-pressed')==='true')await projects.click();
-   if(width<1000){const areas=workspace.getByRole('radiogroup',{name:'报文工作区',exact:true});await areas.getByRole('radio',{name:'输入',exact:true}).click();await expect(input).toBeVisible();await expect(result).toBeHidden();await page.screenshot({animations:'disabled',path:`artifacts/ui/codec-${theme}-${width}-input.png`});await areas.getByRole('radio',{name:'结果',exact:true}).click();await expect(result).toBeVisible();await expect(input).toBeHidden();}
-   const geometry=await workspace.evaluate(element=>{const main=element.closest('main')!,editor=element.querySelector('.codec-input-pane .code-editor')!;return {outer:main.scrollHeight-main.clientHeight,workspace:element.scrollHeight-element.clientHeight,editorHeight:editor.getBoundingClientRect().height};});expect(geometry.outer).toBeLessThanOrEqual(1);expect(geometry.workspace).toBeLessThanOrEqual(1);if(width===1440)expect(geometry.editorHeight).toBeGreaterThan(300);layouts.push({theme,width,...geometry});await expectFit(page);await page.screenshot({animations:'disabled',path:`artifacts/ui/codec-${theme}-${width}-result.png`});
+   await page.setViewportSize({width,height:1000});
+   await expect(result).toBeVisible();
+   if(width<1000){
+    await click('输入');await expect(input).toBeVisible();await expect(result).toBeHidden();
+    await click('结果');await expect(result).toBeVisible();await expect(input).toBeHidden();
+   }
+   await expectFit(page);
+   await expect.poll(()=>workspace.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
   }
-  await page.setViewportSize({width:1440,height:1000});if(await page.getByRole('button',{name:'项目窗口',exact:true}).getAttribute('aria-pressed')==='false')await page.getByRole('button',{name:'项目窗口',exact:true}).click();
  }
- await mkdir('artifacts/validation',{recursive:true});await writeFile('artifacts/validation/codec-workspace-layout.json',JSON.stringify(layouts,null,2));
 });
 
 test('codec templates cover the capability matrix and round-trip every supported edition',async({page})=>{
@@ -2142,85 +2175,47 @@ test('codec templates cover the capability matrix and round-trip every supported
  await register(page,`codec-templates-${Date.now()}`);
  const capabilities=await rpc(page,'capabilities',{});
  expect(codecTemplates.map(item=>item.messageId).sort((a,b)=>a-b)).toEqual(capabilities.messages.map((item:any)=>item.messageId).sort((a:number,b:number)=>a-b));
- await rpc(page,'projectCreate',{name:'完整消息模板',description:'',config:config()});await page.getByRole('treeitem',{name:'完整消息模板',exact:true}).click();await page.keyboard.press('Alt+6');
- const editor=page.getByRole('textbox',{name:'结构化消息',exact:true}),picker=page.locator('button[aria-label="消息模板"]');
- await expect(editor).toBeVisible();
- let combos=0;
- for(const version of ['2019','2013','2011'] as const){
-  await choose(page,'编辑器协议版本',version);
-  await picker.click();const options=page.getByRole('listbox');
-  await expect(options.getByRole('group',{name:'终端上行 · 终端 → 平台',exact:true})).toBeVisible();await expect(options.getByRole('group',{name:'平台下行 · 平台 → 终端',exact:true})).toBeVisible();
-  await expect(options.getByRole('option')).toHaveCount(capabilities.messages.length);
-  for(const item of codecTemplates){
+ await page.getByRole('button',{name:'协议实验室',exact:true}).click();
+ await page.getByRole('button',{name:'消息支持矩阵',exact:true}).click();const support=page.getByRole('dialog',{name:'消息支持矩阵',exact:true});await expect(support.getByRole('grid',{name:'消息支持矩阵',exact:true})).toBeVisible();await expect(support.locator('tbody tr')).toHaveCount(capabilities.messages.length);await support.getByRole('button',{name:'关闭消息支持矩阵',exact:true}).click();await expect(support).toHaveCount(0);
+ await choose(page,'报文来源','examples');
+ for(const version of ['2011','2013','2019'] as const){
+  await choose(page,'筛选协议版本',version);
+  const supported=codecTemplates.filter(entry=>entry.versions.includes(version));
+  await expect(page.locator('.lab-node')).toHaveCount(supported.length);
+  for(const item of supported){
+   const id='0x'+item.messageId.toString(16).toUpperCase().padStart(4,'0');
+   await expect(page.locator('.lab-node').filter({hasText:id})).toHaveCount(1);
    const capability=capabilities.messages.find((entry:any)=>entry.messageId===item.messageId);
    expect([...item.versions]).toEqual(capability.versions);
-   const option=options.locator(`[data-value="${item.messageId}"]`);
-   if(item.versions.includes(version))await expect(option).toBeEnabled();else await expect(option).toBeDisabled();
-   if(!item.versions.includes(version))await expect(option).toContainText('2013 / 2019');
-  }
-  await page.keyboard.press('Escape');await expect(options).toHaveCount(0);
-  for(const item of codecTemplates.filter(entry=>entry.versions.includes(version))){
-   await choose(page,'消息模板',String(item.messageId));
-   const message=JSON.parse(await editor.innerText());expect(message.header.version).toBe(version);expect(message.header.messageId).toBe(item.messageId);
+   const message=JSON.parse(JSON.stringify(createCodecTemplate(version,item.messageId)));
+   const {inspection}=await rpc(page,'labInspect',{version,format:'json',text:JSON.stringify(message)});
    expect(message.header.phoneNumber).toBe(version==='2019'?'00000000013800000001':'013800000001');
    expect(message.body.type).toBe(capabilities.messages.find((entry:any)=>entry.messageId===item.messageId).name);
-   const encoded=page.waitForResponse(response=>response.url().endsWith('/api/v1/rpc')&&response.request().postDataJSON().operation==='codecEncode');
-   await page.getByRole('button',{name:'编码',exact:true}).click();const response=await encoded;expect(response.ok()).toBeTruthy();const inspection=await response.json();
    expect(inspection.error).toBeNull();expect(inspection.body).toEqual(message.body);expect(inspection.header.version).toBe(version);expect(inspection.header.phoneNumber).toBe(message.header.phoneNumber);
-   await expect(page.locator('.codec-result-context')).toContainText(`0x${item.messageId.toString(16).toUpperCase().padStart(4,'0')}`);await expect(page.locator('.codec-result-context')).toContainText(version);await expect(page.locator('.codec-input-footer')).toContainText('结果已更新');
    const decoded=await rpc(page,'codecDecode',{hex:inspection.frames.join(''),version});expect(decoded.error).toBeNull();expect(decoded.body).toEqual(message.body);
    const reencoded=await rpc(page,'codecEncode',{message:{header:decoded.header,body:decoded.body,maxBodyBytesPerFrame:1023}});expect(reencoded.frames).toEqual(inspection.frames);
    if(item.messageId===0x0102)expect(message.body.data.imei).toBe(version==='2019'?'123456789012345':undefined);
    if(item.messageId===0x8300)expect(message.body.data.textType).toBe(version==='2019'?1:undefined);
-   combos++;
-  }
- }
- expect(combos).toBe(50);
- // All four modern-only templates fall back safely when changing to 2011, without replacing Hex.
- await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();const raw=await page.getByRole('textbox',{name:'原始 Hex',exact:true}).innerText();await page.getByRole('tab',{name:'结构化 JSON',exact:true}).click();
- for(const item of codecTemplates.filter(entry=>!entry.versions.includes('2011'))){await choose(page,'编辑器协议版本','2013');await choose(page,'消息模板',String(item.messageId));await choose(page,'编辑器协议版本','2011');expect(JSON.parse(await editor.innerText()).header.messageId).toBe(0x0200);}
- await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();await expect(page.getByRole('textbox',{name:'原始 Hex',exact:true})).toHaveText(raw);
- for(const theme of ['dark','light']){await choose(page,'主题',theme);await page.setViewportSize({width:800,height:1000});if(await page.getByRole('button',{name:'项目窗口',exact:true}).getAttribute('aria-pressed')==='true')await page.getByRole('button',{name:'项目窗口',exact:true}).click();await picker.click();await expectFit(page);await page.screenshot({path:`artifacts/ui/codec-templates-${theme}.png`,animations:'disabled'});await page.keyboard.press('Escape');}
- expect(errors).toEqual([]);
-});
-
-test('codec template search filters IDs and names without changing drafts until a valid choice',async({page})=>{
- const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
- await register(page,`codec-search-${Date.now()}`);await rpc(page,'projectCreate',{name:'搜索消息模板',description:'',config:config()});await page.getByRole('treeitem',{name:'搜索消息模板',exact:true}).click();await page.keyboard.press('Alt+6');
- // ComboBox hides unrelated content from assistive technology while its popup is open.
- const editor=page.getByRole('textbox',{name:'结构化消息',exact:true,includeHidden:true}),search=page.getByRole('combobox',{name:'消息模板',exact:true}),options=page.getByRole('listbox');
- await expect(editor).toBeVisible();const draft='{ "unfinished": true }';await editor.fill(draft);
- await search.fill('0X0100');await expect(options.getByRole('option')).toHaveCount(1);await expect(options.getByRole('option')).toContainText('0x0100 终端注册');await expect(editor).toHaveText(draft);
- await search.press('Escape');await expect(options).toHaveCount(0);await expect(search).toHaveValue('0x0200 位置信息汇报');await expect(editor).toHaveText(draft);
- await search.fill('0100');await expect(options.getByRole('option')).toHaveCount(1);await search.press('ArrowDown');await search.press('Enter');await expect(options).toHaveCount(0);
- await expect.poll(async()=>JSON.parse(await editor.innerText()).header?.messageId).toBe(0x0100);const registration=await editor.innerText();
- await search.fill('位置');await expect(options.getByRole('option')).toHaveCount(3);await expect(options.getByRole('group')).toHaveCount(2);await expect(editor).toHaveText(registration,{useInnerText:true});
- await options.locator('[data-value="512"]').click();await expect.poll(async()=>JSON.parse(await editor.innerText()).header.messageId).toBe(0x0200);
- await choose(page,'编辑器协议版本','2011');const legacy=await editor.innerText();
- await search.fill('0704');const batch=options.getByRole('option');await expect(batch).toHaveCount(1);await expect(batch).toBeDisabled();await expect(batch).toContainText('2013 / 2019');await search.press('Enter');await expect(editor).toHaveText(legacy,{useInnerText:true});
- await search.fill('没有这种消息');await expect(options.locator('[data-value]')).toHaveCount(0);await expect(options).toContainText('没有匹配的消息模板');await expect(editor).toHaveText(legacy,{useInnerText:true});
- await editor.click();await expect(search).toHaveValue('0x0200 位置信息汇报');await expect(editor).toHaveText(legacy,{useInnerText:true});
- // Editing a search query is temporary; changing edition resets it and preserves the selected template.
- await search.fill('鉴权');await expect(options.getByRole('option')).toHaveCount(1);await page.locator('.codec-toolbar [data-slot="radio"]').filter({has:page.locator('input[value="2019"]')}).locator('[data-slot="radio-content"]').click();await expect(search).toHaveValue('0x0200 位置信息汇报');
- for(const theme of ['dark','light']){
-  await choose(page,'主题',theme);
-  for(const width of [1440,640]){
-   await page.setViewportSize({width,height:900});const projects=page.getByRole('button',{name:'项目窗口',exact:true});if(width<1000&&await projects.getAttribute('aria-pressed')==='true')await projects.click();
-   await search.fill('');await expect(options.getByRole('option')).toHaveCount(18);
-   await expect(options).toBeVisible();await expect.poll(async()=>(await options.boundingBox())?.height??0).toBeGreaterThan(200);expect((await options.boundingBox())!.height).toBeLessThanOrEqual(421);await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);await expectFit(page);await options.getByRole('option').first().hover();await page.screenshot({path:`artifacts/ui/codec-template-search-${theme}-${width}.png`,animations:'disabled'});await search.press('Escape');
+   const result=await rpc(page,'labInspect',{version,format:'hex',text:inspection.frames.join('\n')});
+   expect(result.inspection.body).toEqual(message.body);
   }
  }
  expect(errors).toEqual([]);
 });
 
-test('a delayed codec result cannot replace input edited while the request is running',async({page})=>{
- await register(page,`codec-delay-${Date.now()}`);await rpc(page,'projectCreate',{name:'编解码延迟隔离',description:'',config:config()});await page.getByRole('treeitem',{name:'编解码延迟隔离',exact:true}).click();await page.keyboard.press('Alt+6');
- let release:()=>void=()=>{},received=false;const held=new Promise<void>(resolve=>{release=resolve;});
- await page.route('**/api/v1/rpc',async route=>{if(route.request().postDataJSON().operation!=='codecEncode'){await route.continue();return;}const response=await route.fetch();received=true;await held;await route.fulfill({response});});
- try{
-  await page.getByRole('button',{name:'编码',exact:true}).click();await expect.poll(()=>received).toBe(true);await page.getByRole('textbox',{name:'结构化消息',exact:true}).fill('{ unfinished new draft');release();
-  await expect(page.locator('.field-row').first()).toBeVisible();await expect(page.getByRole('textbox',{name:'结构化消息',exact:true})).toHaveText('{ unfinished new draft');await expect(page.locator('.codec-result-context')).toContainText('上次输入的结果');await page.getByRole('tab',{name:'原始 HEX',exact:true}).click();await expect(page.getByRole('textbox',{name:'原始 Hex',exact:true})).toBeEmpty();
- }finally{release();}
+test('protocol lab template search filters IDs and names without editing the open document',async({page})=>{
+ await register(page,'codec-search-'+Date.now());
+ await page.getByRole('button',{name:'协议实验室',exact:true}).click();
+ await page.getByRole('button',{name:'新建 JSON 报文',exact:true}).click();
+ const editor=page.getByRole('textbox',{name:'结构化消息',exact:true});
+ await editor.fill('{ incomplete');
+ await choose(page,'报文来源','examples');
+ const search=page.getByLabel('搜索名称或消息 ID'),items=page.locator('.lab-node');
+ await search.fill('鉴权');await expect(items).toHaveCount(1);await expect(items).toContainText('0x0102');
+ await search.fill('不存在的消息');await expect(items).toHaveCount(0);
+ await search.fill('0x0200');await expect(items).toHaveCount(1);await expect(editor).toHaveText('{ incomplete');
+ await items.click();await expect(editor).toContainText('latitude');
+ await page.getByRole('tab',{name:'未命名-1.json'}).click();await expect(editor).toHaveText('{ incomplete');
 });
 
 test('dual-port project defaults resolve mixed groups, missing ports and portable CLI endpoints',async({page})=>{
@@ -2328,16 +2323,19 @@ test('generic codec stays offline and manual interaction shows its own reply in 
  await page.getByRole('treeitem',{name:'通用协议交互',exact:true}).click();await page.keyboard.press('Alt+2');
  await expect(page.getByRole('tab',{name:'参考对照',exact:true})).toHaveCount(0);
  const calls:string[]=[];page.on('request',request=>{if(request.url().endsWith('/api/v1/rpc'))calls.push(request.postDataJSON()?.operation);});
- await page.locator('.current-project').getByRole('button',{name:'报文工作台',exact:true}).click();
+ await page.getByRole('button',{name:'协议实验室',exact:true}).click();
+ await choose(page,'报文来源','examples');await page.locator('.lab-node').filter({hasText:'0x0200'}).click();
  await expect(page.getByRole('button',{name:'编码',exact:true})).toBeVisible();
  await expect(page.getByLabel('参考对象',{exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'发送',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'编码',exact:true}).click();await expect(page.locator('.hex-grid')).toBeVisible();
  expect(calls).not.toContain('runMonitor');expect(calls).not.toContain('runSend');
+ await page.getByRole('button',{name:'项目窗口',exact:true}).click();
  const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'generic-start',projects:[{projectId:p.summary.id,revision:1}]});
+ try{
  const runId=started.members[0].runId;
  await expect.poll(async()=>(await rpc(page,'runMonitor',{runId})).snapshot.terminals.filter((t:any)=>t.state==='online').length).toBe(1);
- await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();
+ await page.getByRole('button',{name:'终端监控',exact:true}).click();
  await expect(page.getByRole('tab',{name:'场景执行',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'发送报文',exact:true}).click();await expect(page.getByRole('button',{name:'发送到所选终端',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'发送到所选终端',exact:true}).click();
@@ -2349,9 +2347,9 @@ test('generic codec stays offline and manual interaction shows its own reply in 
   await page.screenshot({animations:'disabled',path:`artifacts/ui/generic-manual-${theme}.png`});
   await page.setViewportSize({width:800,height:1000});await result.scrollIntoViewIfNeeded();await expectFit(page);await page.setViewportSize({width:1440,height:1000});
  }
- await page.locator('.current-project').getByRole('button',{name:'报文工作台',exact:true}).click();
- await page.locator('.current-project').getByRole('button',{name:'终端监控',exact:true}).click();await expect(result).toContainText('应答成功');
- await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'generic-stop',projectIds:[p.summary.id]});
+ await page.locator('.project-tab[aria-label$=".json"]').click();
+ await page.getByRole('button',{name:'终端监控',exact:true}).click();await expect(result).toContainText('应答成功');
+ }finally{await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'generic-stop',projectIds:[p.summary.id]});}
  expect(calls.some(operation=>['compare','referenceObserve','referenceSessions'].includes(operation))).toBe(false);expect(errors).toEqual([]);
 });
 
@@ -2413,4 +2411,743 @@ test('project scene workspace keeps pinned sources, copies exact text and preser
  await page.keyboard.press('ControlOrMeta+s');await expect.poll(async()=>(await rpc(page,'projectGet',{projectId:project.summary.id})).summary.revision).toBe(3);
  expect((await rpc(page,'projectGet',{projectId:project.summary.id})).revision.config.resources['scenarios/unused.json']).toBeUndefined();
  expect(errors).toEqual([]);
+});
+
+test('protocol lab opens without a project, preserves originals and isolates account libraries',async({page})=>{
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click({timeout:5000});
+ await register(page,'lab-'+Date.now());
+ await click('协议实验室');
+ await expect(page.getByRole('tab',{name:'首页仪表盘'})).toHaveAttribute('aria-selected','true');
+ await click('新建 HEX 报文');
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ await expect(editor).toBeVisible();
+ const sample='7E80010005000000000001002A0029020000847E';
+ await editor.fill(sample);
+ await choose(page,'编辑器协议版本','2013');
+ await click('解码 Hex');
+ await expect(page.locator('.field-row').first()).toBeVisible();
+ await page.locator('.field-row').filter({hasText:'messageId'}).first().click();
+ await expect.poll(()=>page.locator('.hex-byte.highlight').allTextContents()).toEqual(['80','01']);
+ await page.screenshot({path:'artifacts/ui/lab-first-hex.png',animations:'disabled',
+  style:'.workspace-context-notice{display:none!important}',clip:{x:0,y:42,width:1440,height:925}});
+ await click('保存');
+ await page.getByRole('dialog').getByRole('textbox').fill('平台应答');
+ await click('确认');
+ await expect(page.locator('.lab-row')).toContainText('0x8001');
+ await page.screenshot({path:'artifacts/ui/lab-dark.png',animations:'disabled'});
+ await page.getByRole('tab',{name:'消息 JSON',exact:true}).click();
+ await expect(page.getByRole('textbox',{name:'编解码消息',exact:true})).toHaveAttribute('aria-readonly','true');
+ await click('新建 JSON 副本');
+ await expect(page.getByRole('textbox',{name:'结构化消息',exact:true})).toContainText('replySerialNumber');
+ await click('编码');
+ await expect(page.locator('.field-row').first()).toBeVisible();
+ await click('新建 HEX 副本');await expect(editor).toHaveText(sample);
+ await page.locator('.project-tab.selected .project-tab-close').click();await click('放弃修改');
+ await click('项目窗口');
+ await page.getByRole('tab',{name:'平台应答'}).click();
+ await expect(editor).toHaveText(sample);
+ await click('关闭标签：平台应答');
+ await click('协议实验室');
+ await page.locator('.lab-node').first().click();
+ await expect(editor).toHaveText(sample);
+ await editor.fill('7E 7D 03 7E');await click('解码 Hex');
+ await expect(page.locator('.lab-editor')).toContainText('转义无效');
+ await click('关闭标签：平台应答');await page.getByRole('dialog').getByText('取消',{exact:true}).click();await expect(editor).toHaveText('7E 7D 03 7E');
+ await click('保存');await expect(page.locator('.lab-status')).toHaveText('已保存');
+ await choose(page,'主题','light');await page.setViewportSize({width:800,height:780});await expectFit(page);
+ await page.screenshot({path:'artifacts/ui/lab-light.png',animations:'disabled'});
+ await accountAction(page,'退出登录');await click('放弃修改');
+ await register(page,'lab-other-'+Date.now());await click('协议实验室');
+ await expect(page.locator('.lab-row')).toHaveCount(0);
+ expect(errors).toEqual([]);
+});
+
+test('protocol lab folders, templates, ordering, favorites and concurrent edits preserve the local source',async({page})=>{
+ page.setDefaultTimeout(6000);
+ await register(page,'folders-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ const dialog=page.getByRole('dialog');
+ const confirm=async(name:string)=>{await dialog.getByRole('textbox').fill(name);await click('确认');await expect(dialog).toHaveCount(0);};
+ const action=async(name:string,command:string)=>{await click('管理 '+name);await page.getByRole('menuitem',{name:command,exact:true}).click();};
+ const nodes=page.locator('.lab-node');
+ await click('协议实验室');
+ const bar=page.getByRole('separator',{name:'实验室侧栏宽度'});
+ const width=Number(await bar.getAttribute('aria-valuenow'));
+ await bar.press('ArrowRight');await expect(bar).toHaveAttribute('aria-valuenow',String(width+10));
+ await click('新建文件夹');await confirm('样本');
+ await click('样本');await expect(page.locator('.lab-row')).toHaveCount(0);
+ await click('新建 JSON 报文');
+ const editor=page.getByRole('textbox',{name:'结构化消息',exact:true});
+ await expect(editor).toBeFocused();
+ await editor.fill('{"n":18446744073709551615');await page.keyboard.press('ControlOrMeta+s');await confirm('未完成');
+ await expect(nodes).toHaveCount(1);
+ await action('未完成','复制到当前目录');await confirm('副本');
+ await expect(nodes).toHaveCount(2);await nodes.last().press('Alt+ArrowUp');await expect(nodes.first()).toHaveText(/副本/);
+ await action('未完成','重命名');await confirm('大整数');
+ await action('大整数','收藏');await expect(page.locator('.lab-node .lucide-star')).toHaveCount(1);
+ await choose(page,'报文来源','favorites');await expect(nodes).toHaveCount(1);await nodes.first().click();
+ await choose(page,'报文来源','recent');await nodes.first().click();
+ await expect(page.getByRole('tab',{name:'大整数'})).toHaveCount(1);
+ const record=(await rpc(page,'labLibrary',{action:'list',scope:'recent',offset:0,limit:50})).entries[0];
+ expect(record).not.toHaveProperty('text');expect(record.parent).toBeTruthy();
+ await rpc(page,'labLibrary',{action:'save',id:record.id,revision:record.revision,source:{format:'json',version:'2019',text:'{}'}});
+ await editor.fill('{ local');await click('保存');await expect(page.locator('.lab-editor')).toContainText('条目已更新');
+ await rpc(page,'labLibrary',{action:'delete',id:record.id,revision:record.revision+1});
+ await editor.fill('{ newer');await click('保存');await expect(page.locator('.lab-editor')).toContainText('已删除');
+ await expect(editor).toHaveText('{ newer');await click('另存为');await confirm('安全副本');
+ await choose(page,'报文来源','children');await page.getByLabel('搜索名称或消息 ID').fill('安全副本');
+ await expect(nodes).toHaveCount(1);await expect(nodes).toHaveText(/安全副本/);
+ await choose(page,'报文来源','examples');
+ const sample=nodes.filter({hasText:'0x0200'});await sample.click();
+ await expect(editor).toContainText('latitude');await editor.fill('{ edited');await sample.click();
+ await expect(editor).toContainText('latitude');
+ const tabs=page.locator('.project-tab[aria-label$=".json"]');
+ await expect(tabs).toHaveCount(2);await tabs.first().click();await expect(editor).toHaveText('{ edited');
+ await click('公共资源');await click('首页仪表盘');await tabs.first().click();await expect(editor).toHaveText('{ edited');
+ await accountAction(page,'退出登录');await dialog.getByText('取消',{exact:true}).click();await expect(editor).toHaveText('{ edited');
+ await page.setViewportSize({width:800,height:800});await click('使用指南');await expect(page.locator('.lab-library')).toHaveCount(0);
+ await click('协议实验室');await expect(page.locator('#dock-right')).toHaveCount(0);await click('新建 HEX 报文');
+ await expect(page.locator('.lab-library')).toHaveCount(0);await expectFit(page);
+});
+
+test('protocol lab coexists with two live projects, releases closed tabs and suspends monitor polling',async({page})=>{
+ page.setDefaultTimeout(6500);
+ await register(page,'running-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ const other=config([1,1,1]);
+ other.profile.groups.forEach((g,i)=>{const number=['023800000001','023900000001','00000000025800000001'][i];g.range={start:number,end:number};});
+ const projects=[];
+ for(const [i,c] of [config([1,1,1]),other].entries()){
+  const created=await rpc(page,'projectCreate',{name:'并行'+i,description:'',config:c});
+  projects.push({projectId:created.summary.id,revision:1});
+ }
+ const started=await rpc(page,'projectsStart',{controlEpoch:'0',requestId:'lab-start',projects});
+ try{
+  await expect.poll(async()=>(await rpc(page,'dashboard',{})).live.online).toBe(6);
+  await page.getByRole('treeitem',{name:'并行0'}).click();await page.keyboard.press('Alt+4');
+  await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(3);
+  await click('协议实验室');await click('协议实验室');await expect(page.locator('.lab-library')).toHaveCount(0);
+  await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(3);
+  await page.getByRole('link',{name:'查看终端 013800000001',exact:true}).click();
+  await packetDetails(page);
+  await page.getByRole('tablist',{name:'报文详情内容'}).getByRole('tab',{name:'原始 Hex'}).click();
+  const wire=page.getByRole('textbox',{name:'报文原始 Hex',exact:true});
+  const original=await wire.innerText();
+  const requests:any[]=[];
+  page.on('request',r=>{if(r.url().endsWith('/api/v1/rpc'))requests.push(r.postDataJSON());});
+  await click('在实验室中分析');
+  const editor=page.getByLabel('原始 Hex',{exact:true});
+  await expect(editor).toHaveText(original);await expect(page.locator('.field-row').first()).toBeVisible();
+  await expect(page.locator('.project-tab.selected')).toHaveAttribute('aria-label',/^0x[0-9A-F]{4}-013800000001-\d{9}\.hex$/);
+  expect(requests.filter(r=>r.operation==='labInspect').map(r=>r.input)).toEqual([{text:original,version:'2011',format:'hex'}]);
+  expect(requests.filter(r=>['runSend','runInteract','projectSave','labLibrary'].includes(r.operation))).toHaveLength(0);
+  await editor.fill('7e 00');await page.keyboard.press('Alt+4');await expect(editor).toHaveText('7e 00');
+  await page.locator('.project-tab.selected .project-tab-close').click();await click('放弃修改');
+  await expect(wire).toHaveText(original);
+  await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(3);
+  await click('协议实验室');
+  const calls:string[]=[];
+  page.on('request',r=>{if(r.url().endsWith('/api/v1/rpc'))calls.push(r.postDataJSON().operation);});
+  for(let pass=0;pass<2;pass++){
+   for(let i=0;i<16;i++)await click('新建 HEX 报文');
+   await expect(page.locator('.project-tab[aria-label$=".hex"]')).toHaveCount(16);
+   await expect(page.locator('.lab-editor')).toHaveCount(1);
+   calls.length=0;
+   await click('新建 HEX 报文');await expect(page.getByRole('dialog')).toContainText('16');
+   await page.getByRole('dialog').getByText('关闭',{exact:true}).click();
+   for(let i=0;i<15;i++)await page.locator('.project-tab.selected .project-tab-close').click();
+   expect(calls.filter(op=>/^(runMonitor|runTerminals|runPackets|runInteract|projectsStart|projectsStop|.*[Ss]end.*)$/.test(op))).toEqual([]);
+   // Closing the last document returns to the monitor and resumes its polling.
+   await page.locator('.project-tab.selected .project-tab-close').click();
+   await expect(page.locator('.lab-editor')).toHaveCount(0);
+   await expect(wire).toHaveText(original);
+   await expect.poll(()=>calls.includes('runMonitor')&&calls.includes('runTerminals')).toBe(true);
+  }
+  await page.getByRole('tab',{name:'并行0 / 终端监控'}).click();
+  await expect(page.locator('.terminal-state-table tbody tr')).toHaveCount(3);
+  for(const {runId} of started.members){
+   const {snapshot}=await rpc(page,'runMonitor',{runId});
+   expect(snapshot.terminals.filter((t:any)=>t.state==='online')).toHaveLength(3);
+   expect(snapshot.metrics.total.traffic.sentMessages).toBeGreaterThan(0);
+   expect(snapshot.metrics.total.traffic.receivedMessages).toBeGreaterThan(0);
+  }
+ }finally{await rpc(page,'projectsStop',{controlEpoch:'0',requestId:'lab-stop',projectIds:projects.map(p=>p.projectId)});}
+});
+
+test('protocol lab restores scroll, selection and undo, ignores late searches, inspections and revoked sessions',async({page})=>{
+ page.setDefaultTimeout(6000);
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ const tab=(name:string)=>page.getByRole('tab',{name,exact:true}).click();
+ const username='late-'+Date.now();
+ await register(page,username);
+ const source={format:'hex',version:'2013',text:'7E80010005000000000001002A0029020000847E'};
+ for(const name of ['原始','备用'])await rpc(page,'labLibrary',{action:'create',name,source});
+ await click('协议实验室');
+ const nodes=page.locator('.lab-node');
+ await expect(nodes).toHaveCount(2);
+ await page.locator('.lab-row').last().dragTo(page.locator('.lab-row').first());
+ await expect(nodes.first()).toHaveText(/备用/);
+ const gates=new Map<string,()=>void>();
+ let checks=0;
+ await page.route('**/api/v1/rpc',async route=>{
+  const {operation,input}=route.request().postDataJSON();
+  const gate=operation==='labInspect'?'inspect'+(++checks):input.query==='原始'?'search':'';
+  if(!['inspect1','inspect3','inspect4','search'].includes(gate))return route.continue();
+  const result=await route.fetch();
+  await new Promise<void>(resolve=>gates.set(gate,resolve));
+  await route.fulfill({response:result});
+ });
+ try{
+  const search=page.getByLabel('搜索名称或消息 ID');
+  await search.fill('原始');await expect.poll(()=>gates.has('search')).toBe(true);
+  await search.fill('备用');await expect(nodes).toHaveCount(1);gates.get('search')!();
+  await expect(nodes.first()).toHaveText(/备用/);await nodes.first().click();
+  const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+  await click('解码 Hex');await expect.poll(()=>gates.has('inspect1')).toBe(true);
+  await choose(page,'编辑器协议版本','2019');await click('解码 Hex');await click('解码 Hex');
+  gates.get('inspect1')!();await expect(page.locator('.lab-editor')).toContainText('协议版本不匹配');
+  expect(checks).toBe(2);await expect(page.locator('.field-row')).toHaveCount(0);
+  await choose(page,'编辑器协议版本','2013');await click('解码 Hex');await expect.poll(()=>gates.has('inspect3')).toBe(true);
+  await click('关闭标签：备用');await click('新建 HEX 报文');gates.get('inspect3')!();
+  await expect(editor).toBeEmpty();await expect(page.getByRole('tab',{name:'备用'})).toHaveCount(0);
+  await editor.fill('00'.repeat(10000));await editor.press('ControlOrMeta+End');
+  await page.keyboard.insertText('AB');await editor.press('Shift+ArrowLeft');
+  await expect.poll(()=>page.evaluate(()=>getSelection()?.toString())).toBe('B');
+  const scroll=page.locator('.lab-editor .cm-scroller');
+  await expect.poll(()=>scroll.evaluate(e=>e.scrollTop)).toBeGreaterThan(0);
+  const label=await page.locator('.project-tab.selected').getAttribute('aria-label');
+  await tab('首页仪表盘');await tab(label!);await editor.focus();
+  await expect.poll(()=>scroll.evaluate(e=>e.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(()=>page.evaluate(()=>getSelection()?.toString())).toBe('B');
+  await editor.press('ControlOrMeta+z');await expect(editor).not.toContainText('AB');
+  await expect(editor).toContainText('00000000');
+  await editor.fill(source.text);await choose(page,'编辑器协议版本','2013');
+  await click('解码 Hex');await expect.poll(()=>gates.has('inspect4')).toBe(true);
+  await page.context().clearCookies();await click('保存');await click('确认');
+  await expect(page.getByRole('button',{name:'登录工作台'})).toBeVisible();
+  gates.get('inspect4')!();
+  await page.getByLabel('用户名',{exact:true}).fill(username);await page.getByLabel('密码',{exact:true}).fill('test-password');await click('登录工作台');
+  await expect(page.getByText('执行端已连接',{exact:true})).toBeVisible();
+  await expect(page.locator('.lab-editor')).toHaveCount(0);await expect(page.getByRole('tab',{name:label!})).toHaveCount(0);
+ }finally{for(const release of gates.values())release();}
+});
+
+test('protocol lab navigates a nine-part field tree without offering a lossy copy',async({page})=>{
+ page.setDefaultTimeout(6000);
+ const fixtures=JSON.parse(await readFile('examples/fixtures/message-matrix.json','utf8')).fixtures;
+ const raw=fixtures.find((f:{name:string})=>f.name==='fragmented-2019-blind-batch-encode').expected.hex;
+ await register(page,'batch-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ await editor.fill(raw);await click('解码 Hex');
+ await expect(page.locator('.lab-editor')).toContainText('无法无损生成副本');
+ await expect(page.getByRole('button',{name:'新建 JSON 副本'})).toHaveCount(0);
+ const fields=page.locator('.field-row');
+ const search=page.getByRole('textbox',{name:'搜索字段、路径或值'});
+ await search.fill('纬度');
+ await expect(fields.filter({hasText:'latitude'})).toHaveCount(2);
+ await fields.filter({hasText:'latitude'}).last().click();
+ await expect(page.locator('.hex-caption')).toContainText('body.records[1].latitude');
+ await expect(page.getByRole('button',{name:/帧 \/ 子包 1.*子包$/})).toHaveCount(0);
+ await choose(page,'字节视图','reassembled');
+ await expect(page.locator('.hex-byte.highlight')).toHaveCount(4);
+ await click('清空字段搜索');
+ await expect(fields.filter({hasText:'latitude'}).last()).toHaveClass(/active/);
+ await expect(page.locator('.hex-byte.highlight').first()).toBeVisible();
+ await expect(editor).toHaveText(raw);
+});
+
+test('protocol lab HEX grid links ASCII, ranges, escape pairs and byte-aligned search',async({page,context})=>{
+ await register(page,'hex-grid-'+Date.now());
+ await context.grantPermissions(['clipboard-read','clipboard-write'],{origin});
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const fixtures=JSON.parse(await readFile('examples/fixtures/message-matrix.json','utf8')).fixtures;
+ const raw=fixtures.find((f:{name:string})=>f.name==='matrix-2019-0200-encode').expected.hex;
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ await editor.fill(raw);await click('解码 Hex');
+ const grid=page.getByRole('grid',{name:'字节映射'});
+ const selected=grid.locator('.hex-byte.highlight');
+ const cell=(i:number)=>grid.locator('.hex-byte[data-byte="'+i+'"]');
+ await expect(grid).toHaveAttribute('aria-colcount','16');
+ await expect(grid.locator('.hex-byte[data-region=boundary]')).toHaveCount(2);
+ await expect(grid.locator('.hex-byte[data-region=checksum]')).toHaveCount(1);
+ await expect(grid.locator('.hex-byte[data-region=escape]')).toHaveCount(8);
+ const char=grid.locator('.hex-char[data-byte="19"]');
+ await char.hover();await expect(cell(19)).toHaveAttribute('data-current','true');
+ await expect(page.locator('.hex-readout')).toContainText('7D 02 → 7E');
+ await char.click();await expect(selected).toHaveText(['7D','01','7D','02']);
+ await expect(page.locator('.field-row.active .field-path')).toHaveText(/serialNumber$/);
+ await expect(page.locator('.hex-bits')).toHaveText('00000010');
+ await page.locator('.codec-result-pane').screenshot({path:'artifacts/ui/hex-inspector-dark.png',animations:'disabled'});
+ await grid.press('Shift+ArrowRight');await expect(selected).toHaveText(['02','00']);
+ await click('复制选中的 HEX');await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe('02 00');
+ const from=(await cell(14).boundingBox())!,to=(await cell(17).boundingBox())!;
+ await page.mouse.move(from.x+6,from.y+6);await page.mouse.down();
+ await page.mouse.move(to.x+6,to.y+6,{steps:8});await page.mouse.up();
+ await expect(selected).toHaveText(['00','01','7D','01']);
+ await expect(grid.locator('.hex-char.highlight')).toHaveCount(4);
+ await grid.press('ControlOrMeta+f');
+ const query=page.getByRole('textbox',{name:'查找 HEX 字节'});
+ await query.fill('7D 0');await expect(page.locator('.hex-search')).toContainText('请输入完整的 HEX 字节');
+ await query.fill('7d 02');await query.press('Enter');
+ await expect(selected).toHaveText(['7D','02']);await expect(page.locator('.hex-search')).toContainText('1 / 2');
+ await click('下一处');await expect(page.locator('.hex-search')).toContainText('2 / 2');
+ await click('下一处');await expect(page.locator('.hex-search')).toContainText('1 / 2');
+ await query.press('Escape');await expect(query).toHaveCount(0);
+ await choose(page,'每行字节数','8');await expect(grid).toHaveAttribute('aria-colcount','8');
+ await choose(page,'主题','light');
+ await page.locator('.codec-result-pane').screenshot({path:'artifacts/ui/hex-inspector-light.png',animations:'disabled'});
+ await click('ASCII');await expect(grid.locator('.hex-char')).toHaveCount(0);
+ await choose(page,'每行字节数','32');await grid.press('ControlOrMeta+End');
+ await expect(selected).toHaveText(['7E']);await expect(selected).toBeInViewport();
+ await page.setViewportSize({width:640,height:720});await expectFit(page);
+ if(await page.locator('.lab-library').isVisible())await click('协议实验室');
+ await expect(grid).toHaveAttribute('aria-colcount','32');
+ await choose(page,'每行字节数','auto');await click('ASCII');
+ await page.locator('.codec-result-pane').screenshot({path:'artifacts/ui/hex-inspector-narrow.png',animations:'disabled'});
+ await click('输入');await expect(editor).toHaveText(raw);
+ await click('解码 Hex');await expect(grid).toBeVisible();await expect(selected).toHaveCount(0);
+});
+
+test('protocol lab HEX source grid preserves raw text, shared undo and a bounded viewport',async({page})=>{
+ await register(page,'hex-source-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ await editor.fill('7e f');await click('网格');
+ await expect(page.getByText(/请先补齐 HEX 字节/)).toBeVisible();
+ await expect(editor).toHaveText('7e f');await expect(page.locator('.hex-source')).toHaveCount(0);
+ const original='7e  0a 4 1 7E';
+ await editor.fill(original);await click('网格');
+ const source=page.locator('.hex-source'),grid=source.getByRole('grid');
+ const input=source.getByRole('textbox',{name:'输入 HEX 字节'});
+ await grid.locator('.hex-char[data-byte="2"]').click();
+ await input.fill('F');await expect(source.getByRole('button',{name:'应用字节修改'})).toBeDisabled();
+ await input.fill('42');await input.press('Enter');
+ await expect(grid.locator('.hex-char.highlight')).toHaveText('B');
+ await page.locator('.codec-input-pane').screenshot({path:'artifacts/ui/hex-source.png',animations:'disabled'});
+ await click('文本');await expect(editor).toHaveText('7e  0a 4 2 7E',{useInnerText:true});
+ await editor.press('ControlOrMeta+z');await expect(editor).toHaveText(original);
+ await click('网格');await grid.locator('.hex-byte').first().click();
+ await choose(page,'字节编辑方式','insert');
+ await input.fill('00 01');await click('应用字节修改');
+ await expect(grid.locator('.hex-byte')).toHaveText(['00','01','7E','0A','41','7E']);
+ await click('删除选中字节');await expect(grid.locator('.hex-byte')).toHaveCount(4);
+ await click('撤销修改');await expect(grid.locator('.hex-byte')).toHaveCount(6);
+ await click('文本');await editor.fill('AB'.repeat(8192)+'FE');await click('网格');
+ await grid.press('ControlOrMeta+End');await expect(grid.locator('.hex-byte.highlight')).toHaveText('FE');
+ await expect(grid.locator('.hex-byte.highlight')).toBeInViewport();
+ expect(await grid.locator('.hex-byte').count()).toBeLessThan(512);
+ await grid.press('ControlOrMeta+Home');await expect(grid.locator('.hex-byte.highlight')).toHaveAttribute('data-byte','0');
+});
+
+test('protocol lab field tree selects groups, expands a HEX hit, copies paths and retains branches',async({page,context})=>{
+ await register(page,'field-tree-'+Date.now());
+ await context.grantPermissions(['clipboard-read','clipboard-write'],{origin});
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const raw=JSON.parse(await readFile('examples/fixtures/message-matrix.json','utf8')).fixtures.find((f:{name:string})=>f.name==='matrix-2019-0200-encode').expected.hex;
+ await page.getByRole('textbox',{name:'原始 Hex',exact:true}).fill(raw);await click('解码 Hex');
+ const fields=page.getByRole('tree',{name:'字段映射'}),rows=fields.getByRole('treeitem');
+ const selected=page.locator('.hex-byte.highlight');
+ await rows.filter({hasText:'消息头'}).click();
+ await expect(selected).toHaveCount(19);
+ await rows.filter({hasText:'消息体属性'}).click();
+ await expect(selected).toHaveText(['40','3A']);
+ await expect(rows.filter({hasText:'消息体长度'})).toContainText('58 B');
+ await page.locator('.codec-result-pane').screenshot({path:'artifacts/ui/tree-attributes.png',animations:'disabled'});
+ await click('折叠全部字段');await expect(rows).toHaveCount(3);
+ await page.locator('.hex-byte[data-byte="29"]').click();
+ await expect(fields.locator('.active')).toContainText('纬度');
+ await expect(fields.locator('.active')).toContainText('-1.000000°');
+ await expect(selected).toHaveText(['00','0F','42','40']);
+ await click('复制字段路径');
+ await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe('body.latitude');
+ await choose(page,'主题','light');
+ await page.locator('.codec-result-pane').screenshot({path:'artifacts/ui/tree-position.png',animations:'disabled'});
+ const search=page.getByRole('textbox',{name:'搜索字段、路径或值'});
+ await search.fill('body.extras[2].value');
+ await expect(rows.filter({hasText:'value'})).toHaveCount(1);
+ await search.press('Enter');await expect(page.locator('.hex-caption')).toContainText('body.extras[2].value');
+ await search.fill('nothing here');await expect(fields).toContainText('没有匹配的字段');
+ await page.locator('.hex-byte[data-byte="17"]').click();await expect(search).toHaveValue('');
+ await expect(fields.locator('.active')).toContainText('消息流水号');
+ await fields.press('Home');await fields.press('ArrowLeft');
+ await expect(rows.first()).toHaveAttribute('aria-expanded','false');
+ await page.getByRole('tab',{name:'消息 JSON',exact:true}).click();
+ await page.getByRole('tab',{name:'字段与字节',exact:true}).click();
+ await expect(rows.first()).toHaveAttribute('aria-expanded','false');
+});
+
+test('protocol lab virtual field tree locates the last of 100 positions without mounting every record',async({page})=>{
+ await register(page,'many-fields-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 JSON 报文');
+ const sample=createCodecTemplate('2019',0x0704);
+ const position=createCodecTemplate('2019',0x0200).body;
+ if(position.type!=='position'||sample.body.type!=='batchLocation')throw new Error('Missing position fixture');
+ const records=Array.from({length:100},()=>position.data);
+ await page.getByRole('textbox',{name:'结构化消息',exact:true}).fill(JSON.stringify({...sample,body:{...sample.body,data:{kind:'normal',records}}}));
+ await click('编码');
+ await choose(page,'字节视图','reassembled');
+ await click('折叠全部字段');await click('展开全部字段');
+ const tree=page.getByRole('tree',{name:'字段映射'});
+ await tree.press('End');await tree.press('Enter');
+ await expect(page.locator('.hex-caption')).toContainText('body.records[99].time');
+ await expect(page.locator('.hex-byte.highlight')).toHaveCount(6);
+ await expect(page.locator('.hex-byte.highlight').last()).toBeInViewport();
+ expect(await tree.getByRole('treeitem').count()).toBeLessThan(60);
+ await tree.press('Home');await expect(tree.getByRole('treeitem').first()).toHaveAttribute('data-field','body');
+});
+
+test('protocol lab bit inspector links attribute groups and position flags to the grid',async({page})=>{
+ await register(page,'bits-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const raw=JSON.parse(await readFile('examples/fixtures/message-matrix.json','utf8')).fixtures.find((f:{name:string})=>f.name==='matrix-2019-0200-encode').expected.hex;
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ await editor.fill(raw);await click('解码 Hex');
+ const pane=page.locator('.codec-result-pane'),bits=pane.locator('.bit-inspector');
+ const cell=(bit:number)=>bits.locator('[data-bit="'+bit+'"]');
+ const highlighted=pane.locator('.hex-byte.highlight'),active=pane.locator('.field-row.active');
+ await pane.locator('.field-row[data-field="frames[0].header.properties"]').click();
+ await expect(bits).toContainText('0x403A');
+ await expect(bits.locator('.bit-detail')).toContainText('本包实际 58 B');
+ await expect(bits.locator('.bit-detail')).toContainText('0x03FF');
+ await pane.screenshot({path:'artifacts/ui/bits-attributes.png',animations:'disabled'});
+ await cell(14).click();await expect(active).toContainText('版本标识');
+ await expect(highlighted).toHaveText(['40']);
+ await cell(14).press('ArrowRight');await expect(cell(13)).toBeFocused();
+ await cell(13).press('Enter');await expect(active).toContainText('消息体属性');
+ await expect(cell(13)).toHaveAttribute('aria-pressed','true');
+ await cell(0).click();await expect(active).toContainText('消息体长度');
+ await expect(highlighted).toHaveText(['40','3A']);
+ await pane.locator('.hex-byte[data-byte="23"]').click();
+ await expect(bits).toContainText('紧急报警');
+ await click('仅已置位');await expect(bits.locator('.bit-labels button')).toHaveCount(1);
+ await cell(0).click();await expect(highlighted).toHaveText(['01']);
+ await pane.locator('.hex-byte[data-byte="27"]').click();
+ await expect(bits.locator('.bit-labels button')).toHaveCount(2);
+ await expect(bits).toContainText('南纬');await expect(bits).toContainText('西经');
+ await cell(3).click();await expect(highlighted).toHaveText(['0C']);
+ await expect(bits.locator('.bit-detail')).toContainText('0x00000008');
+ await choose(page,'字节视图','reassembled');await expect(highlighted).toHaveAttribute('data-byte','7');
+ await pane.screenshot({path:'artifacts/ui/bits-status.png',animations:'disabled'});
+ await click('已知字段');await expect(cell(31)).toBeDisabled();
+ await click('全部');await cell(31).hover();await expect(bits).toContainText('0x80000000');
+ await choose(page,'主题','light');await page.setViewportSize({width:640,height:800});
+ if(await page.locator('.lab-library').isVisible())await click('协议实验室');
+ await expectFit(page);await pane.screenshot({path:'artifacts/ui/bits-narrow.png',animations:'disabled'});
+ await click('收起位域分析');await expect(cell(31)).toHaveCount(0);
+ await click('展开位域分析');await expect(cell(31)).toBeVisible();
+ await page.setViewportSize({width:1440,height:900});await expect(editor).toHaveText(raw);
+});
+
+test('protocol lab bit inspector follows an escaped byte across a packet boundary',async({page})=>{
+ page.setDefaultTimeout(5000);
+ await register(page,'bits-parts-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 JSON 报文');
+ const message={header:{version:'2019',messageId:512,phoneNumber:'00000000013800000001',serialNumber:1,encryption:0,reserved:false},
+  body:{type:'position',data:{alarm:0,status:0x8000037e,latitude:1,longitude:2,altitude:10,speed:123,direction:90,
+   time:{year:2026,month:11,day:1,hour:12,minute:0,second:0},extras:[]}},maxBodyBytesPerFrame:5};
+ await page.getByRole('textbox',{name:'结构化消息',exact:true}).fill(JSON.stringify(message,null,2));await click('编码');
+ const bits=page.locator('.bit-inspector'),highlighted=page.locator('.hex-byte.highlight');
+ await page.locator('.field-row[data-field="frames[0].header.properties"]').click();
+ await expect(bits).toContainText('本包实际 5 B');
+ await bits.locator('[data-bit="13"]').click();await expect(bits).toContainText('分包传输');
+ const search=page.getByRole('textbox',{name:'搜索字段、路径或值'});
+ await search.fill('body.alarm');await search.press('Enter');await click('仅已置位');
+ await expect(bits).toContainText('没有已置位的标志');
+ await search.fill('body.status');await search.press('Enter');
+ await bits.locator('[data-bit="1"]').click();await expect(highlighted).toHaveText(['7D','02']);
+ await choose(page,'字节视图','unescaped');await expect(highlighted).toHaveText(['7E']);
+ await bits.locator('[data-bit="8"]').click();await expect(highlighted).toHaveText(['03']);
+ await expect(bits.locator('.bit-detail')).toContainText('满载');
+ await bits.locator('[data-bit="31"]').click();await expect(highlighted).toHaveText(['80']);
+ await choose(page,'字节视图','reassembled');await expect(highlighted).toHaveAttribute('data-byte','4');
+ await bits.locator('[data-bit="1"]').click();await choose(page,'字节视图','wire');
+ await expect(highlighted).toHaveText(['7D','02']);
+});
+
+test('protocol lab bit inspector uses explicit legacy context and the selected batch record',async({page})=>{
+ await register(page,'bits-edition-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const fixtures=JSON.parse(await readFile('examples/fixtures/message-matrix.json','utf8')).fixtures;
+ const raw=(name:string)=>fixtures.find((f:{name:string})=>f.name===name).expected.hex;
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ const search=page.getByRole('textbox',{name:'搜索字段、路径或值'});
+ const select=async(path:string)=>{await search.fill(path);await search.press('Enter');};
+ await editor.fill(raw('matrix-2013-0201-encode'));
+ for(const version of ['2013','2011']){
+  await choose(page,'编辑器协议版本',version);await click('解码 Hex');
+  await select('body.position.alarm');
+  await expect(page.locator('.bit-inspector header')).toContainText(version);
+  await expect(page.locator('[data-bit="31"]')).toHaveAccessibleName(version==='2013'?/非法开门/:/未解释位/);
+ }
+ await choose(page,'编辑器协议版本','2019');
+ await editor.fill(raw('fragmented-2019-blind-batch-encode'));await click('解码 Hex');
+ await select('body.records[1].status');
+ await page.locator('[data-bit="3"]').click();
+ await expect(page.locator('.field-row.active')).toHaveAttribute('data-field','body.records[1].status');
+ await choose(page,'字节视图','reassembled');
+ await expect(page.locator('.hex-byte.highlight')).toHaveAttribute('data-byte','42');
+});
+
+test('protocol lab bit composer previews a copy, preserves the source and allows checksum samples',async({page})=>{
+ page.setDefaultTimeout(6000);
+ await register(page,'compose-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const raw=JSON.parse(await readFile('examples/fixtures/message-matrix.json','utf8')).fixtures.find((f:{name:string})=>f.name==='matrix-2019-0200-encode').expected.hex;
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ await editor.fill(raw);await click('解码 Hex');
+ await page.locator('.hex-byte[data-byte="27"]').click();
+ await click('编辑位域');
+ const dialog=page.getByRole('dialog',{name:'编辑位域'});
+ const bit=(n:number)=>dialog.locator('[data-toggle-bit="'+n+'"]');
+ const generate=dialog.getByRole('button',{name:'生成 HEX 副本'});
+ await expect(generate).toBeDisabled();
+ await bit(0).click();await bit(0).press('ArrowLeft');await expect(bit(1)).toBeFocused();await bit(1).press('Space');
+ await expect(dialog.locator('.bit-word-change')).toContainText('0x0000000F');
+ await expect(dialog.locator('.hex-byte.highlight')).toHaveText(['0F','9C']);
+ await expect(dialog.locator('.bit-frames')).toContainText('9F → 9C');
+ await dialog.screenshot({path:'artifacts/ui/compose-position.png',animations:'disabled'});
+ const locate=dialog.getByRole('button',{name:/定位变化/});
+ for(const value of ['0F','9C','0F']){
+  await locate.click();
+  await expect(dialog.locator('.hex-byte.caret')).toHaveText(value);
+  await expect(dialog.locator('.hex-byte.highlight')).toHaveCount(2);
+ }
+ await click('前后对比');await expect(dialog.locator('.cm-mergeView')).toBeVisible();
+ await expect(dialog.locator('.cm-changedText').first()).toBeVisible();
+ await dialog.screenshot({path:'artifacts/ui/compose-compare.png',animations:'disabled'});
+ await dialog.getByRole('button',{name:'网格',exact:true}).click();
+ await dialog.getByText('自动重算校验码',{exact:true}).click();
+ await expect(dialog).toContainText('应为 9C');
+ await expect(dialog.locator('.hex-byte.highlight')).toHaveText(['0F']);
+ await expect(dialog).toContainText('保留原校验码');
+ await dialog.getByText('自动重算校验码',{exact:true}).click();
+ await expect(generate).toBeEnabled();
+ await dialog.locator('.bit-deltas button').filter({hasText:'ACC'}).click();
+ await expect(dialog.locator('.bit-word-change')).toContainText('0x0000000E');
+ await click('重置');await expect(generate).toBeDisabled();
+ await bit(1).click();await bit(0).click();
+ await generate.click();
+ await expect(editor).toHaveText(raw.replace('0000000C','0000000F').replace(/9F7E$/,'9C7E'));
+ await click('解码 Hex');await page.locator('.hex-byte[data-byte="27"]').click();
+ await expect(page.locator('.bit-inspector header')).toContainText('0x0000000F');
+ await page.getByRole('tab',{name:'未命名-1.hex',exact:true}).click();
+ await expect(editor).toHaveText(raw);
+ await choose(page,'主题','light');await page.setViewportSize({width:640,height:760});
+ if(await page.locator('.lab-library').isVisible())await click('协议实验室');
+ await click('编辑位域');await bit(31).click();await expect(generate).toBeEnabled();
+ await expect(dialog).toContainText('0x8000000C');
+ await expectFit(page);await dialog.screenshot({path:'artifacts/ui/compose-narrow.png',animations:'disabled'});
+ await click('取消');await expect(dialog).toHaveCount(0);
+ await click('编辑位域');await expect(generate).toBeDisabled();
+});
+
+test('protocol lab bit composer creates a HEX copy from JSON without rewriting the input',async({page})=>{
+ await register(page,'compose-json-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 JSON 报文');
+ const text=JSON.stringify(createCodecTemplate('2019',0x0200));
+ const editor=page.getByRole('textbox',{name:'结构化消息',exact:true});
+ await editor.fill(text);await click('编码');
+ const search=page.getByRole('textbox',{name:'搜索字段、路径或值'});
+ await search.fill('body.status');await search.press('Enter');
+ await click('编辑位域');
+ await page.locator('[data-toggle-bit="0"]').click();
+ await click('生成 HEX 副本');await click('解码 Hex');
+ await search.fill('body.status');await search.press('Enter');
+ await expect(page.locator('.bit-inspector header')).toContainText('0x00000002');
+ await page.getByRole('tab',{name:'未命名-1.json',exact:true}).click();
+ await expect(editor).toHaveText(text);
+});
+
+test('protocol lab bit composer permits explicit header changes and stale checksum copies',async({page})=>{
+ page.setDefaultTimeout(6000);
+ await register(page,'compose-header-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const raw=JSON.parse(await readFile('examples/fixtures/message-matrix.json','utf8')).fixtures.find((f:{name:string})=>f.name==='matrix-2019-0200-encode').expected.hex;
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ await editor.fill(raw);await click('解码 Hex');
+ await page.locator('.hex-byte[data-byte="3"]').click();await click('编辑位域');
+ const dialog=page.getByRole('dialog',{name:'编辑位域'});
+ await dialog.locator('[data-toggle-bit="0"]').click();
+ await expect(dialog).toContainText('0x403B');await expect(dialog).toContainText('不调整报文结构');
+ await dialog.getByText('自动重算校验码',{exact:true}).click();
+ await expect(dialog).toContainText('应为 9E');
+ await click('生成 HEX 副本');await expect(editor).toHaveText(raw.replace('403A','403B'));
+ await click('解码 Hex');await expect(page.locator('.lab-editor')).toContainText('校验');
+});
+
+test('protocol lab bit composer isolates late results and changes both fragments of a batch',async({page})=>{
+ page.setDefaultTimeout(6000);
+ await register(page,'compose-multi-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const fixtures=JSON.parse(await readFile('examples/fixtures/message-matrix.json','utf8')).fixtures;
+ const raw=fixtures.find((f:{name:string})=>f.name==='fragmented-2019-blind-batch-encode').expected.hex;
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ await editor.fill(raw);await click('解码 Hex');
+ const search=page.getByRole('textbox',{name:'搜索字段、路径或值'});
+ await search.fill('body.records[0].alarm');await search.press('Enter');
+ await click('编辑位域');
+ const dialog=page.getByRole('dialog',{name:'编辑位域'});
+ const generate=dialog.getByRole('button',{name:'生成 HEX 副本'});
+ let unblock!:()=>void,blocked=false;
+ const gate=new Promise<void>(resolve=>{unblock=resolve;});
+ await page.route('**/api/v1/rpc',async route=>{
+  if(route.request().postDataJSON().operation==='labPreviewBits'&&!blocked){
+   blocked=true;await gate;
+  }
+  await route.continue();
+ });
+ try{
+  await dialog.locator('[data-toggle-bit="31"]').click();
+  await expect.poll(()=>blocked).toBe(true);await expect(generate).toBeDisabled();
+  await dialog.locator('[data-toggle-bit="1"]').click();
+  await expect(dialog).toContainText('0x80000003');
+  await expect(generate).toBeEnabled();
+  const late=page.waitForResponse(r=>r.request().postDataJSON()?.operation==='labPreviewBits');
+  unblock();await late;
+  await dialog.getByRole('button',{name:'#2'}).click();
+  await expect(dialog.locator('.hex-byte.highlight').first()).toHaveText('03');
+  await dialog.getByRole('button',{name:'#1'}).click();
+  await expect(dialog.locator('.hex-byte.highlight').first()).toHaveText('80');
+  await generate.click();await click('解码 Hex');
+  await search.fill('body.records[0].alarm');await search.press('Enter');
+  await expect(page.locator('.bit-inspector header')).toContainText('0x80000003');
+ }finally{unblock();}
+});
+
+test('protocol lab data inspector follows grid selections, escapes, and decoded signs',async({page,context})=>{
+ page.setDefaultTimeout(5000);
+ await register(page,'interpret-'+Date.now());
+ await context.grantPermissions(['clipboard-read','clipboard-write'],{origin});
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const raw=JSON.parse(await readFile('examples/fixtures/message-matrix.json','utf8')).fixtures.find((f:{name:string})=>f.name==='matrix-2019-0200-encode').expected.hex;
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ await editor.fill(raw);await click('解码 Hex');
+ const pane=page.locator('.codec-result-pane'),grid=pane.getByRole('grid');
+ const data=pane.getByRole('region',{name:'数据解释器'});
+ const cell=(n:number)=>grid.locator('.hex-byte[data-byte="'+n+'"]');
+ await cell(28).click();
+ await grid.press('Shift+ArrowRight');
+ await expect(data).toContainText('UInt16');
+ await grid.press('Shift+ArrowRight');await grid.press('Shift+ArrowRight');
+ await expect(data).toContainText('00 0F 42 40');
+ await expect(data).toContainText('1078071040');
+ await expect(data.locator('.data-context')).toHaveCount(0);
+ await click('复制 UInt32 大端');
+ await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe('1000000');
+ await cell(28).click();
+ await expect(pane.getByRole('tree')).toBeVisible();
+ await click('数据解释器');
+ await expect(data).toContainText('1.000000°');
+ await expect(data.locator('.data-context')).toContainText('-1.000000°');
+ await expect(data).toContainText('100000.0 km');
+ await pane.screenshot({path:'artifacts/ui/data-inspector.png',animations:'disabled'});
+ await pane.locator('.data-sizes').getByText('2 B',{exact:true}).click();
+ await expect(data).toContainText('UInt16');
+ await expect(data).toContainText('1.5 km/h');
+ await expect(data.locator('.data-context')).toHaveCount(0);
+ await cell(16).click();
+ await expect(data).toContainText('7D 01 7D 02');await expect(data).toContainText('转义字节');
+ await choose(page,'字节视图','unescaped');
+ await expect(data).toContainText('7D 7E');await expect(data).toContainText('UInt16');
+ await choose(page,'字节视图','reassembled');
+ await expect(data).toContainText('在上方网格');
+ await cell(22).click();await expect(data).toContainText('2024-02-29 12:34:56');
+ await choose(page,'主题','light');await page.setViewportSize({width:640,height:760});
+ if(await page.locator('.lab-library').isVisible())await click('协议实验室');
+ await expectFit(page);await pane.screenshot({path:'artifacts/ui/data-time.png',animations:'disabled'});
+ await click('字段映射');await expect(pane.locator('.field-row.active')).toHaveAttribute('data-field','body.time');
+ await cell(7).click();await expect(pane.locator('.bit-inspector')).toBeVisible();
+ await click('输入');await expect(editor).toHaveText(raw);
+});
+
+test('protocol lab data inspector works on unframed source bytes and bounds long selections',async({page})=>{
+ page.setDefaultTimeout(5000);
+ await register(page,'raw-interpret-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ const raw='D6 d0 ce C4 '+'FF'.repeat(100);
+ await editor.fill(raw);await click('网格');await click('数据解释器');
+ const pane=page.locator('.codec-input-pane'),grid=pane.getByRole('grid');
+ const data=pane.getByRole('region',{name:'数据解释器'});
+ await grid.locator('.hex-byte[data-byte="3"]').click();
+ for(let i=0;i<3;i++)await grid.press('Shift+ArrowLeft');
+ await expect(data).toContainText('中文');
+ await expect(data).toContainText('-690958652');
+ await expect.poll(()=>data.evaluate(el=>getComputedStyle(el).getPropertyValue('--hex-body').trim())).not.toBe('');
+ await data.getByText('中文',{exact:true}).scrollIntoViewIfNeeded();
+ await pane.screenshot({path:'artifacts/ui/data-source.png',animations:'disabled'});
+ await pane.locator('.data-sizes').getByText('8 B',{exact:true}).click();
+ await expect(data).toContainText('UInt64');
+ await grid.press('ControlOrMeta+End');
+ await expect(pane.locator('.data-sizes button').last()).toBeDisabled();
+ await grid.press('ControlOrMeta+a');
+ await expect(data).toContainText('最多解释 64 字节');
+ await grid.press('Escape');await expect(data).toContainText('在上方网格');
+ await click('文本');await expect(editor).toHaveText(raw);
+});
+
+test('protocol lab diagnostics locates independent length and checksum failures and repairs a copy',async({page})=>{
+ page.setDefaultTimeout(5000);
+ await register(page,'diagnose-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const raw=JSON.parse(await readFile('examples/fixtures/message-matrix.json','utf8')).fixtures.find((f:{name:string})=>f.name==='matrix-2019-0200-encode').expected.hex;
+ const input=raw.replace('403A','403b').replace('7E02','7e 02');
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ await editor.fill(input);await click('解码 Hex');
+ const pane=page.locator('.codec-result-pane'),report=pane.locator('.lab-diagnosis');
+ await expect(report).toContainText('2 个问题');
+ await expect(report).toContainText('声明 59 B，实际 58 B');
+ await expect(report).toContainText('当前 9F，原帧应为 9E');
+ await expect(report).toContainText('最终校验码为 9F');
+ await expect(report.locator('.hex-byte.highlight')).toHaveText(['40','3B']);
+ await pane.screenshot({path:'artifacts/ui/diagnose-length.png',animations:'disabled'});
+ await report.locator('[data-check=checksum]').click();
+ await expect(report.locator('.hex-byte.highlight')).toHaveText(['9F']);
+ await expect(report.locator('.hex-byte.highlight')).toBeInViewport();
+ await click('预览修复');
+ await expect(report.locator('.cm-changedText').first()).toBeVisible();
+ await pane.screenshot({path:'artifacts/ui/diagnose-repair.png',animations:'disabled'});
+ await click('生成修复副本');await expect(editor).toHaveText(raw);
+ await click('解码 Hex');await expect(pane.getByRole('tree')).toBeVisible();
+ await page.getByRole('tab',{name:'未命名-1.hex',exact:true}).click();
+ await expect(editor).toHaveText(input);
+ await editor.fill(raw);await expect(report).toHaveCount(0);
+ await click('解码 Hex');await expect(pane.getByRole('tree')).toBeVisible();
+});
+
+test('protocol lab diagnostics stops at invalid escapes and never guesses missing bytes',async({page})=>{
+ page.setDefaultTimeout(5000);
+ await register(page,'diagnose-bad-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ await editor.fill('7E 7D 03 7E');await click('解码 Hex');
+ const report=page.locator('.lab-diagnosis');
+ await expect(report.locator('.hex-byte.highlight')).toHaveText(['7D','03']);
+ await expect(report.locator('[data-check=checksum]')).toHaveCount(0);
+ await expect(report.getByText('预览修复')).toHaveCount(0);
+ await editor.fill('7E 01 02');await click('解码 Hex');await expect(report).toContainText('需要首尾');
+ await choose(page,'主题','light');await page.setViewportSize({width:640,height:760});
+ if(await page.locator('.lab-library').isVisible())await click('协议实验室');
+ await click('输入');await editor.fill('7E80010005000000000001002A0029020000847E');await click('解码 Hex');
+ await expect(report).toContainText('核对所选协议版本');
+ await expect(report.getByText('预览修复')).toHaveCount(0);
+ await expectFit(page);
 });

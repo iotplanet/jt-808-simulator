@@ -1,6 +1,7 @@
 //! Server-independent JT/T 808 models, framing, and message codecs.
 
 mod batch;
+mod diagnosis;
 mod equipment;
 mod error;
 mod fields;
@@ -16,14 +17,15 @@ mod trace;
 mod types;
 
 pub use batch::{BatchLocation, BatchLocationType};
+pub use diagnosis::{CheckKind, FrameCheck, FrameDiagnosis, diagnose_frame};
 pub use equipment::{TerminalProperties, TextMessage};
 pub use error::{ErrorCategory, Result, SimulatorError};
 pub use fields::{
     BcdDateTime, ByteReader, decode_bcd, decode_gbk, encode_bcd, encode_gbk, encode_gbk_fixed,
 };
-pub use framing::encode_frame_traced;
 pub use framing::{
     DecodeOptions, DecodedFrame, FrameDecoder, decode_datagram, decode_frame, encode_frame,
+    encode_frame_traced, frame_checksum, frame_payload,
 };
 pub use header::{FrameHeader, PacketInfo, ParsedHeader, WireFormat, decode_header, encode_header};
 pub use inspection::{BodyInterpretation, OpaqueReason, PreparedSend, SendMode};

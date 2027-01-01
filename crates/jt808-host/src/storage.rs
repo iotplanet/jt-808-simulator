@@ -13,6 +13,18 @@ static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn io_error(error: impl std::fmt::Display) -> SimulatorError {
     SimulatorError::new(ErrorCategory::Io, error.to_string())
 }
+pub(crate) fn workspace_io_error(error: std::io::Error) -> SimulatorError {
+    use std::io::ErrorKind;
+    let kind = error.kind();
+    let error = io_error(error);
+    match kind {
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => {
+            error.with_code("workspace.permission")
+        }
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => error.with_code("workspace.full"),
+        _ => error,
+    }
+}
 pub(crate) fn invalid(message: impl Into<String>, path: impl Into<String>) -> SimulatorError {
     SimulatorError::new(ErrorCategory::Configuration, message).at(path)
 }
@@ -170,26 +182,30 @@ impl Storage {
         )
     }
     pub fn open(root: &Path, max_bytes: usize) -> Result<Self> {
-        fs::create_dir_all(root).map_err(io_error)?;
-        let root = root.canonicalize().map_err(io_error)?;
+        fs::create_dir_all(root).map_err(workspace_io_error)?;
+        let root = root.canonicalize().map_err(workspace_io_error)?;
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
             .open(root.join("workspace.lock"))
-            .map_err(io_error)?;
+            .map_err(workspace_io_error)?;
         lock.try_lock().map_err(|error| {
+            if let std::fs::TryLockError::Error(io) = error {
+                return workspace_io_error(io);
+            }
             SimulatorError::new(
                 ErrorCategory::Conflict,
                 format!("workspace is already in use: {error}"),
             )
+            .with_code("workspace.locked")
         })?;
         for name in ["resources", "tasks"] {
             let path = root.join(name);
-            fs::create_dir_all(&path).map_err(io_error)?;
+            fs::create_dir_all(&path).map_err(workspace_io_error)?;
             if fs::symlink_metadata(&path)
-                .map_err(io_error)?
+                .map_err(workspace_io_error)?
                 .file_type()
                 .is_symlink()
             {

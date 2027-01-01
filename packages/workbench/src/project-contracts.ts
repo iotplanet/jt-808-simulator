@@ -2,7 +2,7 @@ import type {DashboardSnapshot} from './dashboard-model.ts';
 import type {ActivityData} from './dashboard-activity-model.ts';
 import type {AnomalyBody,AnomalyPage,Capabilities,CodecInspection,CodecMessage,Edition,HostKind,Json,MetricHistory,PacketBody,PacketPage,PacketQuery,Profile,ProjectConfig,ProjectDetails,ProjectDocument,ProjectIntentState,ProjectRunMonitor,ProjectRunSummary,ProjectSummary,ResourceDocument,RetentionStatus,RunGroupSummary,ScenarioPage,SessionSummary,TimelineEntry,UserSummary,SharedResourceData,SharedResourceKind,SharedResourceDetails,SharedResourcePage,SharedResourceUsagePage,SharedResourceUpdatePreview,ResourceTarget} from './contracts.ts';
 import type {ProjectSort} from './project-tree-preferences.ts';
-import type {ServerProbeResult} from './contracts.ts';
+import type {ByteRange,ServerProbeResult} from './contracts.ts';
 import type {TerminalPage,TerminalQuery} from './contracts.ts';
 export interface ProjectSelection {projectId:string;revision:number}
 export interface StartProjects {controlEpoch:string;requestId:string;projects:ProjectSelection[]}
@@ -12,7 +12,31 @@ export interface ProjectEvent {cursor:string;type:'snapshot'|'update'|'resync';s
 export interface AccountContext {generation:string;session:SessionSummary;notice?:string}
 export interface Initialization {registrationOpen:boolean;legacy:'empty'|'claimRequired'|'inProgress'|'complete'}
 export interface ProjectRunHistoryPage {entries:ProjectRunSummary[];total:number;offset:number;limit:number}
+export interface LabSource {format:'hex'|'json';version:Edition;text:string}
+export interface LabNode {id:string;parent:string|null;name:string;revision:number;format:LabSource['format']|null;version:Edition|null;messageId:number|null;favorite:boolean;updatedAt:string}
+export type LabEntry=LabNode&LabSource;
+export type LabList={action:'list';scope:'children'|'favorites'|'recent'|'search';parent?:string|null;query?:string;version?:Edition;offset:number;limit:number};
+export interface LabPage {entries:LabNode[];total:number}
+export type LabOp=LabList|{action:'get'|'visit';id:string}|{action:'create';name:string;source?:LabSource;parent?:string|null}
+ |{action:'copy';name:string;parent?:string|null;id:string}|{action:'favorite';id:string;favorite:boolean}
+ |({id:string;revision:number}&({action:'delete'}|{action:'move';parent?:string|null;before?:string|null}|{action:'save';source:LabSource}|{action:'rename';name:string}));
+export interface BitPreview {
+ hex:string;
+ changes:{frame:number;wire:string;checksum:number;expected:number}[];
+}
+export interface FrameCheck {
+ ok:boolean;ranges:ByteRange[];
+ kind:{type:'boundary'}|{type:'escape';count:number}|{type:'header';version:Edition;error:string|null}
+  |{type:'length';declared:number;actual:number}|{type:'checksum';received:number;expected:number};
+}
+export interface FrameDiagnosis {
+ wire:string;checks:FrameCheck[];repair:string|null;repairedChecksum:number|null;
+}
 export interface ProjectOperations {
+  labDiagnose:{input:LabSource;output:FrameDiagnosis|null};
+  labPreviewBits:{input:{source:LabSource;path:string;rawHex:string;recalculate:boolean};output:BitPreview};
+  labInspect:{input:LabSource;output:{inspection:CodecInspection;derived:string|null}};
+  labLibrary:{input:LabOp;output:LabPage|LabEntry|LabNode|null};
   serverProbe:{input:{host:string;port:number;transport:'tcp'|'udp'};output:ServerProbeResult};
   sharedResourceList:{input:{kind?:SharedResourceKind;offset:number;limit:number};output:SharedResourcePage};
   sharedResourceGet:{input:{resourceId:string;revision?:number};output:SharedResourceDetails};
@@ -50,12 +74,19 @@ export interface ProjectOperations {
 }
 export type ProjectOperation=keyof ProjectOperations;
 export interface ProjectAdapter {
+ guardClose?:(guard:(finish:()=>void)=>void)=>()=>void;
  readonly kind:HostKind;readonly scope:string;readonly preferenceScope?:string;
  call<K extends ProjectOperation>(operation:K,input:ProjectOperations[K]['input']):Promise<ProjectOperations[K]['output']>;
  subscribe(cursor:string,event:(event:ProjectEvent)=>void,error:(error:unknown)=>void):()=>void;
  openFile():Promise<ResourceDocument|null>;saveFile(name:string,content:string):Promise<void>;
 }
+export interface DesktopWorkspace {
+ info():Promise<{root:string;platform:string;arch:string;build:'Debug'|'Release';supported:number;actual:number|null}>;
+ openDirectory():Promise<void>;
+ retry():Promise<void>;
+}
 export interface AccountConnection {
+ readonly workspace?:DesktopWorkspace;
  readonly kind:HostKind;
  openRepository?():Promise<void>;
  onAboutRequested?(show:()=>void):Promise<()=>void>;

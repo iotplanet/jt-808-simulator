@@ -1,0 +1,31 @@
+.lab-diagnosis { flex:1; min-height:0; overflow:auto; container-type:inline-size; font-size:12px; }
+.lab-diagnosis>header,.lab-diagnosis>footer { display:flex; align-items:center; flex-wrap:wrap; gap:7px; padding:10px 12px; }
+.lab-diagnosis>header { border-bottom:1px solid var(--separator); }
+.lab-diagnosis>header svg,.diagnosis-focus { color:var(--accent); }
+.lab-diagnosis>header .wb-button { margin-left:auto; }
+.lab-diagnosis .codec-byte-inspector { max-height:min(350px,42vh); min-height:144px; }
+.lab-diagnosis .codec-byte-inspector:has(.hex-search) { min-height:180px; }
+.lab-diagnosis [data-region=raw] { --ink:var(--foreground); }
+.lab-diagnosis .code-diff { margin:0; border:0; border-radius:0; }
+.diagnosis-checks { display:grid; gap:4px; padding:10px; }
+.diagnosis-check {
+ --tone:var(--success); display:grid; grid-template-columns:16px minmax(84px,auto) 1fr auto;
+ align-items:center; text-align:left; padding:10px; gap:9px; border-radius:8px;
+ background:var(--editor-background); color:var(--foreground); cursor:pointer;
+}
+.diagnosis-check strong { font-weight:550; }
+.diagnosis-check code,.diagnosis-focus { font:11px var(--editor-font); }
+.diagnosis-check code,.diagnosis-check span { color:var(--muted); font-variant-numeric:tabular-nums; }
+.diagnosis-check[data-valid=false] { --tone:var(--danger); }
+.diagnosis-check[data-valid=false] span,.diagnosis-check svg { color:var(--tone); }
+.diagnosis-check[aria-pressed=true],.diagnosis-check:enabled:hover { background:color-mix(in srgb,var(--tone) 9%,var(--editor-background)); }
+.diagnosis-check[aria-pressed=true] { box-shadow:inset 3px 0 var(--tone); }
+.diagnosis-check:focus-visible { outline:2px solid var(--accent); }
+.diagnosis-check:disabled { cursor:default; }
+.lab-diagnosis>footer { border-top:1px solid var(--separator); font-size:11px; color:var(--muted); }
+.lab-diagnosis>footer span { flex:1 1 215px; line-height:1.75; }
+@container (width < 470px) {
+ .diagnosis-check { grid-template-columns:16px 1fr auto; gap:5px; }
+ .diagnosis-check span { grid-row:2; grid-column:2/-1; }
+ .diagnosis-check code { grid-row:1; grid-column:3; }
+}

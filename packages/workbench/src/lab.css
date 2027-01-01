@@ -1,0 +1,34 @@
+.lab-library {display:flex;flex-direction:column;min-width:0;gap:8px;padding:0 8px 8px}
+.lab-library .explorer-heading {display:flex;justify-content:space-between;align-items:center;padding-left:6px}
+.lab-new,.lab-filters,.lab-bar,.lab-row,.lab-search {display:flex;align-items:center;gap:5px;min-width:0}
+.lab-new>.wb-button:not([data-icon-only=true]),.lab-filters>.wb-select:first-child {flex:1;min-width:0}
+.lab-filters {display:grid;grid-template-columns:minmax(0,1fr) 78px}
+.lab-filters .wb-select {width:100%;min-width:0}
+.lab-filters .wb-select:last-child {width:78px}
+.lab-search {position:relative}
+.lab-search svg {position:absolute;left:10px;color:var(--muted);z-index:1;pointer-events:none}
+.lab-search input {padding-left:30px;width:100%;min-width:0}
+.lab-entries {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.lab-examples h3 {margin:8px 7px 3px;font-size:11px;font-weight:600;color:var(--muted)}
+.lab-row {border-radius:var(--radius-md);gap:1px;margin-block:2px}
+.lab-row[data-active=true] {background:var(--accent-soft)}
+.lab-row[data-target=true] {box-shadow:inset 0 2px var(--accent)}
+.lab-library .lab-node {width:100%;justify-content:flex-start;min-width:0;height:auto;padding:7px;text-align:left}
+.lab-node>span {flex:1;min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.lab-node>svg {flex:none;color:var(--accent)}
+.lab-node>svg:last-child {color:var(--warning)}
+.lab-node small {display:block;color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
+.lab-editor {flex:1;min-height:0}
+.lab-bar {flex-wrap:wrap;gap:8px}
+.lab-bar .wb-select {width:86px}
+.lab-status {margin-inline-start:auto;font-size:12px;color:var(--muted)}
+.lab-editor .codec-input-pane>.code-editor {flex:1;min-height:0;margin:0;border:0}
+.lab-editor .codec-input-footer {justify-content:flex-start;flex-wrap:nowrap}
+.lab-editor .codec-input-footer svg {flex:none;color:var(--accent)}
+.lab-empty {display:flex;flex-direction:column;gap:9px;align-items:center;justify-content:center;text-align:center;color:var(--muted);font-size:12px;padding:18px;line-height:1.7;margin:auto}
+.lab-empty strong {color:var(--foreground);font-size:14px}
+.lab-empty svg {color:var(--accent)}
+.lab-editor .codec-result-context {flex-wrap:wrap}
+.lab-library .wb-select button {width:100%;min-width:0}
+.lab-editor .codec-result-pane .wb-inline-alert {margin:8px;flex:none}
+@media (max-width:760px){.lab-bar .wb-button {padding-inline:8px}}

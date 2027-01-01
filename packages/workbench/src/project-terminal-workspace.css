@@ -68,7 +68,11 @@
 .monitor-dock-content { flex:1; overflow:auto; min-height:0; min-width:0; padding:8px 12px; }
 .monitor-dock-content.is-packet-detail,.monitor-dock-content.is-manual-send { display:flex; overflow:hidden; }
 .monitor-dock-content>.terminal-packet-detail { margin:0; min-height:0; border-radius:0; background:transparent; }
-.monitor-dock-content .packet-detail-content { padding:0; }
+.monitor-dock-content .packet-detail-content { padding:0; container:packet-detail / inline-size; }
+.monitor-dock-content .packet-detail-toolbar>.wb-button { margin-inline-start:auto; }
+@container packet-detail (max-width:730px) {
+ .packet-detail-toolbar .packet-context { order:1; flex-basis:100%; justify-content:flex-start; }
+}
 .monitor-dock-content .terminal-packet-detail>.monitor-section-heading { display:none; }
 .monitor-dock-content .monitor-data-views>.project-hero-tools>.project-tool-heading { flex-wrap:nowrap; gap:8px; padding-bottom:8px; background:var(--surface); }
 .monitor-dock-content .project-tool-tabs-container { flex-basis:auto; }

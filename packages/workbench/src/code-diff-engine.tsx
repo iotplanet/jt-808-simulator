@@ -3,6 +3,7 @@ import {memo,useEffect,useRef} from 'react';
 import {Compartment,EditorState} from '@codemirror/state';
 import {drawSelection,EditorView,keymap,lineNumbers} from '@codemirror/view';
 import {highlightSelectionMatches,search,searchKeymap} from '@codemirror/search';
+import {hexLanguage} from './hex-language';
 import {json} from '@codemirror/lang-json';
 import {MergeView} from '@codemirror/merge';
 import {codeEditorTheme,codeHighlight} from './code-editor-theme';
@@ -12,11 +13,11 @@ import {useWorkbenchTranslation} from './localization-react';
 import {editorPhrases,refreshSearchPanelLanguage} from './code-editor-phrases';
 
 interface Props {
- stateId:string;before:string;after:string;beforeLabel:string;afterLabel:string;wrap:boolean;
+ language:'json'|'hex';stateId:string;before:string;after:string;beforeLabel:string;afterLabel:string;wrap:boolean;
  onReady:(controls:CodeDiffControls|null)=>void;onSummary:(summary:CodeDiffSummary)=>void;
 }
 interface PaneConfig {theme:Compartment;wrap:Compartment;phrases:Compartment;attributes:Compartment}
-export default memo(function CodeDiffEngine({stateId,before,after,beforeLabel,afterLabel,wrap,onReady,onSummary}:Props){
+export default memo(function CodeDiffEngine({language:mode,stateId,before,after,beforeLabel,afterLabel,wrap,onReady,onSummary}:Props){
  const context=useViewContext();
  const parent=useRef<HTMLDivElement>(null);
  const current=useRef<{view:MergeView;a:PaneConfig;b:PaneConfig}|null>(null);
@@ -28,7 +29,7 @@ export default memo(function CodeDiffEngine({stateId,before,after,beforeLabel,af
   const pane=()=>({theme:new Compartment(),wrap:new Compartment(),phrases:new Compartment(),attributes:new Compartment()});
   const a=pane(),b=pane();
   const extensions=(label:string,config:PaneConfig)=>[
-   config.theme.of(codeEditorTheme(options.current.theme==='dark')),codeHighlight,json(),lineNumbers(),drawSelection(),
+   config.theme.of(codeEditorTheme(options.current.theme==='dark')),codeHighlight,mode==='hex'?hexLanguage:json(),lineNumbers(),drawSelection(),
    search(),highlightSelectionMatches(),keymap.of(searchKeymap),EditorState.tabSize.of(2),
    config.wrap.of(options.current.wrap?EditorView.lineWrapping:[]),
    config.phrases.of(EditorState.phrases.of(editorPhrases[options.current.language])),
@@ -86,7 +87,7 @@ export default memo(function CodeDiffEngine({stateId,before,after,beforeLabel,af
    view.a.scrollDOM.removeEventListener('scroll',scrollA);view.b.scrollDOM.removeEventListener('scroll',scrollB);
    view.destroy();view.dom.remove();
   };
- },[before,after,onReady,onSummary,context,stateId]);
+ },[before,after,onReady,onSummary,context,stateId,mode]);
  useEffect(()=>{
   const value=current.current;if(!value)return;
   for(const [view,config,label] of [[value.view.a,value.a,beforeLabel],[value.view.b,value.b,afterLabel]] as const){

@@ -37,10 +37,19 @@ pub struct DecodedFrame {
 pub fn encode_frame(header: &FrameHeader, body: &[u8]) -> Result<Vec<u8>> {
     let mut data = encode_header(header, body.len())?;
     data.extend_from_slice(body);
-    data.push(data.iter().fold(0, |sum, byte| sum ^ byte));
-    let mut wire = Vec::with_capacity(data.len() + 2);
+    Ok(frame_payload(&data, frame_checksum(&data)))
+}
+
+pub fn frame_checksum(payload: &[u8]) -> u8 {
+    payload.iter().fold(0, |sum, byte| sum ^ byte)
+}
+
+/// Escape a raw header and body with an explicit checksum. This deliberately
+/// permits malformed samples. Use encode_frame for structured messages.
+pub fn frame_payload(data: &[u8], checksum: u8) -> Vec<u8> {
+    let mut wire = Vec::with_capacity(data.len() + 3);
     wire.push(0x7e);
-    for byte in data {
+    for byte in data.iter().copied().chain([checksum]) {
         match byte {
             0x7d => wire.extend_from_slice(&[0x7d, 1]),
             0x7e => wire.extend_from_slice(&[0x7d, 2]),
@@ -48,7 +57,46 @@ pub fn encode_frame(header: &FrameHeader, body: &[u8]) -> Result<Vec<u8>> {
         }
     }
     wire.push(0x7e);
-    Ok(wire)
+    wire
+}
+
+// Both callers validate the frame boundaries and size before unescaping.
+// Preserve the original wire offset even when earlier bytes were stuffed.
+pub(crate) fn unescape(
+    wire: &[u8],
+    trace: bool,
+) -> std::result::Result<(Vec<u8>, Vec<ByteRange>), usize> {
+    let mut data = Vec::with_capacity(wire.len() - 2);
+    let mut wire_map = Vec::new();
+    let mut index = 1;
+    while index < wire.len() - 1 {
+        let start = index;
+        match wire[index] {
+            0x7d => {
+                index += 1;
+                let byte = if index < wire.len() - 1 {
+                    match wire[index] {
+                        1 => 0x7d,
+                        2 => 0x7e,
+                        _ => return Err(index),
+                    }
+                } else {
+                    return Err(index - 1);
+                };
+                data.push(byte);
+            }
+            0x7e => return Err(index),
+            byte => data.push(byte),
+        }
+        if trace {
+            wire_map.push(ByteRange {
+                start,
+                end: index + 1,
+            });
+        }
+        index += 1;
+    }
+    Ok((data, wire_map))
 }
 
 pub fn decode_frame(wire: &[u8], options: DecodeOptions) -> Result<DecodedFrame> {
@@ -67,37 +115,8 @@ pub fn decode_frame(wire: &[u8], options: DecodeOptions) -> Result<DecodedFrame>
             )
             .at("frame"));
         }
-        let mut data = Vec::with_capacity(wire.len() - 2);
-        let mut wire_map = Vec::new();
-        let mut index = 1;
-        while index < wire.len() - 1 {
-            let start = index;
-            match wire[index] {
-                0x7d => {
-                    index += 1;
-                    let byte = if index < wire.len() - 1 {
-                        match wire[index] {
-                            1 => 0x7d,
-                            2 => 0x7e,
-                            _ => return Err(bad_escape(index)),
-                        }
-                    } else {
-                        return Err(bad_escape(index - 1));
-                    };
-                    data.push(byte);
-                }
-                0x7e => return Err(bad_escape(index)),
-                byte => data.push(byte),
-            }
-            if options.trace {
-                wire_map.push(ByteRange {
-                    start,
-                    end: index + 1,
-                });
-            }
-            index += 1;
-        }
-        if data.is_empty() || data.iter().fold(0u8, |sum, byte| sum ^ byte) != 0 {
+        let (data, wire_map) = unescape(wire, options.trace).map_err(bad_escape)?;
+        if data.is_empty() || frame_checksum(&data) != 0 {
             return Err(SimulatorError::new(
                 ErrorCategory::InvalidChecksum,
                 "frame XOR checksum mismatch",

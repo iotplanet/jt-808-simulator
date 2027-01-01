@@ -243,7 +243,7 @@ async fn schema_seven_upgrade_seeds_tree_order_without_changing_projects_and_kee
     host.shutdown().await.unwrap();
     drop(host);
     let c = Connection::open(root.join("workspace.sqlite3")).unwrap();
-    c.execute_batch("DROP TABLE project_tree_order; PRAGMA user_version=7;")
+    c.execute_batch("DROP TABLE lab_recent; DROP TABLE lab_sources; DROP TABLE lab_nodes; DROP TABLE project_tree_order; PRAGMA user_version=7;")
         .unwrap();
     drop(c);
     let reopened = ProjectHost::open(&root, Default::default()).await.unwrap();

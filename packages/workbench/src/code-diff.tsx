@@ -12,11 +12,11 @@ export interface CodeDiffSummary {total:number;active:number|null;precise:boolea
 export interface CodeDiffControls {navigate:(direction:-1|1)=>void}
 export interface CodeDiffProps {
  before:string;after:string;beforeLabel:string;afterLabel:string;
- label?:string;rows?:number;stateId?:string;
+ language?:'json'|'hex';label?:string;rows?:number;stateId?:string;
 }
 
 /** Compare source verbatim: parsing JSON here would round large protocol numbers. */
-export const CodeDiff=memo(function CodeDiff({before,after,beforeLabel,afterLabel,label:providedLabel,rows=14,stateId}:CodeDiffProps){
+export const CodeDiff=memo(function CodeDiff({before,after,beforeLabel,afterLabel,label:providedLabel,language='json',rows=14,stateId}:CodeDiffProps){
  const {t}=useWorkbenchTranslation();
  const generated=useId(),identity=stateId??generated;
  const label=providedLabel??t('editors:diff.title');
@@ -39,7 +39,7 @@ export const CodeDiff=memo(function CodeDiff({before,after,beforeLabel,afterLabe
   <div className="code-diff-pane-headings"><span title={beforeLabel}><Minus size={13}/>{beforeLabel}</span><span title={afterLabel}><Plus size={13}/>{afterLabel}</span></div>
   <div className="code-diff-body" style={{height:`${Math.max(6,Math.min(rows,28))*21+16}px`}}>
    <Suspense fallback={<div className="code-diff-loading" aria-busy="true">{t('editors:diff.loading')}</div>}>
-    <DiffEngine stateId={identity} {...{before,after,beforeLabel,afterLabel,wrap}} onReady={ready} onSummary={changed}/>
+    <DiffEngine language={language} stateId={identity} {...{before,after,beforeLabel,afterLabel,wrap}} onReady={ready} onSummary={changed}/>
    </Suspense>
   </div>
   <footer className="code-editor-status code-diff-status"><span className="code-diff-removed"><Minus size={11}/>{t('editors:diff.before')}</span><span className="code-diff-added"><Plus size={11}/>{t('editors:diff.after')}</span><span className="code-diff-readonly"><LockKeyhole size={10}/>{t('editors:diff.readonly')}</span></footer>

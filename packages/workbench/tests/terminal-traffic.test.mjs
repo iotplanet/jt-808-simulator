@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {packetContent,terminalTraffic} from "../src/terminal-traffic.ts";
+import {packetContent,packetDocumentName,terminalTraffic} from "../src/terminal-traffic.ts";
 
 test("terminal traffic isolates exact task and terminal identities without mutating retained order",()=>{
   const event={taskId:"task-a",terminalId:"00000000000000000001",source:"terminal",direction:"send",detail:null};
@@ -21,4 +21,16 @@ test("oversized and missing details remain explicit while invalid received bodie
   assert.deepEqual(packetContent({direction:"receive",detail:null}).frames,[]);
   const packet=packetContent({direction:"receive",detail:{body:{status:"invalid",raw:"ABCD",error:{message:"bad length"}}}});
   assert.equal(packet.error,"bad length");assert.equal(packet.body.raw,"ABCD");
+});
+
+test("lab copies preserve wire order, leading zeroes and invalid payloads without inventing missing frames",()=>{
+ const event={source:"terminal",direction:"receive",messageId:0x0200,timestamp:"2026-01-02T20:30:15.123"};
+ const packet=(frames,extra={})=>packetContent({...event,detail:{message:{frames,...extra}}});
+ assert.equal(packetDocumentName(event,"013912345678"),"0x0200-013912345678-203015123.hex");
+ const raw=packet([{wire:"7e 7D 02"},{wire:"FF"}]);
+ assert.equal(raw.hasWire,true);
+ assert.equal(raw.frames.join("\n"),"7e 7D 02\nFF");
+ for(const frames of [null,[],[{}, "7E"],["7E",null],["7E"," "]])assert.equal(packet(frames).hasWire,false);
+ assert.equal(packet(["7E"],{payloadOmitted:true}).hasWire,false);
+ assert.equal(packetContent({...event,direction:"send",detail:{frames:["7E"]}}).hasWire,true);
 });

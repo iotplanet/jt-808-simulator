@@ -1,16 +1,24 @@
 use jt808_host::NativeProjectHost;
 use jt808_protocol::{ErrorCategory, Result, SimulatorError};
-use std::future::Future;
+use std::{future::Future, sync::Mutex};
 use tokio::sync::watch;
 
 /// Initialize the workspace on the runtime, leaving the native event loop free
 /// to paint and respond. IPC calls share one result, including startup errors.
 pub struct NativeStartup {
-    ready: watch::Receiver<Option<Result<NativeProjectHost>>>,
+    ready: Mutex<watch::Receiver<Option<Result<NativeProjectHost>>>>,
 }
 
 impl NativeStartup {
     pub fn start(work: impl Future<Output = Result<NativeProjectHost>> + Send + 'static) -> Self {
+        Self {
+            ready: Mutex::new(Self::spawn(work)),
+        }
+    }
+
+    fn spawn(
+        work: impl Future<Output = Result<NativeProjectHost>> + Send + 'static,
+    ) -> watch::Receiver<Option<Result<NativeProjectHost>>> {
         let (ready, receiver) = watch::channel(None);
         tauri::async_runtime::spawn(async move {
             if let Err(unreceived) = ready.send(Some(work.await)) {
@@ -21,11 +29,33 @@ impl NativeStartup {
                 }
             }
         });
-        Self { ready: receiver }
+        receiver
+    }
+
+    /// 仅用户主动重试时替换失败结果。并发重试共用正在启动的宿主，
+    /// 已打开的工作区（包括正在后台运行的项目）不能被重建。
+    pub fn retry(&self, work: impl Future<Output = Result<NativeProjectHost>> + Send + 'static) {
+        let mut current = self.ready.lock().expect("startup");
+        let failed = match &*current.borrow() {
+            Some(result) => result.is_err(),
+            None => current.has_changed().is_err(),
+        };
+        if failed {
+            *current = Self::spawn(work);
+        }
+    }
+
+    pub fn schema_version(&self) -> Option<u32> {
+        let current = self.ready.lock().expect("startup");
+        match &*current.borrow() {
+            Some(Ok(_)) => Some(jt808_host::SCHEMA_VERSION),
+            Some(Err(error)) => error.message_params.get("actual")?.parse().ok(),
+            None => None,
+        }
     }
 
     pub async fn ready(&self) -> Result<NativeProjectHost> {
-        let mut receiver = self.ready.clone();
+        let mut receiver = self.ready.lock().expect("startup").clone();
         loop {
             if let Some(result) = receiver.borrow_and_update().clone() {
                 return result;
@@ -54,12 +84,21 @@ mod tests {
                 .as_nanos()
         ));
         let workspace = root.clone();
-        let startup = NativeStartup::start(async move {
+        let startup = NativeStartup::start(async {
+            Err(SimulatorError::new(ErrorCategory::Conflict, "locked"))
+        });
+        assert!(startup.ready().await.is_err());
+        assert_eq!(startup.schema_version(), None);
+        startup.retry(async move {
             jt808_host::ProjectHost::open(workspace, Default::default())
                 .await
                 .map(NativeProjectHost::new)
         });
+        startup.retry(async { panic!("concurrent retry must not start another host") });
         let (first, second) = tokio::join!(startup.ready(), startup.ready());
+        assert_eq!(startup.schema_version(), Some(jt808_host::SCHEMA_VERSION));
+        startup.retry(async { panic!("already initialized") });
+        assert!(startup.ready().await.is_ok());
         let first = first.unwrap();
         let second = second.unwrap();
         first
@@ -117,7 +156,9 @@ mod tests {
     #[tokio::test]
     async fn interrupted_initialization_is_an_error_instead_of_an_infinite_wait() {
         let (sender, ready) = watch::channel(None);
-        let startup = NativeStartup { ready };
+        let startup = NativeStartup {
+            ready: Mutex::new(ready),
+        };
         drop(sender);
         let Err(error) = startup.ready().await else {
             panic!("expected startup error")

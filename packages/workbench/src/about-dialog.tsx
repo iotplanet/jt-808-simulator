@@ -4,10 +4,12 @@ import {Download,ExternalLink,Search} from 'lucide-react';
 import metadata from '../package.json' with {type:'json'};
 import {Button,Input,Link} from './ui';
 import {useWorkbenchTranslation} from './localization-react';
+import type {DesktopWorkspace} from './project-contracts';
+import {WorkspaceInfo} from './workspace-status';
 import {licenseFile,parseLicenses} from './license-document';
 
 type Document={text:string;sections:ReturnType<typeof parseLicenses>};
-export function AboutDialog({close,save,openRepository}:{close:()=>void;save:(content:string)=>Promise<void>;openRepository?:()=>Promise<void>}){
+export function AboutDialog({close,save,openRepository,workspace}:{workspace?:DesktopWorkspace;close:()=>void;save:(content:string)=>Promise<void>;openRepository?:()=>Promise<void>}){
  const {t}=useWorkbenchTranslation();
  const [document,setDocument]=useState<Document>();
  const [failed,setFailed]=useState(false);
@@ -67,6 +69,7 @@ export function AboutDialog({close,save,openRepository}:{close:()=>void;save:(co
      </div>}
     </div>
    </Modal.Header>
+   {workspace&&<WorkspaceInfo workspace={workspace}/>}
    {failed?<div role="alert">{t('auth:licensesFailed')} <Button onPress={()=>setAttempt(n=>n+1)}>{t('common:refresh')}</Button></div>
    :!document?<p role="status">{t('common:loading')}</p>:<>
     <div className="wb-search-input"><Search size={14} aria-hidden="true"/>
