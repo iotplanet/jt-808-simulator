@@ -7,6 +7,7 @@ import {hostError} from './contracts';
 
 import type {LabEntry,LabNode,LabOp,LabSource,ProjectAdapter} from './project-contracts';
 import {LabDocument,dirty,maxLabBytes,maxLabTabs} from './lab-documents';
+import {planChecks,type LabTarget} from './lab-packets';
 import type {ViewStateStore} from './view-state-store';
 
 interface Prompt {
@@ -33,6 +34,9 @@ export function useProtocolLab(adapter:ProjectAdapter,store:ViewStateStore,activ
  function failure(e:unknown){
   const detail=hostError(e).detail;
   if(detail.category==='authentication')onError(e);
+  if(detail.code==='lab.missing')return t('lab:missing',detail.messageParams);
+  if(detail.code==='lab.ambiguous')return t('lab:ambiguous');
+  if(detail.code==='lab.notPacket')return t('lab:notPacket');
   if(detail.code==='file.uploadLimit')return t('lab:upload');
   if(detail.path==='query'||detail.path==='name')return t('lab:labelLimit');
   if(detail.path==='parent')return t('lab:invalidFolder');
@@ -51,8 +55,22 @@ export function useProtocolLab(adapter:ProjectAdapter,store:ViewStateStore,activ
   docs.push(next);select(next);
   return next;
  }
- async function inspect(d:LabDocument){
-  const pending=d.inspect(source=>adapter.call('labInspect',source),failure,async(source,error)=>{
+ async function check(d:LabDocument,line?:number){
+  if(d.checking||!d.active)return;
+  const plan=planChecks(d.source,line);
+  if(typeof plan==='string'){d.report=undefined;d.checkError=t('lab:'+plan);update();return;}
+  const pending=d.check(plan,line!==undefined,rows=>adapter.call('labCheck',{rows}),failure);
+  update();
+  await pending;
+  if(d.active)update();
+ }
+ async function inspect(d:LabDocument,target?:LabTarget){
+  const pending=d.inspect((source,run)=>adapter.call('labInspect',run.lines?
+   {...source,physical:run.group===undefined,group:run.group}:source),(error,run)=>{
+   const row=hostError(error).detail.messageParams?.row;
+   const line=run.lines?.[row===undefined?run.group??0:Number(row)];
+   return (line?t('lab:line',{line})+' · ':'')+failure(error);
+  },async(source,error)=>{
    const {category,path}=hostError(error).detail;
    if(!['invalidEscape','invalidChecksum','invalidLength','incompleteFrame','versionConflict','invalidField','unsupportedMessage','invalidEncoding'].includes(category)
     ||path?.startsWith('hex')||source.text.replace(/\s/g,'').length>8192)return null;
@@ -62,7 +80,7 @@ export function useProtocolLab(adapter:ProjectAdapter,store:ViewStateStore,activ
     if(hostError(e).detail.category==='authentication')onError(e);
     return null;
    }
-  });
+  },target);
   update();
   await pending;
   if(d.active)update();
@@ -182,5 +200,5 @@ export function useProtocolLab(adapter:ProjectAdapter,store:ViewStateStore,activ
    </form>
   </Modal.Dialog>
  </Modal.Container></Modal.Backdrop>:null;
- return {folder,cancelOpen,docs,doc,dialog,create,analyze,inspect,open,close,select,save,exit,mutate,library,epoch,update,ask,warn,failure,reload,changed,adapter};
+ return {folder,cancelOpen,docs,doc,dialog,create,analyze,inspect,check,open,close,select,save,exit,mutate,library,epoch,update,ask,warn,failure,reload,changed,adapter};
 }

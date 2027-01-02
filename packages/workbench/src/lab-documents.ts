@@ -1,4 +1,5 @@
 import type {FrameDiagnosis,LabNode,LabSource,ProjectOperations} from './project-contracts.ts';
+import {selectedTarget,type CheckPlan,type PacketHint,type PacketHints,type LabTarget} from './lab-packets.ts';
 import {stateBytes,type ViewStateStore} from './view-state-store.ts';
 
 export type LabResult=ProjectOperations['labInspect']['output'];
@@ -12,6 +13,8 @@ export function dirty(doc:LabDocument){
 export interface PinnedResult {
  readonly id:number;
  readonly source:LabSource;
+ readonly lines?:number[];
+ readonly revision:number;
  readonly result?:LabResult;
  readonly diagnosis?:FrameDiagnosis;
  readonly error?:string;
@@ -32,7 +35,12 @@ export class LabDocument {
  entry?:LabNode;
  saving=false;
  pending=false;
- private queued=false;
+ checking=false;
+ report?:{hints:PacketHints;issues:number[];section:boolean};
+ checkError?:string;
+ private queued?:LabTarget;
+ revision=0;
+ target?:LabTarget;
  private running?:Promise<void>;
  error?:string;
  libraryError?:string;
@@ -60,7 +68,7 @@ export class LabDocument {
  }
  pin(){
   if(!this.canPin)return;
-  const snapshot={id:this.liveId,source:this.source,result:this.diagnosis?undefined:this.result,diagnosis:this.diagnosis,error:this.error};
+  const snapshot={id:this.liveId,source:this.target?.source??this.source,lines:this.target?.lines,revision:this.revision,result:this.diagnosis?undefined:this.result,diagnosis:this.diagnosis,error:this.error};
   const bytes=stateBytes(snapshot);
   if(this.budget.count>=maxPinnedResults||this.budget.bytes+bytes>maxPinnedBytes)return 'full';
   this.budget.count++;this.budget.bytes+=bytes;
@@ -69,7 +77,7 @@ export class LabDocument {
   // Promote the existing view in place, keeping its field and byte selection.
   this.liveId++;
   this.cache.write(this.scope,'result',undefined,'data');
-  this.state='initial';this.diagnosis=undefined;this.error=undefined;
+  this.state='initial';this.target=undefined;this.diagnosis=undefined;this.error=undefined;
  }
  removePin(pin:PinnedResult){
   const index=this.pins.indexOf(pin);
@@ -82,7 +90,8 @@ export class LabDocument {
  get hasLive(){return this.state!=='initial'||this.pending;}
  edit(change:Partial<Pick<LabSource,'text'|'version'>>){
   this.source={...this.source,...change};
-  this.generation++;this.queued=false;
+  this.report=undefined;this.checkError=undefined;
+  this.generation++;this.revision++;this.queued=undefined;this.target=undefined;
   this.error=undefined;this.libraryError=undefined;
   this.diagnosis=undefined;
   if(this.state==='current')this.state='stale';
@@ -94,11 +103,27 @@ export class LabDocument {
   for(const pin of [...this.pins])this.removePin(pin);
   this.cache.drop(this.scope.path);
  }
- async inspect(request:(source:LabSource)=>Promise<LabResult>,failure:(error:unknown)=>string,diagnose?:Diagnose){
+ async check(plan:CheckPlan,section:boolean,request:(rows:LabSource[])=>Promise<ProjectOperations['labCheck']['output']>,failure:(e:unknown)=>string){
+  if(!this.active||this.checking)return;
+  const revision=this.revision;
+  this.checking=true;this.report=undefined;this.checkError=undefined;
+  try{
+   const summaries=plan.rows.length?await request(plan.rows):[];
+   if(!this.active||this.revision!==revision)return;
+   const hints=new Map<number,PacketHint>();
+   for(const line of plan.invalid)hints.set(line,{error:'badVersion'});
+   summaries.forEach((value,i)=>hints.set(plan.lines[i],{...value,version:plan.rows[i].version}));
+   const issues=[...hints].filter(([,v])=>v.error).map(([line])=>line).sort((a,b)=>a-b);
+   this.report={hints,issues,section};
+  }catch(error){
+   if(this.active&&this.revision===revision)this.checkError=failure(error);
+  }finally{this.checking=false;}
+ }
+ async inspect(request:(source:LabSource,target:LabTarget)=>Promise<LabResult>,failure:(error:unknown,target:LabTarget)=>string,diagnose?:Diagnose,target:LabTarget={source:this.source}){
   if(!this.active)return;
   this.selectedPin=undefined;
-  if(this.pending){this.queued=true;this.generation++;return this.running;}
-  this.running=this.execute(request,failure,diagnose);
+  if(this.pending){this.queued=target;this.generation++;return this.running;}
+  this.running=this.execute(target,request,failure,diagnose);
   return this.running;
  }
  private resetSelection(){
@@ -107,29 +132,32 @@ export class LabDocument {
    if(this.cache.read(scope,key))this.cache.write(scope,key,key==='frame'?0:undefined);
   }
  }
- private async execute(request:(source:LabSource)=>Promise<LabResult>,failure:(error:unknown)=>string,diagnose?:Diagnose){
+ private async execute(target:LabTarget,request:(source:LabSource,target:LabTarget)=>Promise<LabResult>,failure:(error:unknown,target:LabTarget)=>string,diagnose?:Diagnose){
   const stamp=++this.generation;
   this.cache.drop([...this.scope.path,'result:'+this.liveId,'report']);
   this.pending=true;this.error=undefined;this.diagnosis=undefined;
   try{
-   const value=await request(this.source);
+   const value=await request(target.source,target);
    if(!this.active||stamp!==this.generation)return;
+   this.target=selectedTarget(target,value.rows);
    this.resetSelection();
    this.cache.write(this.scope,'result',value,'data');
    this.state='current';
   }catch(error){
    if(!this.active||stamp!==this.generation)return;
-   this.error=failure(error);
+   this.target=target;
+   this.cache.write(this.scope,'result',undefined,'data');
+   this.error=failure(error,target);
    this.state='stale';
-   if(diagnose&&this.source.format==='hex'){
-    const report=await diagnose(this.source,error);
+   if(diagnose&&target.source.format==='hex'&&target.group===undefined){
+    const report=await diagnose(target.source,error);
     if(this.active&&stamp===this.generation&&report)this.diagnosis=report;
    }
   }finally{
    this.pending=false;
    if(this.queued&&this.active){
-    this.queued=false;
-    await this.execute(request,failure,diagnose);
+    const next=this.queued;this.queued=undefined;
+    await this.execute(next,request,failure,diagnose);
    }
   }
  }

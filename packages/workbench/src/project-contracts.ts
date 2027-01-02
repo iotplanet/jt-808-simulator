@@ -32,10 +32,14 @@ export interface FrameCheck {
 export interface FrameDiagnosis {
  wire:string;checks:FrameCheck[];repair:string|null;repairedChecksum:number|null;
 }
+export interface PacketSummary {
+ messageId?:number;serial?:number;packet?:{index:number;total:number}|null;error?:string|null;
+}
 export interface ProjectOperations {
+  labCheck:{input:{rows:LabSource[]};output:PacketSummary[]};
   labDiagnose:{input:LabSource;output:FrameDiagnosis|null};
   labPreviewBits:{input:{source:LabSource;path:string;rawHex:string;recalculate:boolean};output:BitPreview};
-  labInspect:{input:LabSource;output:{inspection:CodecInspection;derived:string|null}};
+  labInspect:{input:LabSource&{physical?:boolean;group?:number};output:{inspection:CodecInspection;derived:string|null;rows?:number[];checksumIssues?:{frame:number;received:number;expected:number}[];diagnosis?:FrameDiagnosis|null}};
   labLibrary:{input:LabOp;output:LabPage|LabEntry|LabNode|null};
   serverProbe:{input:{host:string;port:number;transport:'tcp'|'udp'};output:ServerProbeResult};
   sharedResourceList:{input:{kind?:SharedResourceKind;offset:number;limit:number};output:SharedResourcePage};

@@ -10,7 +10,11 @@ Web 和 Desktop 的公共执行入口均为 `jt808-host::ProjectHost`。旧的�
 
 两端共用 `labLibrary`。例如 `{"action":"list","scope":"children","limit":50,"offset":0}` 分页返回 `{entries,total}`，不含正文。范围还可选 `search`、`favorites`、`recent`。用 `get` 和条目 ID 读取正文，已打开的文档用 `visit` 更新最近访问顺序，无需重读正文。创建目录用 `create` 和名称，创建报文再加 `source`（`format` 为 `hex` 或 `json`，`version` 为协议年份字符串，`text` 保存原文）。`save`、`rename`、`move`、`delete` 携带预期 `revision`，冲突时保留草稿。移动指定目标 `parent` 和可选的同级 `before`。另有 `copy` 与 `favorite`。目录深度上限 16，每页最多 100 条，最近打开保留 20 条。
 
-`labInspect` 只接收上述源对象，返回 `inspection` 和可空的 `derived` 文本。单份原文最多 1 MiB UTF-8，Web 请求含封装后还受上传上限约束。单次最多 256 帧、16,384 个字段和 4 MiB 结果，每个宿主最多并行两次检查。超限可缩小输入后重试，失败不覆盖输入。该接口不连接协议平台。
+`labInspect` 接收上述源对象，返回 `inspection` 和可空的 `derived` 文本。HEX 可另传 `physical: true` 来查看单个物理分包，或传 `group` 来重组一组分包。重组时 `text` 每行一帧，预先去掉标题、注释和空行。`group` 为目标帧在这些行中的零基下标，响应的 `rows` 按输入顺序列出命中行的零基下标。单份原文最多 1 MiB UTF-8，Web 请求含封装后还受上传上限约束。单次最多 256 帧、16,384 个字段和 4 MiB 结果，每个宿主最多并行两次检查。超限可缩小输入后重试，失败不覆盖输入。该接口不连接协议平台。
+
+帧结构有效但校验码不匹配时，`labInspect` 保留原始帧并继续生成 `inspection`，返回 `checksumIssues` 数组。每项的 `frame` 是排序去重后在 `inspection.frames` 中的零基下标，单个物理分包固定为 0。`received` 和 `expected` 分别为实收和按原帧计算的校验码。此时 `derived` 为空，调用方须标注校验失败。单帧响应另含 `diagnosis` 诊断报告。
+
+`labCheck` 接收 `{rows: LabSource[]}`，每项使用 `format: "hex"`、该行生效的 `version` 和去掉注释的 `text`。每次 1 至 256 行，合计最多 256 帧、1 MiB UTF-8 原文，与 `labInspect` 共享并发名额。返回与输入等长的数组，成功读出消息头时包含 `messageId`、`serial`、可空的 `packet` 和 `error`。校验失败时保留可读的包序和流水号，`error` 为 `invalidChecksum`。帧结构解析失败的行只返回 `error` 分类，后续行继续检查。单个物理分包仅检查帧，不跨行重组。该接口不返回原文或字段树。
 
 `labPreviewBits` 接收 `{source,path,rawHex,recalculate}`，与 `labInspect` 共用输入限制和两个并发名额。宿主用原文和显式版本重新定位完整字段，不接受客户端指定的字节偏移。`rawHex` 是替换后的整个字段值，按大端顺序保留前导零，不带 `0x`。
 

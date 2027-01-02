@@ -24,8 +24,9 @@ pub use fields::{
     BcdDateTime, ByteReader, decode_bcd, decode_gbk, encode_bcd, encode_gbk, encode_gbk_fixed,
 };
 pub use framing::{
-    DecodeOptions, DecodedFrame, FrameDecoder, decode_datagram, decode_frame, encode_frame,
-    encode_frame_traced, frame_checksum, frame_payload,
+    CapturedFrame, ChecksumMismatch, DecodeOptions, DecodedFrame, FrameDecoder, decode_datagram,
+    decode_frame, encode_frame, encode_frame_traced, frame_checksum, frame_payload,
+    inspect_capture, inspect_capture_frame,
 };
 pub use header::{FrameHeader, PacketInfo, ParsedHeader, WireFormat, decode_header, encode_header};
 pub use inspection::{BodyInterpretation, OpaqueReason, PreparedSend, SendMode};

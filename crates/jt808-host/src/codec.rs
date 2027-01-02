@@ -70,6 +70,10 @@ pub(crate) fn inspect_limited(
     let message = complete.ok_or_else(|| {
         SimulatorError::new(ErrorCategory::IncompleteFrame, "no complete message")
     })?;
+    inspect_message(*message, limit)
+}
+
+pub(crate) fn inspect_message(message: LogicalMessage, limit: usize) -> Result<CodecInspection> {
     let mut fields = Vec::new();
     for (index, frame) in message.frames.iter().enumerate() {
         if let Some(trace) = &frame.trace {
@@ -96,25 +100,29 @@ pub(crate) fn inspect_limited(
             }
         }
     }
-    let (body, error) = match message.interpret_body_limited(true, limit - fields.len()) {
-        BodyInterpretation::Structured { decoded } => {
-            for field in decoded.fields {
-                fields.push(InspectionField {
-                    wire_ranges: message
-                        .wire_ranges(field.span)?
-                        .into_iter()
-                        .map(|mapped| WireFieldRange {
-                            frame: usize::from(mapped.packet_index.saturating_sub(1)),
-                            range: mapped.range,
-                        })
-                        .collect(),
-                    field,
-                });
+    // A physical fragment has no standalone business body.
+    let (body, error) = if message.header.packet.is_some() {
+        (None, None)
+    } else {
+        match message.interpret_body_limited(true, limit - fields.len()) {
+            BodyInterpretation::Structured { decoded } => {
+                for field in decoded.fields {
+                    fields.push(InspectionField {
+                        wire_ranges: message
+                            .wire_ranges(field.span)?
+                            .into_iter()
+                            .map(|mapped| WireFieldRange {
+                                frame: usize::from(mapped.packet_index.saturating_sub(1)),
+                                range: mapped.range,
+                            })
+                            .collect(),
+                        field,
+                    });
+                }
+                (Some(decoded.body), None)
             }
-            (Some(decoded.body), None)
-        }
-        BodyInterpretation::Opaque { error, .. } | BodyInterpretation::Invalid { error, .. } => {
-            (None, Some(error))
+            BodyInterpretation::Opaque { error, .. }
+            | BodyInterpretation::Invalid { error, .. } => (None, Some(error)),
         }
     };
     Ok(CodecInspection {

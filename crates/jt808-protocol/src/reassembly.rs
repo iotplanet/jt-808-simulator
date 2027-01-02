@@ -111,6 +111,58 @@ pub struct LogicalMessage {
 }
 
 impl LogicalMessage {
+    /// Assemble an isolated capture, allowing fixed or index-relative serials.
+    /// Live endpoints continue to use the strict serial identity in Reassembler.
+    pub fn from_capture(mut frames: Vec<DecodedFrame>) -> Result<Self> {
+        let missing = || {
+            SimulatorError::new(ErrorCategory::IncompleteFrame, "incomplete capture")
+                .at("header.packet")
+        };
+        frames.sort_by_key(|f| f.header.header.packet.map(|p| p.index));
+        let first = &frames.first().ok_or_else(missing)?.header.header;
+        let Some(packet) = first.packet else {
+            if frames.len() != 1 {
+                return Err(SimulatorError::new(
+                    ErrorCategory::Configuration,
+                    "inspect one logical message at a time",
+                ));
+            }
+            return Ok(assemble(frames));
+        };
+        let (mut fixed, mut incremental) = (true, true);
+        for frame in &frames {
+            let header = &frame.header.header;
+            let part = header.packet.ok_or_else(missing)?;
+            part.validate()?;
+            fixed &= header.serial_number == first.serial_number;
+            incremental &= header.serial_number.wrapping_sub(part.index - 1)
+                == first.serial_number.wrapping_sub(packet.index - 1);
+            if (!fixed && !incremental)
+                || part.total != packet.total
+                || header.message_id != first.message_id
+                || header.phone_number != first.phone_number
+                || !same_metadata(first, header)
+            {
+                return Err(conflict("inconsistent capture metadata or serials", frame));
+            }
+        }
+        for pair in frames.windows(2) {
+            if pair[0].header.header.packet == pair[1].header.header.packet
+                && pair[0].wire != pair[1].wire
+            {
+                return Err(conflict(
+                    "different bytes for the same packet index",
+                    &pair[1],
+                ));
+            }
+        }
+        frames.dedup_by_key(|f| f.header.header.packet);
+        if frames.len() != usize::from(packet.total) {
+            return Err(missing());
+        }
+        Ok(assemble(frames))
+    }
+
     pub fn decode_body(&self) -> Result<DecodedBody> {
         if self.header.encryption != 0 {
             return Err(SimulatorError::new(

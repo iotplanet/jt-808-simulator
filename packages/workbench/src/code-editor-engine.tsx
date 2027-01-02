@@ -15,9 +15,13 @@ import type {CodeLanguage} from './code-editor-utils';
 import {useWorkbenchTranslation} from './localization-react';
 import {editorPhrases,refreshSearchPanelLanguage} from './code-editor-phrases';
 
+import type {CodeEditorProps} from './code-editor';
+import {showHints} from './packet-hints';
+import {packetExtensions,markPackets} from './packet-editor';
 import {hexLanguage} from './hex-language';
 
 interface Props {
+  packets?:CodeEditorProps['packets'];
   maxBytes?:number;onOverflow?:()=>void;
   value:string;label:string;stateId:string;language:CodeLanguage;readOnly:boolean;wrap:boolean;
   onChange:(value:string)=>void;
@@ -25,17 +29,43 @@ interface Props {
   onPosition:(line:number,column:number)=>void;
   onFormat:()=>void;
 }
-export default memo(function CodeEditorEngine({value,label,stateId,maxBytes,onOverflow,language,readOnly,wrap,onChange,onReady,onPosition,onFormat}:Props){
+export default memo(function CodeEditorEngine({value,packets,label,stateId,maxBytes,onOverflow,language,readOnly,wrap,onChange,onReady,onPosition,onFormat}:Props){
   const context=useViewContext(),viewRef=useRef<EditorView|null>(null),restoreFrame=useRef(0);
   const stateKey=`editor:${language}:${stateId}`;
   const {language:locale}=useWorkbenchTranslation();
   const saved=useMemo(()=>context?.store.read<{json:Record<string,unknown>;top:number;left:number}>(context.scope,stateKey)?.value,[context,stateKey]);
   const fields=useMemo(()=>({history:historyField,fold:foldState}),[]);
   const initialState=useMemo(()=>saved?.json.doc===value?{json:saved.json,fields}:undefined,[]);
-  const created=useCallback((view:EditorView)=>{viewRef.current=view;onReady(view);if(initialState&&saved){view.scrollDOM.scrollTop=saved.top;view.scrollDOM.scrollLeft=saved.left;restoreFrame.current=requestAnimationFrame(()=>{restoreFrame.current=0;view.scrollDOM.scrollTop=saved.top;view.scrollDOM.scrollLeft=saved.left;});}},[onReady,initialState,saved]);
+  const control=useRef(packets);control.current=packets;
+  const created=useCallback((view:EditorView)=>{
+    viewRef.current=view;
+    // The editor can mount after the React effects below. Recover transient
+    // decorations from the open document, outside CodeMirror's undo history.
+    const packet=control.current;
+    if(packet)view.dispatch({effects:[
+      markPackets.of(packet.lines??[]),
+      showHints.of({hints:packet.hints,visible:packet.visible}),
+    ]});
+    onReady(view);
+    if(initialState&&saved){
+      view.scrollDOM.scrollTop=saved.top;view.scrollDOM.scrollLeft=saved.left;
+      restoreFrame.current=requestAnimationFrame(()=>{
+        restoreFrame.current=0;view.scrollDOM.scrollTop=saved.top;view.scrollDOM.scrollLeft=saved.left;
+      });
+    }
+  },[onReady,initialState,saved]);
   useLayoutEffect(()=>()=>{cancelAnimationFrame(restoreFrame.current);const view=viewRef.current;if(view&&context)context.store.write(context.scope,stateKey,{json:view.state.toJSON(fields),top:view.scrollDOM.scrollTop,left:view.scrollDOM.scrollLeft},maxBytes?'state':'data');},[context,stateKey,fields,maxBytes]);
   const theme=useResolvedTheme();
   const overflow=useRef(onOverflow);overflow.current=onOverflow;
+  const hints=packets?.hints,visible=packets?.visible??false;
+  const notebook=!!packets;
+  const marked=packets?.lines;
+  useEffect(()=>{
+    if(notebook)viewRef.current?.dispatch({effects:markPackets.of(marked??[])});
+  },[notebook,marked]);
+  useEffect(()=>{
+    if(notebook)viewRef.current?.dispatch({effects:showHints.of({hints,visible})});
+  },[notebook,hints,visible,locale]);
   const extensions=useMemo(()=>[
     ...(maxBytes?[EditorState.changeFilter.of(tr=>{
       if(!tr.docChanged||new TextEncoder().encode(tr.newDoc.toString()).length<=maxBytes)return true;
@@ -50,14 +80,14 @@ export default memo(function CodeEditorEngine({value,label,stateId,maxBytes,onOv
     EditorView.updateListener.of(refreshSearchPanelLanguage),
     EditorView.contentAttributes.of({'aria-label':label,'aria-readonly':String(readOnly),spellcheck:'false',autocapitalize:'off',autocorrect:'off'}),
     ...(wrap?[EditorView.lineWrapping]:[]),
-    ...(language==='json'?[json(),...(!readOnly?[linter(view=>{const errors:ParseError[]=[];parseTree(view.state.doc.toString(),errors,{allowTrailingComma:false,disallowComments:true});return errors.map(error=>({from:error.offset,to:Math.min(view.state.doc.length,error.offset+error.length),severity:'error' as const,message:translate('editors:jsonSyntax',{code:printParseErrorCode(error.error)})}));},{delay:500})]:[])]:language==='hex'?[hexLanguage]:[]),
+    ...(language==='json'?[json(),...(!readOnly?[linter(view=>{const errors:ParseError[]=[];parseTree(view.state.doc.toString(),errors,{allowTrailingComma:false,disallowComments:true});return errors.map(error=>({from:error.offset,to:Math.min(view.state.doc.length,error.offset+error.length),severity:'error' as const,message:translate('editors:jsonSyntax',{code:printParseErrorCode(error.error)})}));},{delay:500})]:[])]:notebook?packetExtensions((line,group)=>control.current?.run(line,group),backwards=>control.current?.jump(backwards)??false):language==='hex'?[hexLanguage]:[]),
     ...(!readOnly&&language==='json'?[keymap.of([{key:'Mod-Shift-f',run:()=>{onFormat();return true;}}])]:[]),
-  ],[maxBytes,theme,label,language,locale,readOnly,wrap,onFormat]);
+  ],[notebook,maxBytes,theme,label,language,locale,readOnly,wrap,onFormat]);
   const basicSetup=useMemo<BasicSetupOptions>(()=>({
-    lineNumbers:true,foldGutter:language==='json',highlightActiveLine:!readOnly,highlightActiveLineGutter:!readOnly,
+    lineNumbers:true,foldGutter:notebook||language==='json',highlightActiveLine:!readOnly,highlightActiveLineGutter:!readOnly,
     bracketMatching:language==='json',closeBrackets:!readOnly&&language==='json',autocompletion:false,
     indentOnInput:language==='json',history:!readOnly,highlightSelectionMatches:true,
-  }),[language,readOnly]);
+  }),[language,readOnly,notebook]);
   const updated=useCallback((update:ViewUpdate)=>{
     if(update.selectionSet||update.docChanged){const head=update.state.selection.main.head,line=update.state.doc.lineAt(head);onPosition(line.number,head-line.from+1);}
   },[onPosition]);

@@ -1,5 +1,6 @@
 import {errorMessage} from './localization';
 import {lazy,memo,Suspense,useCallback,useEffect,useId,useRef,useState} from 'react';
+import type {PacketHints} from './lab-packets';
 import type {EditorView} from '@codemirror/view';
 import {Binary,Braces,Check,Copy,FileCode2,LockKeyhole,Search,TextQuote,WrapText} from 'lucide-react';
 import {Button} from './ui';
@@ -27,9 +28,10 @@ export interface CodeEditorProps {
   actions?:React.ReactNode;
   editorRef?:React.RefObject<EditorView|null>;
   hidden?:boolean;
+  packets?:{run:(line:number,group:boolean)=>void;lines?:readonly number[];hints?:PacketHints;visible:boolean;jump:(backwards:boolean)=>boolean};
 }
 
-export const CodeEditor=memo(function CodeEditor({value,label,actions,editorRef,hidden,stateId,autoFocus,maxBytes,onOverflow,language='json',onChange,readOnly=false,rows=14,filename,className='',fill=false}:CodeEditorProps){
+export const CodeEditor=memo(function CodeEditor({value,label,actions,packets,editorRef,hidden,stateId,autoFocus,maxBytes,onOverflow,language='json',onChange,readOnly=false,rows=14,filename,className='',fill=false}:CodeEditorProps){
   const generated=useId(),identity=stateId??generated;
   const {t}=useWorkbenchTranslation();
   const editor=useRef<EditorView|null>(null);
@@ -75,7 +77,7 @@ export const CodeEditor=memo(function CodeEditor({value,label,actions,editorRef,
     </div></header>
     <div className="code-editor-body" style={fill?undefined:{height:`${Math.max(readOnly?2:5,Math.min(rows,28))*21+16}px`}}>
       <Suspense fallback={<pre className="code-editor-loading" aria-busy="true">{value.slice(0,65536)||t('editors:loading')}</pre>}>
-        <EditorEngine key={`${language}:${identity}`} stateId={identity} {...{value,label,language,readOnly,wrap,maxBytes,onOverflow}} onChange={changed} onReady={ready} onPosition={moved} onFormat={formatJson}/>
+        <EditorEngine key={`${language}:${identity}`} stateId={identity} {...{value,label,language,readOnly,wrap,maxBytes,onOverflow,packets}} onChange={changed} onReady={ready} onPosition={moved} onFormat={formatJson}/>
       </Suspense>
     </div>
     <footer className="code-editor-status"><span>{readOnly?t('editors:preview'):t('editors:position',position)}</span><span>{t('editors:characters',{count:value.length})}</span><span className="code-editor-status-end">{language==='hex'?t('editors:rawBytes'):'UTF-8'}{!readOnly&&language==='json'?t('editors:indentation'):''}</span></footer>

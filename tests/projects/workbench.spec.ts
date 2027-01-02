@@ -3197,3 +3197,218 @@ test('protocol lab pins isolate snapshots, diagnostics and new runs within a doc
  await expect(pane.locator('.codec-result-context')).toContainText('0x8001');
  expect(errors).toEqual([]);
 });
+
+const registrationParts=[
+  '7E010060240100000000000000000001000000030001000B00026964393837363534333231747970653030313233343536373831323334353637527E',
+  '7E010060240100000000000000000001000100030002383837363534333231494430303030313233343536373831323334353637383837363534407E',
+  '7E0100600E010000000000000000000100020003000333323101544553542D3030303031567E',
+ ];
+
+test('protocol lab packet notebook runs, pins, folds and reassembles the selected section',async({page})=>{
+ page.setDefaultTimeout(5500);
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ await register(page,'packets-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ const pane=page.locator('.codec-result-pane');
+ const parts=registrationParts;
+ const ack='7e 80010005000000000001002A0029020000847E';
+ const text=['### 平台通用应答','# @version 2013',ack+'  // 定位上报成功','',
+  '### 终端注册','# @version 2019','# 流水号逐包递增',...parts].join('\n');
+ await editor.fill(text);
+ const run=(line:number)=>page.locator('[data-packet-line="'+line+'"]');
+ await expect(page.locator('[data-packet-line]')).toHaveCount(4);
+ await run(3).click();
+ await expect(pane.locator('.codec-result-context')).toContainText('0x8001');
+ await click('固定结果');
+ await run(9).click();
+ await expect(pane).toContainText('当前为分包 2/3');
+ await expect(pane.locator('.field-row').first()).toBeVisible();
+ await editor.press('ControlOrMeta+Shift+Enter');
+ await expect(pane.locator('.lab-parts')).toContainText('递增流水');
+ await expect(pane.locator('.codec-result-context')).toContainText('86 B');
+ await expect(editor.locator('.cm-packet-result')).toHaveCount(3);
+ await pane.locator('.lab-part-bar button').last().click();
+ await expect(pane.locator('.lab-parts')).toContainText('第 10 行');
+ await expect(pane.locator('.lab-parts')).toContainText('14 B');
+ await click('检查区块');
+ await expect(editor.locator('[data-check=packet]')).toHaveCount(3);
+ await page.locator('.lab-editor').screenshot({path:'artifacts/ui/lab-notebook.png',animations:'disabled'});
+ await click('固定结果');
+ await pane.getByRole('tab',{name:'#1 · 0x8001'}).click();
+ await click('从固定结果新建原文副本');await expect(editor).toHaveText(ack);
+ await click('解码 Hex');await expect(pane.locator('.codec-result-context')).toContainText('2013');
+ await page.getByRole('tab',{name:'未命名-1.hex',exact:true}).click();
+ await expect(run(9)).toBeVisible();
+ await page.locator('.lab-editor .cm-foldGutter span:visible').first().click();
+ await expect(run(3)).toHaveCount(0);await expect(run(8)).toBeVisible();
+ await page.locator('.cm-foldPlaceholder').first().click();
+ await run(8).click();await editor.press('ControlOrMeta+/');
+ await expect(run(8)).toHaveCount(0);await run(9).click();await click('重组分包');
+ await expect(page.locator('.lab-editor')).toContainText('已找到 2/3 包');
+ await editor.press('ControlOrMeta+z');await expect(run(8)).toBeVisible();
+ await editor.press('ControlOrMeta+Enter');await expect(pane).toContainText('当前为分包');
+ await click('保存');await click('确认');await expect(page.locator('.lab-status')).toHaveText('已保存');
+ expect(errors).toEqual([]);
+});
+
+
+test('protocol lab keeps packet metadata and decodes fields when a captured checksum is wrong',async({page})=>{
+ page.setDefaultTimeout(6000);
+ await register(page,'checksum-preview-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ const pane=page.locator('.codec-result-pane');
+ const source=['### 注册分包','# @version 2019',...registrationParts].join('\n').replace(/567E$/,'577E');
+ await editor.fill(source);
+ await click('检查全文');
+ await expect(editor.locator('[data-check=error]')).toHaveAttribute('data-packet-hint',/分包 3\/3 · 校验码不匹配$/);
+ await page.locator('[data-packet-line="5"]').click();
+ await expect(pane).toContainText('分包 3/3 · 校验码不匹配 · 当前 57，原帧应为 56');
+ await expect(pane.locator('.field-row').first()).toBeVisible();
+ await click('重组分包');
+ await expect(pane.locator('.lab-part-bar button[data-error=true]')).toHaveCount(1);
+ await expect(pane).toContainText('分包 3/3 · 第 5 行 · 校验码不匹配');
+ await expect(pane.locator('.codec-result-context')).toContainText('86 B');
+ await click('定位校验码');
+ await expect(pane.locator('.lab-parts')).toContainText('#3/3');
+ await expect(pane.locator('.hex-byte.highlight')).toHaveText(['57']);
+ await expect(pane.getByText('新建 JSON 副本')).toHaveCount(0);
+ await page.locator('.lab-editor').screenshot({path:'artifacts/ui/lab-checksum.png',animations:'disabled'});
+ await click('固定结果');
+ await editor.fill('# @version 2013\n7E80010005000000000001002A0029020000857E');
+ await click('解码 Hex');
+ await expect(pane).toContainText('当前 85，原帧应为 84');
+ await expect(pane.getByRole('tree')).toBeVisible();
+ await pane.getByRole('tab',{name:'报文诊断',exact:true}).click();
+ await click('预览修复');
+ await expect(pane.locator('.cm-changedText').first()).toBeVisible();
+ await pane.getByRole('tab',{name:'#1 · 0x0100'}).click();
+ await expect(pane).toContainText('分包 3/3 · 第 5 行 · 校验码不匹配');
+ await expect(pane.locator('.hex-byte.highlight')).toHaveText(['57']);
+});
+
+test('protocol lab packet notebook preserves annotations across grid changes, saves and reloads',async({page})=>{
+ page.setDefaultTimeout(6000);
+ await register(page,'notes-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ const source='### 测试\n# @version 2013\n7E 7D 03 7E  // 错误转义\n\n7e 80010005000000000001002A0029020000847E # 应答';
+ await editor.fill(source);
+ await page.locator('[data-packet-line="3"]').click();
+ await expect(page.locator('.lab-editor')).toContainText('转义无效');
+ await click('固定结果');
+ await page.locator('[data-packet-line="5"]').click();
+ await expect(page.locator('.codec-result-context')).toContainText('0x8001');
+ await click('网格');
+ const grid=page.locator('.hex-source');
+ await grid.locator('.hex-byte[data-byte="1"]').click();
+ await grid.getByRole('textbox',{name:'输入 HEX 字节'}).fill('88');
+ await click('应用字节修改');await click('文本');
+ await expect(editor).toHaveText(source.replace('8001','8801'),{useInnerText:true});
+ await editor.press('ControlOrMeta+z');await expect(editor).toHaveText(source,{useInnerText:true});
+ await click('保存');await page.getByRole('dialog').getByRole('textbox').fill('多行报文');await click('确认');
+ await expect(page.locator('.lab-status')).toHaveText('已保存');
+ await click('关闭标签：多行报文');await page.locator('.lab-node').first().click();
+ await expect(editor).toHaveText(source,{useInnerText:true});
+ await choose(page,'主题','light');await page.setViewportSize({width:640,height:800});
+ if(await page.locator('.lab-library').isVisible())await click('协议实验室');
+ await page.locator('[data-packet-line="5"]').click();
+ await expect(page.locator('.codec-result-context')).toBeVisible();
+ await expectFit(page);await click('输入');await expectFit(page);
+});
+
+test('protocol lab inline hints check sections without uploading drafts or replacing pinned results',async({page,context})=>{
+ page.setDefaultTimeout(6000);
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ await register(page,'hints-'+Date.now());
+ const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('协议实验室');await click('新建 HEX 报文');
+ const requests:{operation:string;input:{rows:unknown[]}}[]=[];
+ page.on('request',req=>{
+  if(req.url().endsWith('/api/v1/rpc')&&req.method()==='POST'){
+   const data=req.postDataJSON();
+   if(['labCheck','labInspect','labDiagnose'].includes(data.operation))requests.push(data);
+  }
+ });
+ const editor=page.getByRole('textbox',{name:'原始 Hex',exact:true});
+ const pane=page.locator('.codec-result-pane');
+ const status=page.locator('.lab-checks [role=status]');
+ const ack='7E80010005000000000001002A0029020000847E';
+ const part='7E010060240100000000000000000001000000030001000B00026964393837363534333231747970653030313233343536373831323334353637527E';
+ const text=['### 平台通用应答','# @version 2013',ack+'  // 成功',ack.replace('847E','857E'),'',
+  '### 终端注册','# @version 2019',part,'7E 7D 03 7E'].join('\n');
+ await editor.fill(text);
+ await expect(editor.locator('[data-check=preview]')).toHaveCount(3);
+ await expect(editor.locator('[data-check=preview]').first()).toHaveAttribute('data-packet-hint',/0x8001/);
+ await expect(editor).toHaveText(text,{useInnerText:true});
+ expect(requests).toEqual([]);
+ await page.locator('[data-packet-line="3"]').click();await click('固定结果');
+ const pin=pane.getByRole('tab',{name:'#1 · 0x8001'});
+ await click('检查区块');
+ await expect(status).toHaveText('区块 2 行 · 1 异常');
+ expect(requests.at(-1)?.input.rows).toEqual([ack,ack.replace('847E','857E')].map(text=>({text,format:'hex',version:'2013'})));
+ await expect(editor.locator('[data-check=error]')).toHaveAttribute('data-packet-hint',/校验码不匹配/);
+ await click('检查全文');
+ await expect(status).toHaveText('全文 4 行 · 2 异常');
+ await page.keyboard.press('F8');
+ await expect(editor.locator('.cm-activeLine')).toHaveAttribute('data-packet-hint',/校验码不匹配/);
+ await expect(editor.locator('[data-check=packet]')).toHaveAttribute('data-packet-hint',/2019 · 分包 1\/3/);
+ await expect(editor.locator('[data-check=ok]')).toHaveAttribute('data-packet-hint',/2013 · ✓/);
+ // Hints sit above the first byte, even for wrapped packets and short errors.
+ const positions=await editor.locator('[data-packet-hint]').evaluateAll(lines=>lines.map(line=>{
+  const first=document.createTreeWalker(line,NodeFilter.SHOW_TEXT).nextNode()!;
+  const range=document.createRange();
+  range.setStart(first,0);range.setEnd(first,1);
+  const byte=range.getBoundingClientRect();
+  return {x:byte.left,offset:byte.top-line.getBoundingClientRect().top};
+ }));
+ expect(positions).toHaveLength(4);
+ expect(positions.every(p=>p.offset>=15&&Math.abs(p.x-positions[0].x)<1)).toBe(true);
+ await expect(pin).toHaveAttribute('aria-selected','true');
+ await editor.press('ControlOrMeta+Home');
+ await page.locator('.lab-editor .cm-foldGutter span:visible').first().click();
+ await expect(page.locator('[data-packet-line="4"]')).toHaveCount(0);
+ await editor.press('F8');
+ const active=editor.locator('.cm-activeLine');
+ await expect(active).toHaveAttribute('data-packet-hint',/校验码不匹配/);
+ await editor.press('F8');await expect(active).toHaveAttribute('data-packet-hint',/转义无效/);
+ await editor.press('F8');await expect(active).toHaveAttribute('data-packet-hint',/校验码不匹配/);
+ await editor.press('Shift+F8');await expect(active).toHaveAttribute('data-packet-hint',/转义无效/);
+ await click('上一个异常');await expect(active).toHaveAttribute('data-packet-hint',/校验码不匹配/);
+ await expect(pin).toHaveAttribute('aria-selected','true');
+ await page.locator('.lab-editor').screenshot({path:'artifacts/ui/lab-hints.png',animations:'disabled'});
+ await context.grantPermissions(['clipboard-write','clipboard-read']);
+ await editor.press('ControlOrMeta+a');await editor.press('ControlOrMeta+c');
+ await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe(text);
+ await editor.press('ArrowLeft');
+ await click('行内提示');await expect(editor.locator('[data-packet-hint]')).toHaveCount(0);
+ await click('行内提示');await expect(editor.locator('[data-check=error]')).toHaveCount(2);
+ expect(requests.map(r=>r.operation)).toEqual(['labInspect','labCheck','labCheck']);
+ await click('新建 HEX 报文');
+ await expect(status).toBeEmpty();
+ await editor.fill(['# @version 2020',part,'### 有效区块','# @version 2013',ack].join('\n'));
+ await click('检查全文');
+ await expect(editor.locator('[data-check=error]')).toHaveAttribute('data-packet-hint',/版本无效/);
+ await expect(editor.locator('[data-check=ok]')).toHaveCount(1);
+ expect(requests.at(-1)?.input.rows).toEqual([{text:ack,format:'hex',version:'2013'}]);
+ await choose(page,'编辑器协议版本','2013');
+ await expect(status).toBeEmpty();
+ await page.getByRole('tab',{name:'未命名-1.hex',exact:true}).click();
+ await expect(status).toHaveText('全文 4 行 · 2 异常');
+ await expect(editor.locator('[data-check=error]')).toHaveCount(2);
+ await expect(pin).toHaveAttribute('aria-selected','true');
+ expect(requests.map(r=>r.operation)).toEqual(['labInspect','labCheck','labCheck','labCheck']);
+ await choose(page,'主题','light');await page.setViewportSize({width:640,height:800});
+ if(await page.locator('.lab-library').isVisible())await click('协议实验室');
+ if(!await editor.isVisible())await click('输入');
+ await expectFit(page);await expect(editor.locator('[data-check=error]')).toHaveCount(2);
+ await page.locator('.codec-input-pane').screenshot({path:'artifacts/ui/lab-hints-light.png',animations:'disabled'});
+ await editor.fill(ack);
+ await expect(editor.locator('[data-check=error]')).toHaveCount(0);
+ await expect(status).toBeEmpty();
+ expect(errors).toEqual([]);
+});

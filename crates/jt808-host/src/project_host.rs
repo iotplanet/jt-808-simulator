@@ -62,7 +62,17 @@ pub struct ProjectHost {
 )]
 pub enum ProjectCall {
     LabLibrary(LabLibrary),
-    LabInspect(crate::lab::Source),
+    LabInspect {
+        format: crate::lab::Format,
+        version: ProtocolVersion,
+        text: String,
+        #[serde(default)]
+        physical: bool,
+        group: Option<usize>,
+    },
+    LabCheck {
+        rows: Vec<crate::lab::Source>,
+    },
     LabDiagnose(crate::lab::Source),
     LabPreviewBits {
         source: crate::lab::Source,
@@ -391,7 +401,25 @@ impl ProjectHost {
                 | ProjectCall::LegacyClaim { .. }
         );
         let result = match request {
-            ProjectCall::LabInspect(source) => crate::lab::inspect(source).await,
+            ProjectCall::LabInspect {
+                format,
+                version,
+                text,
+                physical,
+                group,
+            } => {
+                crate::lab::inspect(
+                    crate::lab::Source {
+                        format,
+                        version,
+                        text,
+                    },
+                    physical,
+                    group,
+                )
+                .await
+            }
+            ProjectCall::LabCheck { rows } => crate::lab::check(rows).await,
             ProjectCall::LabDiagnose(source) => crate::lab::diagnose(source).await,
             ProjectCall::LabPreviewBits {
                 source,

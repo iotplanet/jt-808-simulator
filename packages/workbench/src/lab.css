@@ -46,3 +46,39 @@
 .lab-editor .lab-diagnosis>header .wb-button+.lab-pin {margin-inline-start:0}
 .lab-editor .wb-button.lab-pin {color:var(--muted)}
 .lab-editor .wb-button.lab-pin:hover {color:var(--accent)}
+
+/* The caret and the inspected packet can be on different lines. */
+.lab-editor .cm-packet-runs {width:20px}
+.lab-editor .cm-packet-runs button {display:block;width:20px;height:21px;font:12px/21px system-ui;cursor:pointer;color:var(--success);border-radius:5px}
+.lab-editor .cm-packet-runs button:hover {background:var(--success-soft);color:var(--success-soft-foreground)}
+.lab-editor .cm-line.cm-packet-result {background:color-mix(in srgb,var(--accent) 9%,transparent);box-shadow:inset 2px 0 var(--accent)}
+.lab-keys {display:grid;grid-template-columns:auto auto;align-items:center;gap:8px 14px;text-align:left;margin-top:12px}
+.lab-keys code {font:11px/1.6 var(--editor-font);color:var(--foreground);border-radius:5px;padding:2px 7px;background:var(--background);border:1px solid var(--separator);justify-self:end}
+.lab-parts {display:grid;gap:5px;flex:none;padding:7px 12px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.lab-parts>div {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lab-parts b {color:var(--accent)}
+.lab-parts .lab-part-bar {gap:2px;flex-wrap:nowrap;overflow-x:auto}
+.lab-part-bar button {flex:1 0 0;min-width:8px;cursor:pointer;height:10px;border-radius:3px;background:color-mix(in srgb,var(--accent) 32%,transparent)}
+.lab-part-bar button:hover {background:var(--success)}
+.lab-part-bar button[aria-pressed=true] {background:var(--accent)}
+.lab-part-bar button[data-error=true] {background:color-mix(in srgb,var(--danger) 62%,transparent)}
+.lab-part-bar button[data-error=true]:is(:hover,[aria-pressed=true]) {background:var(--danger)}
+.lab-part-bar button:focus-visible {outline:1px solid var(--foreground);outline-offset:-1px}
+
+/* Keep the first byte aligned with wrapped bytes regardless of hint length. */
+.lab-editor .cm-line[data-packet-hint]::before {
+ content:attr(data-packet-hint);display:block;width:fit-content;max-width:100%;padding:0 6px;
+ color:var(--muted);background:color-mix(in srgb,currentColor 8%,transparent);
+ border-radius:5px;font:11px/17px var(--editor-font);
+ user-select:none;white-space:normal;overflow-wrap:anywhere;cursor:help
+}
+.lab-editor .cm-line[data-check=ok]::before {color:color-mix(in srgb,var(--success) 78%,var(--foreground))}
+.lab-editor .cm-line[data-check=packet]::before {color:var(--accent)}
+.lab-editor .cm-line[data-check=error]::before {color:color-mix(in srgb,var(--danger) 78%,var(--foreground))}
+.lab-editor .cm-line[data-check=error] {box-shadow:inset 2px 0 var(--danger)}
+.lab-checks {display:flex;align-items:center;flex-wrap:wrap;gap:2px;flex:none;padding:2px 6px;background:var(--editor-background);border-top:1px solid var(--separator)}
+.lab-checks .wb-button {font-size:11px;gap:4px;padding-inline:5px;height:26px;min-width:0}
+.lab-checks .wb-button[data-icon-only=true] {width:24px;color:var(--muted)}
+.lab-checks .wb-button[aria-pressed=true] {color:var(--accent)}
+.lab-checks span[role=status] {font-size:11px;color:var(--success);font-variant-numeric:tabular-nums;margin-inline-start:auto;padding-inline:4px}
+.lab-checks span[data-error=true] {color:var(--danger)}

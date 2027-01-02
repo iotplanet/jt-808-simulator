@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 #[path = "lab_inspect.rs"]
 mod inspector;
-pub(crate) use inspector::{diagnose, inspect};
+pub(crate) use inspector::{check, diagnose, inspect};
 #[path = "lab_bits.rs"]
 mod bits;
 pub(crate) use bits::preview;

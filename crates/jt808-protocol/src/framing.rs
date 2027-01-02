@@ -100,7 +100,30 @@ pub(crate) fn unescape(
 }
 
 pub fn decode_frame(wire: &[u8], options: DecodeOptions) -> Result<DecodedFrame> {
-    let parse = || -> Result<DecodedFrame> {
+    parse_frame(wire, options, true).map(|capture| capture.frame)
+}
+
+/// Offline inspection only. Retain the received checksum and its exact wire
+/// offsets, even when the expected byte would have a different escape width.
+/// Never use a frame with a mismatch for live protocol processing.
+#[derive(Debug)]
+pub struct CapturedFrame {
+    pub frame: DecodedFrame,
+    pub mismatch: Option<ChecksumMismatch>,
+}
+
+pub fn inspect_capture_frame(wire: &[u8], options: DecodeOptions) -> Result<CapturedFrame> {
+    parse_frame(wire, options, false)
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct ChecksumMismatch {
+    pub received: u8,
+    pub expected: u8,
+}
+
+fn parse_frame(wire: &[u8], options: DecodeOptions, strict: bool) -> Result<CapturedFrame> {
+    let parse = || -> Result<CapturedFrame> {
         if wire.len() > options.max_wire_bytes {
             return Err(SimulatorError::new(
                 ErrorCategory::Capacity,
@@ -116,14 +139,19 @@ pub fn decode_frame(wire: &[u8], options: DecodeOptions) -> Result<DecodedFrame>
             .at("frame"));
         }
         let (data, wire_map) = unescape(wire, options.trace).map_err(bad_escape)?;
-        if data.is_empty() || frame_checksum(&data) != 0 {
-            return Err(SimulatorError::new(
+        let invalid_checksum = || {
+            SimulatorError::new(
                 ErrorCategory::InvalidChecksum,
                 "frame XOR checksum mismatch",
             )
-            .at("frame.checksum"));
+            .at("frame.checksum")
+        };
+        let (&received, payload) = data.split_last().ok_or_else(invalid_checksum)?;
+        let expected = frame_checksum(payload);
+        let mismatch = (received != expected).then_some(ChecksumMismatch { received, expected });
+        if strict && mismatch.is_some() {
+            return Err(invalid_checksum());
         }
-        let payload = &data[..data.len() - 1];
         let header = decode_header(payload, options.version)?;
         let body = &payload[header.header_length..];
         if body.len() != usize::from(header.body_length) {
@@ -147,12 +175,15 @@ pub fn decode_frame(wire: &[u8], options: DecodeOptions) -> Result<DecodedFrame>
         } else {
             None
         };
-        Ok(DecodedFrame {
-            header,
-            body: body.to_vec().into(),
-            wire: wire.to_vec().into(),
-            unescaped: data.into(),
-            trace,
+        Ok(CapturedFrame {
+            mismatch,
+            frame: DecodedFrame {
+                header,
+                body: body.to_vec().into(),
+                wire: wire.to_vec().into(),
+                unescaped: data.into(),
+                trace,
+            },
         })
     };
     parse().map_err(|e| e.with_raw(&wire[..wire.len().min(options.max_wire_bytes)]))
@@ -199,13 +230,20 @@ impl FrameDecoder {
         })
     }
     pub fn push(&mut self, input: &[u8]) -> Vec<Result<DecodedFrame>> {
+        self.collect_frames(input, decode_frame)
+    }
+    fn collect_frames<T>(
+        &mut self,
+        input: &[u8],
+        parse: impl Fn(&[u8], DecodeOptions) -> Result<T>,
+    ) -> Vec<Result<T>> {
         let mut output = Vec::new();
         for byte in input.iter().copied() {
             if byte == 0x7e {
                 if self.buffer.len() > 1 {
                     if self.buffer.len() < self.options.max_wire_bytes {
                         self.buffer.push(byte);
-                        output.push(decode_frame(&self.buffer, self.options));
+                        output.push(parse(&self.buffer, self.options));
                     } else {
                         output.push(Err(self.capacity_error()));
                     }
@@ -251,8 +289,22 @@ impl FrameDecoder {
 
 /// A fresh collector per datagram prevents joining unrelated UDP fragments.
 pub fn decode_datagram(input: &[u8], options: DecodeOptions) -> Result<Vec<Result<DecodedFrame>>> {
+    datagram(input, options, decode_frame)
+}
+
+/// Offline diagnostics only. A checksum mismatch is reported alongside the
+/// original physical frame. All structural checks remain mandatory.
+pub fn inspect_capture(input: &[u8], options: DecodeOptions) -> Result<Vec<Result<CapturedFrame>>> {
+    datagram(input, options, inspect_capture_frame)
+}
+
+fn datagram<T>(
+    input: &[u8],
+    options: DecodeOptions,
+    parse: impl Fn(&[u8], DecodeOptions) -> Result<T>,
+) -> Result<Vec<Result<T>>> {
     let mut decoder = FrameDecoder::new(options)?;
-    let mut frames = decoder.push(input);
+    let mut frames = decoder.collect_frames(input, parse);
     if let Some(error) = decoder.finish() {
         frames.push(Err(error));
     }
