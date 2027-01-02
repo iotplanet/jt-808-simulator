@@ -56,6 +56,9 @@
     }
   },
   "lab": {
+    "link": "報文聯動",
+    "linkHint": "報文聯動 · 在 HEX 原文、位元組網格和欄位之間同步定位",
+    "linkPaused": "報文聯動已暫停 · 原文或版本已變更，請重新解碼",
     "inlay": "行內提示",
     "unverified": "訊息 ID 預覽，尚未檢查",
     "checkSection": "檢查區塊",

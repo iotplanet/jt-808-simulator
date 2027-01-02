@@ -1,3 +1,4 @@
+import type {PacketLink} from './packet-link';
 import {errorMessage} from './localization';
 import {lazy,memo,Suspense,useCallback,useEffect,useId,useRef,useState} from 'react';
 import type {PacketHints} from './lab-packets';
@@ -28,7 +29,7 @@ export interface CodeEditorProps {
   actions?:React.ReactNode;
   editorRef?:React.RefObject<EditorView|null>;
   hidden?:boolean;
-  packets?:{run:(line:number,group:boolean)=>void;lines?:readonly number[];hints?:PacketHints;visible:boolean;jump:(backwards:boolean)=>boolean};
+  packets?:{link?:PacketLink;run:(line:number,group:boolean)=>void;lines?:readonly number[];hints?:PacketHints;visible:boolean;jump:(backwards:boolean)=>boolean};
 }
 
 export const CodeEditor=memo(function CodeEditor({value,label,actions,packets,editorRef,hidden,stateId,autoFocus,maxBytes,onOverflow,language='json',onChange,readOnly=false,rows=14,filename,className='',fill=false}:CodeEditorProps){

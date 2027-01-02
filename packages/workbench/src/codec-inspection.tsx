@@ -1,4 +1,5 @@
-import {useMemo,useState} from 'react';
+import type {PacketLink} from './packet-link';
+import {useEffect,useLayoutEffect,useMemo,useState} from 'react';
 import {Chip} from '@heroui/react/chip';
 import {Drawer} from '@heroui/react/drawer';
 import {Table} from '@heroui/react/table';
@@ -31,7 +32,7 @@ export function CodecSupportButton({capabilities}:{capabilities?:Capabilities}){
  </>;
 }
 
-export function CodecTrace({edit,inspection,selected,frame,view,cursor,setCursor,onSelect,onFrame,onView}:{edit?:(word:BitWord)=>void;cursor?:Cursor;setCursor:(cursor:Cursor|undefined)=>void;inspection:CodecInspection;selected?:TraceField;frame:number;view:string;onSelect:(field:TraceField|undefined)=>void;onFrame:(frame:number)=>void;onView:(view:string)=>void}){
+export function CodecTrace({link,edit,inspection,selected,frame,view,cursor,setCursor,onSelect,onFrame,onView}:{link?:PacketLink;edit?:(word:BitWord)=>void;cursor?:Cursor;setCursor:(cursor:Cursor|undefined)=>void;inspection:CodecInspection;selected?:TraceField;frame:number;view:string;onSelect:(field:TraceField|undefined)=>void;onFrame:(frame:number,revealLine?:boolean)=>void;onView:(view:string)=>void}){
  useWorkbenchTranslation();
  const model=useMemo(()=>traceGrid(inspection,view,frame),[inspection,view,frame]);
  const tree=useMemo(()=>buildFieldTree(inspection,model,view,frame),[inspection,model,view,frame]);
@@ -48,6 +49,31 @@ export function CodecTrace({edit,inspection,selected,frame,view,cursor,setCursor
  const [panel,setPanel]=useViewState<'auto'|'fields'|'data'>('hex-panel','auto');
  const showData=panel==='auto'?!!cursor?.exact&&cursor.anchor!==cursor.head:panel==='data';
  const ranges=useMemo(()=>gridSelection(gridCursor,active?.ranges??[]),[gridCursor,active]);
+ // Only user selections flow back from CodeMirror. Painting the source
+ // changes neither its selection nor the active grid, so it cannot echo.
+ useLayoutEffect(()=>{
+  if(!link)return;
+  link.pick=(index,range,backwards,exact)=>{
+   const next=link.project(view,index,range);
+   const target=next.frame===frame&&view===next.view?model:traceGrid(inspection,next.view,next.frame);
+   const head=backwards?next.start:next.end-1,anchor=backwards?next.end-1:next.start;
+   const field=exact?undefined:target.fieldAt(head);
+   onSelect(field);
+   onFrame(next.frame);
+   onView(next.view);
+   setCursor({anchor,head,exact:!field});
+  };
+  return ()=>{link.pick=undefined;};
+ },[link,onSelect,onFrame,onView,view,frame,model,inspection,setCursor]);
+ useEffect(()=>{
+  if(!link)return;
+  const spans=()=>ranges.flatMap(range=>link.spans(view,frame,range));
+  const fields=gridCursor?.exact?[]:selected?.wireRanges??spans();
+  const focus=!gridCursor?[]:gridCursor.exact?spans():
+   link.spans(view,frame,{start:gridCursor.head,end:gridCursor.head+1});
+  link.highlight(fields,focus);
+ },[link,ranges,view,frame,selected,gridCursor]);
+ useEffect(()=>()=>link?.highlight([],[]),[link]);
  function pickBit(group:BitGroup){
   if(!word)return;
   const target=bitLocation(word.field,group,inspection.frames,view==='reassembled');
@@ -80,7 +106,7 @@ export function CodecTrace({edit,inspection,selected,frame,view,cursor,setCursor
  function selectFrame(index:number){
   setCursor(undefined);
   if(!selected?.wireRanges.some(range=>range.frame===index))onSelect(undefined);
-  onFrame(index);
+  onFrame(index,true);
  }
  return <div className="codec-trace">
   <HexGrid model={model} sizes={showData} selected={selected} onSelect={onSelect} cursor={gridCursor} branchRanges={cursor?.branch?active?.ranges:undefined} setCursor={next=>{

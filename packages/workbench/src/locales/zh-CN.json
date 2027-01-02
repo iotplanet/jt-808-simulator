@@ -56,6 +56,9 @@
     }
   },
   "lab": {
+    "link": "报文联动",
+    "linkHint": "报文联动 · 在 HEX 原文、字节网格和字段之间同步定位",
+    "linkPaused": "报文联动已暂停 · 原文或版本已改变，请重新解码",
     "inlay": "行内提示",
     "unverified": "消息 ID 预览，尚未检查",
     "checkSection": "检查区块",

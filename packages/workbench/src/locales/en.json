@@ -56,6 +56,9 @@
     }
   },
   "lab": {
+    "link": "Link packet bytes",
+    "linkHint": "Link selections across HEX source, byte grid and fields",
+    "linkPaused": "Link paused · Source or version changed. Decode again to relink.",
     "inlay": "Inline hints",
     "unverified": "Message ID preview, not yet checked",
     "checkSection": "Check section",

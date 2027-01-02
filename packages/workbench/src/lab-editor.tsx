@@ -1,3 +1,4 @@
+import {PacketLink} from './packet-link';
 import {BitComposer} from './bit-composer';
 import {FrameDiagnostics} from './frame-diagnostics';
 import type {BitWord} from './bit-inspector-model';
@@ -23,6 +24,7 @@ import type {Lab} from './use-protocol-lab';
 import type {Edition,TraceField} from './contracts';
 import './lab.css';
 
+const preference='jt808.lab.linkBytes';
 export function LabEditor({lab,doc}:{lab:Lab;doc:LabDocument}){
  const {t}=useWorkbenchTranslation();
  const {source}=doc,hex=source.format==='hex';
@@ -50,6 +52,19 @@ export function LabEditor({lab,doc}:{lab:Lab;doc:LabDocument}){
  const editor=useRef<EditorView|null>(null);
  const pin=doc.selectedPin;
  const lines=pin?pin.revision===doc.revision?pin.lines:undefined:doc.target?.lines;
+ const [linked,setLinked]=useState(()=>{
+  try{return localStorage.getItem(preference)!=='off';}catch{return true;}
+ });
+ function toggleLink(){
+  setLinked(!linked);
+  try{localStorage.setItem(preference,linked?'off':'on');}catch{/* Preferences are optional. */}
+ }
+ const snapshot=pin??doc.target;
+ const result=pin?pin.result:doc.state==='current'?doc.result:undefined;
+ const paused=pin?pin.revision!==doc.revision:doc.state==='stale'&&!doc.target;
+ const index=useMemo(()=>hex&&result&&snapshot?new PacketLink(result.inspection,snapshot.source.text,snapshot.lines,result.checksumIssues):undefined,
+  [hex,result,snapshot]);
+ const link=linked&&!paused?index:undefined;
  const run=async(line?:number,group=false)=>{
   const snapshot=doc.source;
   const state=editor.current?.state;
@@ -77,7 +92,7 @@ export function LabEditor({lab,doc}:{lab:Lab;doc:LabDocument}){
   {error&&<InlineAlert status="warning" title={error} actions={doc.libraryError&&doc.entry&&<Button onPress={()=>lab.reload(doc)}>{t('lab:reload')}</Button>}/>}
   <div className="codec-panes" ref={root} style={{'--codec-input-width':Math.min(width,Math.max(310,bounds-400))+'px'} as React.CSSProperties}>
    <section className="codec-input-pane" hidden={narrow&&area!=='input'}>
-    {hex?<LabHexSource doc={doc} check={line=>void lab.check(doc,line)} editor={editor} lines={lines} run={run} key={doc.key} text={source.text} warn={lab.warn} onChange={text=>{doc.edit({text});lab.update();}}/>:
+    {hex?<LabHexSource doc={doc} link={narrow&&area!=='input'?undefined:link} linked={linked} toggleLink={toggleLink} paused={paused} check={line=>void lab.check(doc,line)} editor={editor} lines={lines} run={run} key={doc.key} text={source.text} warn={lab.warn} onChange={text=>{doc.edit({text});lab.update();}}/>:
     <CodeEditor autoFocus maxBytes={maxLabBytes} onOverflow={()=>lab.warn(t('lab:tooLarge'))} stateId="lab-source" label={t('codec:structuredMessage')} language={source.format} value={source.text} fill onChange={text=>{doc.edit({text});lab.update();}}/>}
     <footer className="codec-input-footer"><Info size={13}/>{hint}</footer>
    </section>
@@ -85,7 +100,7 @@ export function LabEditor({lab,doc}:{lab:Lab;doc:LabDocument}){
    <section className="codec-result-pane" hidden={narrow&&area!=='result'}>
     <LabResultTabs lab={lab} doc={doc}/>
     <ViewStateScope name={`result:${doc.selectedPin?.id??doc.liveId}`} key={doc.selectedPin?.id??doc.liveId}>
-     <ResultView lab={lab} doc={doc} locate={line=>{
+     <ResultView lab={lab} doc={doc} index={index} link={link} locate={line=>{
       const view=editor.current;
       if(!lines||!view||view.dom.closest('[hidden]')||line>view.state.doc.lines)return;
       view.dispatch({selection:{anchor:view.state.doc.line(line).from},scrollIntoView:true});
@@ -96,7 +111,7 @@ export function LabEditor({lab,doc}:{lab:Lab;doc:LabDocument}){
  </section>;
 }
 
-function ResultView({lab,doc,locate}:{lab:Lab;doc:LabDocument;locate:(line:number)=>void}){
+function ResultView({lab,doc,locate,index,link}:{lab:Lab;doc:LabDocument;index?:PacketLink;link?:PacketLink;locate:(line:number)=>void}){
  const {t}=useWorkbenchTranslation();
  const pin=doc.selectedPin;
  const source=pin?.source??doc.target?.source??doc.source,hex=source.format==='hex';
@@ -127,19 +142,11 @@ function ResultView({lab,doc,locate}:{lab:Lab;doc:LabDocument;locate:(line:numbe
   previous.current=inspection;
   setCursor(undefined);setField(undefined);setFrame(0);
  },[inspection,setCursor,setField,setFrame]);
- const frameLines=useMemo(()=>{
-  if(!lines||!inspection||inspection.frames.length<2)return [];
-  const byWire=new Map<string,number>();
-  source.text.split('\n').forEach((raw,i)=>{
-   const key=raw.replace(/\s/g,'').toUpperCase();
-   if(!byWire.has(key))byWire.set(key,lines[i]);
-  });
-  return inspection.frames.map(wire=>byWire.get(wire));
- },[lines,source,inspection]);
- function showFrame(index:number){
+ const frameLines=useMemo(()=>inspection&&inspection.frames.length>1?index?.frameLines??[]:[],[index,inspection]);
+ function showFrame(index:number,revealLine=false){
   setFrame(index);
   const line=frameLines[index];
-  if(line)locate(line);
+  if(line&&(revealLine||!link))locate(line);
  }
  const pinButton=doc.canPin?<PinResult lab={lab} doc={doc}/>:undefined;
  const output=result?.derived;
@@ -164,7 +171,7 @@ function ResultView({lab,doc,locate}:{lab:Lab;doc:LabDocument;locate:(line:numbe
       </div>
       {current&&inspection.frames.length>1&&<PacketStrip inspection={inspection} issues={issues} lines={lines} frameLines={frameLines}
        frame={frame<inspection.frames.length?frame:0} pick={index=>{
-        showFrame(index);setField(undefined);setCursor(undefined);setView('wire');setTool('trace');
+        showFrame(index,true);setField(undefined);setCursor(undefined);setView('wire');setTool('trace');
        }}/>}
       {!current?<InlineAlert status="warning" title={t('lab:stale')}/>:
        issue?<InlineAlert status="warning" title={[
@@ -178,7 +185,7 @@ function ResultView({lab,doc,locate}:{lab:Lab;doc:LabDocument;locate:(line:numbe
        </InlineAlert>:
        packet?<InlineAlert status="accent" title={t('lab:fragment',packet)}/>:
        !result?.derived&&<InlineAlert status="warning" title={t('lab:lossy')}>{inspection.error&&lab.failure(inspection.error)}</InlineAlert>}
-      {tool==='trace'?current&&<CodecTrace edit={packet||issue?undefined:setEditing} cursor={cursor} setCursor={setCursor} inspection={inspection} frame={frame<inspection.frames.length?frame:0} view={packet&&view==='reassembled'?'wire':view} selected={field} onFrame={showFrame} onView={setView} onSelect={f=>{
+      {tool==='trace'?current&&<CodecTrace link={link} edit={packet||issue?undefined:setEditing} cursor={cursor} setCursor={setCursor} inspection={inspection} frame={frame<inspection.frames.length?frame:0} view={packet&&view==='reassembled'?'wire':view} selected={field} onFrame={showFrame} onView={setView} onSelect={f=>{
         setField(f);
         if(f?.wireRanges.length&&!f.wireRanges.some(m=>m.frame===frame))showFrame(f.wireRanges[0].frame);
        }}/>:

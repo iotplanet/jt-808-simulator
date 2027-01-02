@@ -1,6 +1,8 @@
+import type {PacketLink} from './packet-link';
 import {useMemo,useState} from 'react';
+import {Tooltip} from '@heroui/react/tooltip';
 import type {EditorView} from '@codemirror/view';
-import {ArrowDown,ArrowUp,CheckCheck,Eye,EyeOff,ListChecks,Check,Grid2X2,ScanSearch,TextCursorInput,Trash2,Undo2} from 'lucide-react';
+import {ArrowDown,ArrowUp,CheckCheck,Eye,EyeOff,Link2,Unlink2,ListChecks,Check,Grid2X2,ScanSearch,TextCursorInput,Trash2,Undo2} from 'lucide-react';
 import {DataInspector} from './data-inspector';
 import {InlineAlert} from './inline-alert';
 import {CodeEditor} from './code-editor';
@@ -12,15 +14,16 @@ import {useViewState,ViewStateScope} from './view-state';
 import {gridLine,nextIssue} from './lab-packets';
 import {maxLabBytes,type LabDocument} from './lab-documents';
 
-type Props={doc:LabDocument;check:(line?:number)=>void;text:string;editor:React.RefObject<EditorView|null>;run:(line:number,group:boolean)=>void;lines?:number[];onChange:(text:string)=>void;warn:(message:string)=>void};
+type Props={link?:PacketLink;linked:boolean;toggleLink:()=>void;paused:boolean;doc:LabDocument;check:(line?:number)=>void;text:string;editor:React.RefObject<EditorView|null>;run:(line:number,group:boolean)=>void;lines?:number[];onChange:(text:string)=>void;warn:(message:string)=>void};
 
-export function LabHexSource({text,editor,run,lines,onChange,warn,doc,check}:Props){
+export function LabHexSource({link,linked,toggleLink,paused,text,editor,run,lines,onChange,warn,doc,check}:Props){
  const {t}=useWorkbenchTranslation();
  const [open,setOpen]=useViewState('source-grid',false);
  const [line,setLine]=useViewState('grid-line',1);
  const portion=useMemo(()=>open?gridLine(text.replace(/\r\n?/g,'\n'),line):undefined,[open,text,line]);
  const [invalid,setInvalid]=useState(false);
  const [hints,setHints]=useViewState('packet-hints',true);
+ const linkHint=t(linked&&paused?'lab:linkPaused':'lab:linkHint');
  const {report,checking}=doc;
  function currentLine(){
   const state=editor.current?.state;
@@ -93,9 +96,17 @@ export function LabHexSource({text,editor,run,lines,onChange,warn,doc,check}:Pro
  }
  return <>
   {invalid&&<InlineAlert status="warning" title={t('codec:grid.invalidSource')}/>}
-  <CodeEditor autoFocus hidden={visible} editorRef={editor} packets={{run,lines,hints:report?.hints,visible:hints,jump}} maxBytes={maxLabBytes} onOverflow={()=>warn(t('lab:tooLarge'))}
+  <CodeEditor autoFocus hidden={visible} editorRef={editor} packets={{link:visible?undefined:link,run,lines,hints:report?.hints,visible:hints,jump}} maxBytes={maxLabBytes} onOverflow={()=>warn(t('lab:tooLarge'))}
    stateId="lab-source" label={t('codec:rawHex')} language="hex" value={text} fill onChange={value=>{setInvalid(false);onChange(value);}}
-   actions={<Button variant="ghost" tone="accent" className="hex-mode" onPress={toggle}><Grid2X2 size={13}/>{t('codec:grid.grid')}</Button>}/>
+   actions={<>
+    <Tooltip delay={300} closeDelay={100}>
+     <Button variant="ghost" isIconOnly className="lab-link" aria-pressed={linked} aria-label={t('lab:link')}
+      data-paused={linked&&paused} aria-description={linkHint} onPress={toggleLink}>
+      {linked&&!paused?<Link2 size={15}/>:<Unlink2 size={15}/>}
+     </Button>
+     <Tooltip.Content placement="bottom" showArrow className="lab-link-tip"><Tooltip.Arrow/>{linkHint}</Tooltip.Content>
+    </Tooltip>
+    <Button variant="ghost" tone="accent" className="hex-mode" onPress={toggle}><Grid2X2 size={13}/>{t('codec:grid.grid')}</Button></>}/>
   {!visible&&<div className="lab-checks" onKeyDown={event=>{
    if(event.key==='F8'&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&jump(event.shiftKey))event.preventDefault();
   }}>

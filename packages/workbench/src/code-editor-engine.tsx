@@ -1,4 +1,4 @@
-import {memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef} from 'react';
+import {memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import CodeMirror,{EditorState,type BasicSetupOptions} from '@uiw/react-codemirror';
 import {EditorView,keymap,type ViewUpdate} from '@codemirror/view';
 import {json} from '@codemirror/lang-json';
@@ -17,7 +17,7 @@ import {editorPhrases,refreshSearchPanelLanguage} from './code-editor-phrases';
 
 import type {CodeEditorProps} from './code-editor';
 import {showHints} from './packet-hints';
-import {packetExtensions,markPackets} from './packet-editor';
+import {connectPacketEditor,packetExtensions,markPackets} from './packet-editor';
 import {hexLanguage} from './hex-language';
 
 interface Props {
@@ -37,6 +37,11 @@ export default memo(function CodeEditorEngine({value,packets,label,stateId,maxBy
   const fields=useMemo(()=>({history:historyField,fold:foldState}),[]);
   const initialState=useMemo(()=>saved?.json.doc===value?{json:saved.json,fields}:undefined,[]);
   const control=useRef(packets);control.current=packets;
+  const [notebookView,setNotebookView]=useState<EditorView>();
+  const link=packets?.link;
+  useLayoutEffect(()=>{
+    if(notebookView&&link)return connectPacketEditor(notebookView,link);
+  },[notebookView,link]);
   const created=useCallback((view:EditorView)=>{
     viewRef.current=view;
     // The editor can mount after the React effects below. Recover transient
@@ -46,6 +51,7 @@ export default memo(function CodeEditorEngine({value,packets,label,stateId,maxBy
       markPackets.of(packet.lines??[]),
       showHints.of({hints:packet.hints,visible:packet.visible}),
     ]});
+    if(packet)setNotebookView(view);
     onReady(view);
     if(initialState&&saved){
       view.scrollDOM.scrollTop=saved.top;view.scrollDOM.scrollLeft=saved.left;
@@ -88,7 +94,20 @@ export default memo(function CodeEditorEngine({value,packets,label,stateId,maxBy
     bracketMatching:language==='json',closeBrackets:!readOnly&&language==='json',autocompletion:false,
     indentOnInput:language==='json',history:!readOnly,highlightSelectionMatches:true,
   }),[language,readOnly,notebook]);
+  const selectionFrame=useRef(0);
+  useLayoutEffect(()=>()=>cancelAnimationFrame(selectionFrame.current),[link]);
   const updated=useCallback((update:ViewUpdate)=>{
+    const link=control.current?.link;
+    if(update.selectionSet||update.docChanged)cancelAnimationFrame(selectionFrame.current);
+    if(link&&update.selectionSet&&!update.docChanged&&update.transactions.some(tr=>tr.isUserEvent('select'))){
+      // Coalesce drag events. A select-all immediately followed by replacement
+      // must not overwrite a pinned field selection with the entire document.
+      const {from,to,head,anchor}=update.state.selection.main;
+      const line=update.state.doc.lineAt(from);
+      if(to<=line.to)selectionFrame.current=requestAnimationFrame(()=>{
+        if(control.current?.link===link&&update.view.hasFocus)link.select(line.number,from-line.from,to-line.from,head<anchor);
+      });
+    }
     if(update.selectionSet||update.docChanged){const head=update.state.selection.main.head,line=update.state.doc.lineAt(head);onPosition(line.number,head-line.from+1);}
   },[onPosition]);
   useEffect(()=>()=>onReady(null),[onReady]);

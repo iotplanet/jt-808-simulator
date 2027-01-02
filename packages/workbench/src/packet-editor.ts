@@ -1,6 +1,7 @@
-import {Prec,StateEffect,StateField} from '@codemirror/state';
-import {Decoration,EditorView,gutter,GutterMarker,keymap} from '@codemirror/view';
-import {foldService,HighlightStyle,StreamLanguage,syntaxHighlighting} from '@codemirror/language';
+import {EditorSelection,Prec,StateEffect,StateField} from '@codemirror/state';
+import {Decoration,type DecorationSet,EditorView,gutter,GutterMarker,keymap} from '@codemirror/view';
+import {foldedRanges,foldService,HighlightStyle,StreamLanguage,syntaxHighlighting,unfoldEffect} from '@codemirror/language';
+import type {PacketLink} from './packet-link';
 import {toggleLineComment} from '@codemirror/commands';
 import {tags} from '@lezer/highlight';
 import {translate as t} from './localization';
@@ -35,6 +36,43 @@ const execution=StateField.define({
  provide:field=>EditorView.decorations.from(field),
 });
 
+const markBytes=StateEffect.define<DecorationSet>();
+const linkedBytes=StateField.define({
+ create:()=>Decoration.none,
+ update(value,tr){
+  if(tr.docChanged)return Decoration.none;
+  for(const effect of tr.effects)if(effect.is(markBytes))return effect.value;
+  return value;
+ },
+ provide:field=>EditorView.decorations.from(field),
+});
+
+export function connectPacketEditor(view:EditorView,link:PacketLink){
+ const disconnect=link.connect(marks=>{
+  const {doc}=view.state;
+  const ranges=marks.flatMap(({line,from,to,kind})=>{
+   if(line>doc.lines)return [];
+   const row=doc.line(line);
+   if(to>row.length)return [];
+   return [Decoration.mark({class:'cm-linked-'+kind}).range(row.from+from,row.from+to)];
+  });
+  const effects:StateEffect<unknown>[]=[markBytes.of(Decoration.set(ranges,true))];
+  if(ranges.length&&!view.hasFocus&&!view.dom.closest('[hidden]')){
+   const target=ranges.find(r=>r.value.spec.class!=='cm-linked-field')??ranges[0];
+   foldedRanges(view.state).between(target.from,target.to,(from,to)=>{
+    effects.push(unfoldEffect.of({from,to}));
+   });
+   // Reveal without moving the caret, taking focus or adding an undo step.
+   effects.push(EditorView.scrollIntoView(EditorSelection.range(target.to,target.from),{x:'nearest',y:'nearest'}));
+  }
+  view.dispatch({effects});
+ });
+ return ()=>{
+  disconnect();
+  view.dispatch({effects:markBytes.of(Decoration.none)});
+ };
+}
+
 class RunMarker extends GutterMarker{
  constructor(readonly line:number,readonly label:string){super();}
  eq(other:RunMarker){return this.line===other.line&&this.label===other.label;}
@@ -50,7 +88,7 @@ class RunMarker extends GutterMarker{
 
 export function packetExtensions(run:(line:number,group:boolean)=>void,jump:(backwards:boolean)=>boolean){
  return [
-  language,execution,inlayHints,
+  language,execution,linkedBytes,inlayHints,
   syntaxHighlighting(HighlightStyle.define([
    {tag:tags.heading,color:'var(--accent)',fontWeight:'650'},
    {tag:tags.comment,color:'var(--muted)',fontStyle:'italic'},
