@@ -1,9 +1,9 @@
-import {useMemo,useState} from 'react';
+import {useMemo,type ReactNode} from 'react';
 import {Activity,CheckCircle2,CircleAlert,CopyPlus,GitCompareArrows,Grid2X2} from 'lucide-react';
 import {Chip} from '@heroui/react/chip';
 import {Button} from './ui';
 import {useWorkbenchTranslation} from './localization-react';
-import {ViewStateScope} from './view-state';
+import {ViewStateScope,useViewState} from './view-state';
 import {HexGrid,type Cursor} from './hex-grid';
 import {offsetHex,rawGrid,inside} from './hex-grid-model';
 import {hexLines} from './bit-composer-model';
@@ -12,13 +12,14 @@ import type {FrameDiagnosis,FrameCheck} from './project-contracts';
 import './frame-diagnostics.css';
 
 const byte=(n:number)=>n.toString(16).toUpperCase().padStart(2,'0');
-export function FrameDiagnostics({report,create}:{report:FrameDiagnosis;create:(hex:string)=>void}){
+export function FrameDiagnostics({report,create,actions}:{report:FrameDiagnosis;actions?:ReactNode;create:(hex:string)=>void}){
  const {t}=useWorkbenchTranslation();
  const {wire,checks,repair,repairedChecksum}=report;
  const failures=checks.filter(check=>!check.ok);
- const [active,setActive]=useState(failures[0]??checks[0]);
- const [cursor,setCursor]=useState<Cursor>();
- const [preview,setPreview]=useState(false);
+ const [selected,setActive]=useViewState<FrameCheck>('check');
+ const active=selected&&checks.includes(selected)?selected:failures[0]??checks[0];
+ const [cursor,setCursor]=useViewState<Cursor>('diagnosis-cursor');
+ const [preview,setPreview]=useViewState('diagnosis-preview',false);
  const model=useMemo(()=>{
   const header=checks.find(c=>c.kind.type==='header'&&c.ok)?.ranges;
   const checksum=checks.find(c=>c.kind.type==='checksum')?.ranges;
@@ -54,6 +55,7 @@ export function FrameDiagnostics({report,create}:{report:FrameDiagnosis;create:(
     {repair&&<Button variant="secondary" tone="accent" aria-pressed={preview} onPress={()=>setPreview(!preview)}>
      {preview?<Grid2X2 size={14}/>:<GitCompareArrows size={14}/>}{t(preview?'codec:diagnose.back':'codec:diagnose.preview')}
     </Button>}
+    {actions}
    </header>
    {preview&&repair?<CodeDiff language="hex" label={t('codec:diagnose.preview')} rows={11} stateId="diagnosis"
     before={hexLines(wire,8)} after={hexLines(repair,8)} beforeLabel={t('codec:compose.before')} afterLabel={t('codec:compose.after')}/>:

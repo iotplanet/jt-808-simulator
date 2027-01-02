@@ -76,7 +76,7 @@ export function useProtocolLab(adapter:ProjectAdapter,store:ViewStateStore,activ
   if(existing&&!replace){
    select(existing);
    try{await library({action:'visit',id:node.id});changed();}
-   catch(e){if(existing.active){existing.error=failure(e);update();}}
+   catch(e){if(existing.active){existing.libraryError=failure(e);update();}}
    return;
   }
   if(!replace&&docs.length>=maxLabTabs){warn(t('lab:tabsFull'));return;}
@@ -104,14 +104,14 @@ export function useProtocolLab(adapter:ProjectAdapter,store:ViewStateStore,activ
   d.saving=true;update();
   try{
    const entry=await library(request) as LabNode;
-   if(d.active){d.saved(entry,snapshot);d.error=undefined;changed();}
+   if(d.active){d.saved(entry,snapshot);d.libraryError=undefined;changed();}
   }finally{d.saving=false;update();}
  }
  function save(d:LabDocument,as=false,parent?:string|null){
   if(d.saving)return;
   if(as||!d.entry){
    ask({title:t('lab:saveAs'),initial:d.name,submit:name=>persist(d,name,parent)});
-  }else void persist(d).catch(e=>{if(d.active){d.error=failure(e);update();}});
+  }else void persist(d).catch(e=>{if(d.active){d.libraryError=failure(e);update();}});
  }
  function remove(d:LabDocument){
   const index=docs.indexOf(d);
@@ -145,7 +145,7 @@ export function useProtocolLab(adapter:ProjectAdapter,store:ViewStateStore,activ
   const n=await library(op) as LabNode|null;
   if(op.action==='delete'){
    const d=docs.find(d=>d.entry?.id===op.id);
-   if(d){if(dirty(d)){d.entry=undefined;d.baseline=undefined;d.error=t('lab:conflict');}else remove(d);}
+   if(d){if(dirty(d)){d.entry=undefined;d.baseline=undefined;d.libraryError=t('lab:conflict');}else remove(d);}
   }
   if(n&&(op.action==='rename'||op.action==='move')){
    const d=docs.find(d=>d.entry?.id===n.id);

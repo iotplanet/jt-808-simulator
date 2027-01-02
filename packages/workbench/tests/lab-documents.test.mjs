@@ -84,3 +84,52 @@ test('diagnostic repair previews never survive source changes, retries or closed
  doc.close();finish({repair:'closed'});await retry;
  assert.equal(doc.diagnosis,undefined);
 });
+
+test('pinned results outlive input changes and cache eviction without following new responses',async()=>{
+ const store=new ViewStateStore(4096,1);
+ const doc=new LabDocument(store,'doc','A',source);
+ await doc.inspect(async()=>({derived:'first'}),String);
+ doc.pin();
+ const first=doc.selectedPin;
+ assert.equal(first.result.derived,'first');assert.ok(!dirty(doc));
+ doc.edit({text:'00',version:'2013'});
+ store.write(store.scope(['outside']),'other',true,'data');
+ let done;
+ const pending=doc.inspect(()=>new Promise(resolve=>done=resolve),String);
+ assert.equal(doc.selectedPin,undefined);assert.equal(doc.canPin,false);
+ doc.selectedPin=first;
+ done({derived:'next'});await pending;
+ assert.equal(doc.selectedPin,first);assert.equal(first.source.version,'2019');
+ assert.equal(first.source.text,'7e');assert.equal(first.result.derived,'first');
+ assert.equal(doc.result.derived,'next');
+ doc.selectedPin=undefined;doc.edit({text:'01'});
+ assert.equal(doc.canPin,false);
+ await doc.inspect(async()=>{throw Error('invalid');},String,async()=>({wire:'01'}));
+ doc.pin();
+ const last=doc.selectedPin;
+ assert.equal(last.result,undefined);assert.match(last.error,/invalid/);
+ assert.equal(last.diagnosis.wire,'01');
+ doc.removePin(last);assert.equal(doc.selectedPin,first);
+ doc.close();assert.equal(doc.pins.length,0);assert.equal(doc.selectedPin,undefined);
+});
+
+test('pin limits span documents in one session and never discard earlier snapshots',async()=>{
+ const store=new ViewStateStore();
+ const a=new LabDocument(store,'a','A',source),b=new LabDocument(store,'b','B',source);
+ const run=async()=>({derived:'result'});
+ for(let i=0;i<8;i++){await a.inspect(run,String);a.pin();}
+ await b.inspect(run,String);
+ assert.equal(b.pin(),'full');assert.equal(a.pins.length,8);assert.equal(b.canPin,true);
+ const other=new LabDocument(new ViewStateStore(),'a','A',source);
+ await other.inspect(run,String);other.pin();assert.equal(other.pins.length,1);
+ a.close();b.pin();assert.equal(b.pins.length,1);
+ assert.equal(b.selectedPin.result.derived,'result');
+ b.close();assert.equal(store.usage.bytes,0);
+ const large=new LabDocument(store,'l','L',source);
+ for(let i=0;i<3;i++){
+  await large.inspect(async()=>({derived:'a'.repeat(3*1024*1024)}),String);
+  large.pin();
+ }
+ assert.equal(large.pins.length,2);assert.equal(large.canPin,true);
+ large.removePin(large.pins[0]);large.pin();assert.equal(large.pins.length,2);
+});

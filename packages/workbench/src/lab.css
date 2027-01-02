@@ -32,3 +32,17 @@
 .lab-library .wb-select button {width:100%;min-width:0}
 .lab-editor .codec-result-pane .wb-inline-alert {margin:8px;flex:none}
 @media (max-width:760px){.lab-bar .wb-button {padding-inline:8px}}
+
+/* Only allocate a result strip once the first snapshot is pinned. */
+.lab-results {display:flex;align-items:center;flex:none;gap:6px;padding:3px 8px;border-bottom:1px solid var(--separator);background:var(--editor-background)}
+.lab-results>.tabs {flex:1;min-width:0;overflow:hidden}
+.lab-results [role=tablist] {display:flex;width:max-content;min-width:0;gap:4px}
+.lab-results [role=tablist] [role=tab] {flex:0 0 auto;width:auto;gap:6px;font-size:12px;padding:4px 8px;white-space:nowrap}
+.lab-results [role=tab]>.wb-button {width:19px;height:19px;min-width:19px;margin-inline-end:-4px}
+.lab-results [role=tab]>svg {color:var(--accent)}
+.lab-results [role=tab] span[title] {font-variant-numeric:tabular-nums}
+.lab-editor .codec-result-tools .project-tool-heading {flex-wrap:nowrap;gap:4px}
+.lab-editor .project-tool-heading>.lab-pin {margin-inline-start:auto;flex:none}
+.lab-editor .lab-diagnosis>header .wb-button+.lab-pin {margin-inline-start:0}
+.lab-editor .wb-button.lab-pin {color:var(--muted)}
+.lab-editor .wb-button.lab-pin:hover {color:var(--accent)}

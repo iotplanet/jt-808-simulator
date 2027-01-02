@@ -106,6 +106,13 @@
     "ready": "Ready to inspect",
     "hint": "Enter one logical message and select an edition to inspect its fields and bytes.",
     "evicted": "Result evicted. Inspect again.",
+    "pin": "Pin result",
+    "pinHint": "Keep this result when you run again",
+    "resultTabs": "Analysis results",
+    "live": "Latest result",
+    "closePin": "Close pinned result {{label}}",
+    "sourceCopy": "Open a copy of the pinned input",
+    "pinFull": "Pin up to 8 results per session, about 16 MiB in total. Close some pinned results or reduce the input size and try again.",
     "derive": "Create {{format}} copy",
     "stale": "Result out of date. Inspect again to locate fields.",
     "lossy": "No lossless copy is available. Original data retained."
